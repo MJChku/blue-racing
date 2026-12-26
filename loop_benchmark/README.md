@@ -1,0 +1,49 @@
+# Local weights benchmark
+
+Run these commands from this directory with the existing chat server running. The evaluators use Python 3 and the standard library. They send requests to 127.0.0.1 only and never update model files. Choose a new report filename each time.
+
+## Translation
+
+```sh
+python3 -B translation.py --label next --out next-dev.json --compare live-translation.json
+python3 -B translation.py --label next --split test --out next-test.json --compare live-translation-test.json
+```
+
+Each split contains 12 pairs tested independently in both directions. Every request starts a fresh conversation in the source language. The server receives only the instruction and the source sentence. The first item in each language column is the source. Vertical bars separate accepted answers in the target column.
+
+Scoring ignores letter case, terminal sentence punctuation and spacing differences in Chinese. It keeps negation, quantities and word order. Check the raw answers marked `review` for valid alternatives. A match count measures agreement with the listed references. It is a small diagnostic, not a translation quality estimate. Use development items for inspection. Keep test items out of weight construction and rotate them before using them for new experiments.
+
+## Other capabilities
+
+```sh
+python3 -B bench.py --label next --out next.json --compare live.json
+python3 -B bench.py --label fresh --seed 91436 --count 10 --out fresh.json
+```
+
+Compare only identical suites. The comparison exits with status 1 on a lost pass and saves the changed row indices. Review lost passes before adopting a checkpoint. For new random cases, run the same seed and count on each checkpoint. Cases in one group may reuse a sentence frame, so count distinct skills separately from the number of trials.
+
+The default run has 61 answer-required cases, four explicitly unbound lookups where the correct result is empty, and four unscored prompts for inspection. RTL tests cover single-bit expressions with a restricted truth-table interpreter. The command test checks text only. The image and video prompts exercise only the text endpoint. No generated commands, RTL or media are executed.
+
+## Current runtime
+
+The local model now reports `byte-lm-v1` and predicts UTF-8 bytes with a linear output projection. The historical comparisons below used the retired rule-based chat decoder. Each legacy output token could represent an entire word. Use model version and generation budget when comparing runs. The file `byte-lm-v1-12tokens.json` records the raw API responses on the same prompts with a 12-byte output budget.
+
+## Historical Walsh v3 checkpoints
+
+| Report | Answer-required passes | Unbound controls | Gains vs original | Losses vs original |
+|---|---:|---:|---:|---:|
+| original.json | 35/61 | 4/4 | — | — |
+| slotmix.json | 40/61 | 4/4 | 10 | 5 |
+| context.json | 41/61 | 4/4 | 6 | 0 |
+
+The original weights are backed up as `*.prior-slotmix.safetensors`, the intermediate revision as `*.intermediate-slotmix.safetensors`. The final revision changes the byte embeddings, first layer attention and feed-forward projections, pointer threshold and lexical key matrix. It uses the preceding character boundary to reduce smoothing at the start of a line. Isolated misspelled lookup keys still fail. Four gains come from the same misspelled project-name question with different values. Two gains come from misspelled greetings.
+
+Both final translation reports contain 0/12 matches per direction. All answers were empty. The retired chat decoder could copy input pieces, emit digits, or select one existing lexical item and punctuation. Neither the copy path nor the digit path can supply the missing target-language letters in this suite. Of the 48 cases, only the two Chinese greetings or courtesy expressions in development have an accepted answer in the existing 40-word output vocabulary. Neither succeeded. A new output path is required for general translation.
+
+The server reports the same model ID and version string across numeric revisions. These SHA-256 prefixes identify the files for these runs.
+
+| Checkpoint | Backbone | Head |
+|---|---|---|
+| Original | 94d78d5a90d77d28 | f546635d7852f3af |
+| Intermediate | f80cbe75ba7b6b24 | a29955a7199f7139 |
+| Final | fd74c36cde2fb38c | efa15c84ee8a0ef6 |

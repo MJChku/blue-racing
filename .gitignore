@@ -1,0 +1,15 @@
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite*
+.cache/
+weights/
+outputs/
+*.safetensors
+*.npz
+node_modules/
+.env
+.env.*
+*.pem
+*.key

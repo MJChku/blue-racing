@@ -1,0 +1,7 @@
+mlx==0.33.0
+numpy==2.3.5
+pillow==13.0.0
+imageio-ffmpeg==0.8.2
+tokenizers==0.23.3
+mlx-lm==0.32.2
+transformers==5.27.1

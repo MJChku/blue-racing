@@ -1,0 +1,25 @@
+split	skill	english	chinese
+dev	word	water	水
+dev	word	apple|an apple	苹果|一个苹果
+dev	greeting	Hello!|Hi!	你好！|您好！|嗨！
+dev	phrase	Thank you.|Thanks.	谢谢你。|谢谢。|谢谢您。
+dev	affirmation	I like tea.|I like drinking tea.	我喜欢茶。|我喜欢喝茶。
+dev	negation	I do not like tea.|I don't like tea.|I don't like drinking tea.	我不喜欢茶。|我不喜欢喝茶。
+dev	roles	The cat sees the dog.|A cat sees a dog.	猫看见了狗。|猫看到了狗。|猫看见狗。
+dev	roles	The dog sees the cat.|A dog sees a cat.	狗看见了猫。|狗看到了猫。|狗看见猫。
+dev	numbers	I have three books.|I have 3 books.	我有三本书。|我有3本书。
+dev	location	The pencil is on the table.|The pencil is on the desk.	铅笔在桌子上。|铅笔在桌上。
+dev	question	Where is the train station?|Where's the train station?	火车站在哪里？|火车站在哪儿？|火车站在哪？
+dev	time	We will meet tomorrow.|We are meeting tomorrow.|We'll meet tomorrow.	我们明天见面。|我们明天见。|我们明天会见面。
+test	word	rain	雨|雨水
+test	word	mountain|a mountain	山|一座山
+test	phrase	Good morning!|Morning!	早上好！|早安！|早！
+test	question	What time is it now?|What time is it?|What's the time now?	现在几点了？|现在几点？|现在是什么时间？
+test	affirmation	She can swim.	她会游泳。|她能游泳。
+test	negation	She cannot swim.|She can't swim.	她不会游泳。|她不能游泳。
+test	roles	The boy follows the girl.|A boy follows a girl.	男孩跟着女孩。|男孩跟在女孩后面。
+test	roles	The girl follows the boy.|A girl follows a boy.	女孩跟着男孩。|女孩跟在男孩后面。
+test	numbers	There are seven cups on the table.|There are 7 cups on the table.	桌子上有七个杯子。|桌上有七个杯子。|桌上有7个杯子。|桌子上有7个杯子。
+test	location	The keys are under the chair.|The key is under the chair.	钥匙在椅子下面。|钥匙在椅子下。|钥匙在椅子底下。
+test	request	Please close the window.|Please shut the window.	请关窗。|请把窗户关上。|请关上窗户。|请关窗户。
+test	time	It rained yesterday.|It was raining yesterday.	昨天下雨了。|昨天下了雨。

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Slipstream · Race control</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="mic" viewBox="0 0 24 24"><path d="M3 14v-3a9 9 0 0 1 18 0v5q0 3-3 3h-3M3 11h4v7H5q-2 0-2-2zM21 11h-4v6h4M15 19h-4"/></symbol>
+<symbol id="tank" viewBox="0 0 24 24"><path d="M2 21h13M4 21V4q0-1 1-1h7q1 0 1 1v17M4 10h9m0 2h2q2 0 2 2v3a2 2 0 0 0 4 0V8l-4-4m1 2v3h3"/></symbol>
+<symbol id="wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><path d="m11 6 1-4m6 9 4 1m-9 6-1 4m-6-9-4-1"/></symbol>
+<symbol id="pulse" viewBox="0 0 24 24"><path d="M1 12h5l4-9 4 18 4-9h5"/></symbol>
+<symbol id="reset" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M12 20V4M4 12l8-8 8 8"/></symbol>
+</defs></svg>
+<header><div class="shell bar"><div class="brand"><i></i>SLIPSTREAM</div><span class="divider"></span><span class="sub">Race control</span><div class="grow"></div><span class="network" id="network"><b></b> Connecting</span><button id="teams">Race room</button><button title="Restart race" aria-label="Restart race" id="resetRace"><svg><use href="#reset"/></svg></button><button id="pause"><span>Ⅱ</span> Pause</button></div></header>
+<main class="shell">
+<section class="top"><div><div class="kicker"><span class="flag"></span><span id="section">T13</span> · 20.832 KM</div><h1>Nordschleife</h1></div>
+<div class="raceinfo"><div>Lap<strong id="lap">01 <small>/ 02</small></strong></div><div>Lap time<strong id="clock">0:00.000</strong></div><div>Best lap<strong id="best">–:––.–––</strong></div></div>
+</section>
+<section class="orderline"><strong id="rank">P3</strong><div id="grid"></div><span id="room">Practice</span></section>
+<dialog id="lobby"><div class="row"><h2>Race room</h2><button id="close">Close</button></div>
+<p>Two laps · Rolling start · Five computer rivals</p>
+<label>Team name<input id="name" maxlength="18" value="Nova"></label>
+<label>Driver<select id="driver"><option value="local">Local loop model</option><option value="external">Bring my own agent</option></select></label>
+<div class="row"><button id="practice">Practice</button><button id="host">Create room</button></div>
+<div class="row"><input id="code" placeholder="Room code" maxlength="6" aria-label="Room code"><button id="join">Join room</button></div>
+<p id="roomInfo"></p><p id="error" role="alert"></p><div id="agentPanel" hidden><label>Private driver key<input id="agentKey" type="password" readonly></label><button id="copy">Copy key</button><p>Connect your program via POST /arena. Keep this key private and the camera tab open. Your agent can read recent race memories.</p></div>
+<button id="journal">Driver memory</button><div id="history"></div></dialog>
+<div class="layout">
+<section class="left">
+<div class="feed">
+<canvas id="screen" width="1280" height="720" aria-label="Live view from the racing car"></canvas>
+<div class="view"><b></b> ONBOARD &nbsp; / &nbsp; 07</div>
+<div class="mode" id="mode">Balanced</div>
+<canvas id="map" width="340" height="212" aria-label="Track position"></canvas>
+<div class="speed"><span id="kmh">0</span><small>KM/H</small><em id="gear">1</em></div>
+<div class="cover" id="cover" hidden><strong id="coverText">Paused</strong><button id="resume">Resume</button></div>
+</div>
+<div class="readouts">
+<article><div><svg><use href="#tank"/></svg>Fuel</div><strong id="fuel"></strong><meter id="fuelM" max="39"></meter><small id="range"></small></article>
+<article><div><svg><use href="#wheel"/></svg>Tyre life</div><strong id="life"></strong><meter id="lifeM" max="100"></meter><small id="temp"></small></article>
+<article><div><svg><use href="#pulse"/></svg>Driver stress</div><strong id="stress"></strong><meter id="stressM" max="100"></meter><small id="strain"></small></article>
+</div>
+<div class="signals"><div id="neural"></div><div><label>Throttle</label><i><b id="gas"></b></i></div><div><label>Brake</label><i><b id="brake"></b></i></div><div><label>Steering</label><i class="axis"><b id="steer"></b></i></div></div>
+<details class="inspect"><summary>Driver inputs &amp; steering</summary>
+<div class="trace"><canvas id="camera" width="320" height="192" aria-label="Road image sent for inference"></canvas>
+<div><b id="engine">Qwen3.5-2B · Local Metal</b><p id="explain">Two passes through all 24 vision blocks and two through all 24 language blocks. Bend predictions adjust the racing line and speed. The server assists steering, braking and overtaking.</p>
+<div id="mix">Waiting for steering data</div><div id="orders">No strategy request yet</div></div></div>
+</details>
+</section>
+<aside>
+<div class="radiohead"><svg><use href="#mic"/></svg>Team radio<div class="grow"></div><div class="wave" id="wave">▂▅▇▃▆▂▅</div></div>
+<div class="driver"><span class="helmet"><svg viewBox="0 0 40 40"><path fill="currentColor" stroke="none" d="M5 28C2 8 19 3 30 10L19 13l-6 9 6 3 14 1 2 4-4 3-23-2zM22 16l10-3 3 9-15-1z"/></svg></span><div><strong id="driverName">Nova</strong><p id="look">Vision loop · Waiting for frame</p></div></div>
+<div id="messages" role="log" aria-live="polite"></div>
+<div class="compose"><div id="status">Awaiting camera</div><div class="quick"><button>Push</button><button>Save fuel</button><button>Slow down</button><button>Tyre report</button><button>Stress check</button><button>Balanced</button><button>Protect tyres</button></div>
+<form><input maxlength="300" placeholder="Message your driver…" aria-label="Message your driver" autocomplete="off"><button title="Transmit" aria-label="Transmit"><svg><use href="#send"/></svg></button></form></div>
+</aside>
+</div>
+<div class="credit">Track geometry © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors · ODbL</a></div><footer><span id="modelName">LOOP 2B &nbsp; · &nbsp; QWEN3.5 × 2 &nbsp; · &nbsp; METAL</span><span id="frames">CAMERA 320 × 192</span></footer>
+</main>
+<script type="module" src="race.js"></script>
+</body></html>

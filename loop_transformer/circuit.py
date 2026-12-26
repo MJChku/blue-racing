@@ -1,0 +1,28 @@
+"""Resample OpenStreetMap's Nordschleife centerline at 4 m intervals."""
+import json
+from pathlib import Path
+import numpy as np
+
+LENGTH=20832
+STEP=4
+raw=json.loads(Path(__file__).with_name('race').joinpath('nordschleife.json').read_text())
+xy=np.array(raw['coordinates'])
+xy=(xy-xy[0])*[111320*np.cos(np.deg2rad(xy[0,1])),-111320]
+xy=np.vstack((xy,xy[0]))
+dist=np.r_[0,np.linalg.norm(np.diff(xy,axis=0),axis=1).cumsum()]
+dist*=LENGTH/dist[-1]
+s=np.arange(0,LENGTH,STEP)
+px=np.stack([np.interp(s,dist,col) for col in xy.T],axis=1)
+def smooth(x,n):
+    return sum(np.roll(x,k,axis=0) for k in range(-n,n+1))/(2*n+1)
+delta=np.roll(px,-2,axis=0)-np.roll(px,2,axis=0)
+heading=np.arctan2(delta[:,1],delta[:,0])
+bend=np.angle(np.exp(1j*(np.roll(heading,-1)-np.roll(heading,1))))/(2*STEP)
+bend=smooth(smooth(bend,2),2).clip(-.046,.046)
+sections=[(round(dist[i]),name) for name,i in raw['sections'].items()]
+def section(position):
+    return next((name for d,name in reversed(sections) if d<=position%LENGTH),'T13')
+def index(position):
+    return int(position%LENGTH//STEP)%len(bend)
+def circuit():
+    return dict(length=LENGTH,path=px[::5].round(1).tolist(),curve=bend.round(6).tolist(),sections=sections)

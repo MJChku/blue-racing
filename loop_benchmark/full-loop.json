@@ -1,0 +1,1101 @@
+{
+  "memory": [
+    [
+      1,
+      4992,
+      39075840
+    ],
+    [
+      16,
+      79872,
+      39075840
+    ],
+    [
+      256,
+      1277952,
+      39075840
+    ],
+    [
+      1024,
+      5111808,
+      39075840
+    ],
+    [
+      2048,
+      10223616,
+      39075840
+    ]
+  ],
+  "dev": [
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "word",
+        "source": "water",
+        "refs": [
+          "水"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nwater"
+      },
+      "predictions": {
+        "1": {
+          "text": "水",
+          "status": "match"
+        },
+        "2": {
+          "text": "水",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "word",
+        "source": "水",
+        "refs": [
+          "water"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n水"
+      },
+      "predictions": {
+        "1": {
+          "text": "Water",
+          "status": "match"
+        },
+        "2": {
+          "text": "Water",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "word",
+        "source": "apple",
+        "refs": [
+          "苹果",
+          "一个苹果"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\napple"
+      },
+      "predictions": {
+        "1": {
+          "text": "苹果",
+          "status": "match"
+        },
+        "2": {
+          "text": "苹果",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "word",
+        "source": "苹果",
+        "refs": [
+          "apple",
+          "an apple"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n苹果"
+      },
+      "predictions": {
+        "1": {
+          "text": "Apple",
+          "status": "match"
+        },
+        "2": {
+          "text": "Apple",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "greeting",
+        "source": "Hello!",
+        "refs": [
+          "你好！",
+          "您好！",
+          "嗨！"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nHello!"
+      },
+      "predictions": {
+        "1": {
+          "text": "你好！",
+          "status": "match"
+        },
+        "2": {
+          "text": "你好！",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "greeting",
+        "source": "你好！",
+        "refs": [
+          "Hello!",
+          "Hi!"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n你好！"
+      },
+      "predictions": {
+        "1": {
+          "text": "Hello!",
+          "status": "match"
+        },
+        "2": {
+          "text": "Hello!",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "phrase",
+        "source": "Thank you.",
+        "refs": [
+          "谢谢你。",
+          "谢谢。",
+          "谢谢您。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThank you."
+      },
+      "predictions": {
+        "1": {
+          "text": "谢谢。",
+          "status": "match"
+        },
+        "2": {
+          "text": "谢谢。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "phrase",
+        "source": "谢谢你。",
+        "refs": [
+          "Thank you.",
+          "Thanks."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n谢谢你。"
+      },
+      "predictions": {
+        "1": {
+          "text": "Thank you.",
+          "status": "match"
+        },
+        "2": {
+          "text": "Thank you.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "affirmation",
+        "source": "I like tea.",
+        "refs": [
+          "我喜欢茶。",
+          "我喜欢喝茶。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nI like tea."
+      },
+      "predictions": {
+        "1": {
+          "text": "我喜欢茶。",
+          "status": "match"
+        },
+        "2": {
+          "text": "我喜欢茶。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "affirmation",
+        "source": "我喜欢茶。",
+        "refs": [
+          "I like tea.",
+          "I like drinking tea."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n我喜欢茶。"
+      },
+      "predictions": {
+        "1": {
+          "text": "I like tea.",
+          "status": "match"
+        },
+        "2": {
+          "text": "I like tea.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "negation",
+        "source": "I do not like tea.",
+        "refs": [
+          "我不喜欢茶。",
+          "我不喜欢喝茶。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nI do not like tea."
+      },
+      "predictions": {
+        "1": {
+          "text": "我不喜欢茶。",
+          "status": "match"
+        },
+        "2": {
+          "text": "我不喝茶。",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "negation",
+        "source": "我不喜欢茶。",
+        "refs": [
+          "I do not like tea.",
+          "I don't like tea.",
+          "I don't like drinking tea."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n我不喜欢茶。"
+      },
+      "predictions": {
+        "1": {
+          "text": "I don't like tea.",
+          "status": "match"
+        },
+        "2": {
+          "text": "I don't like tea.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "roles",
+        "source": "The cat sees the dog.",
+        "refs": [
+          "猫看见了狗。",
+          "猫看到了狗。",
+          "猫看见狗。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThe cat sees the dog."
+      },
+      "predictions": {
+        "1": {
+          "text": "猫看到了狗。",
+          "status": "match"
+        },
+        "2": {
+          "text": "猫看见了狗。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "roles",
+        "source": "猫看见了狗。",
+        "refs": [
+          "The cat sees the dog.",
+          "A cat sees a dog."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n猫看见了狗。"
+      },
+      "predictions": {
+        "1": {
+          "text": "The cat saw the dog.",
+          "status": "review"
+        },
+        "2": {
+          "text": "The cat saw the dog.",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "roles",
+        "source": "The dog sees the cat.",
+        "refs": [
+          "狗看见了猫。",
+          "狗看到了猫。",
+          "狗看见猫。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThe dog sees the cat."
+      },
+      "predictions": {
+        "1": {
+          "text": "狗看到猫。",
+          "status": "review"
+        },
+        "2": {
+          "text": "狗看见猫。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "roles",
+        "source": "狗看见了猫。",
+        "refs": [
+          "The dog sees the cat.",
+          "A dog sees a cat."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n狗看见了猫。"
+      },
+      "predictions": {
+        "1": {
+          "text": "The dog saw the cat.",
+          "status": "review"
+        },
+        "2": {
+          "text": "The dog saw the cat.",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "numbers",
+        "source": "I have three books.",
+        "refs": [
+          "我有三本书。",
+          "我有3本书。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nI have three books."
+      },
+      "predictions": {
+        "1": {
+          "text": "我有三本书。",
+          "status": "match"
+        },
+        "2": {
+          "text": "我有三本书。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "numbers",
+        "source": "我有三本书。",
+        "refs": [
+          "I have three books.",
+          "I have 3 books."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n我有三本书。"
+      },
+      "predictions": {
+        "1": {
+          "text": "I have three books.",
+          "status": "match"
+        },
+        "2": {
+          "text": "I have three books.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "location",
+        "source": "The pencil is on the table.",
+        "refs": [
+          "铅笔在桌子上。",
+          "铅笔在桌上。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThe pencil is on the table."
+      },
+      "predictions": {
+        "1": {
+          "text": "铅笔在桌子上。",
+          "status": "match"
+        },
+        "2": {
+          "text": "铅笔在桌子上。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "location",
+        "source": "铅笔在桌子上。",
+        "refs": [
+          "The pencil is on the table.",
+          "The pencil is on the desk."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n铅笔在桌子上。"
+      },
+      "predictions": {
+        "1": {
+          "text": "A pencil is on the table.",
+          "status": "review"
+        },
+        "2": {
+          "text": "A pencil is on the table.",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "question",
+        "source": "Where is the train station?",
+        "refs": [
+          "火车站在哪里？",
+          "火车站在哪儿？",
+          "火车站在哪？"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nWhere is the train station?"
+      },
+      "predictions": {
+        "1": {
+          "text": "火车站在哪里？",
+          "status": "match"
+        },
+        "2": {
+          "text": "火车站在哪里？",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "question",
+        "source": "火车站在哪里？",
+        "refs": [
+          "Where is the train station?",
+          "Where's the train station?"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n火车站在哪里？"
+      },
+      "predictions": {
+        "1": {
+          "text": "Where is the train station?",
+          "status": "match"
+        },
+        "2": {
+          "text": "Where is the train station?",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "time",
+        "source": "We will meet tomorrow.",
+        "refs": [
+          "我们明天见面。",
+          "我们明天见。",
+          "我们明天会见面。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nWe will meet tomorrow."
+      },
+      "predictions": {
+        "1": {
+          "text": "我们将明天见面。",
+          "status": "review"
+        },
+        "2": {
+          "text": "我们明天见。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "time",
+        "source": "我们明天见面。",
+        "refs": [
+          "We will meet tomorrow.",
+          "We are meeting tomorrow.",
+          "We'll meet tomorrow."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n我们明天见面。"
+      },
+      "predictions": {
+        "1": {
+          "text": "We'll meet tomorrow.",
+          "status": "match"
+        },
+        "2": {
+          "text": "We'll meet tomorrow.",
+          "status": "match"
+        }
+      }
+    }
+  ],
+  "test": [
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "word",
+        "source": "rain",
+        "refs": [
+          "雨",
+          "雨水"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nrain"
+      },
+      "predictions": {
+        "1": {
+          "text": "雨",
+          "status": "match"
+        },
+        "2": {
+          "text": "雨",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "word",
+        "source": "雨",
+        "refs": [
+          "rain"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n雨"
+      },
+      "predictions": {
+        "1": {
+          "text": "Rain",
+          "status": "match"
+        },
+        "2": {
+          "text": "Rain",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "word",
+        "source": "mountain",
+        "refs": [
+          "山",
+          "一座山"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nmountain"
+      },
+      "predictions": {
+        "1": {
+          "text": "山",
+          "status": "match"
+        },
+        "2": {
+          "text": "山",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "word",
+        "source": "山",
+        "refs": [
+          "mountain",
+          "a mountain"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n山"
+      },
+      "predictions": {
+        "1": {
+          "text": "Mountain",
+          "status": "match"
+        },
+        "2": {
+          "text": "Mountain",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "phrase",
+        "source": "Good morning!",
+        "refs": [
+          "早上好！",
+          "早安！",
+          "早！"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nGood morning!"
+      },
+      "predictions": {
+        "1": {
+          "text": "早上好！",
+          "status": "match"
+        },
+        "2": {
+          "text": "早上好！",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "phrase",
+        "source": "早上好！",
+        "refs": [
+          "Good morning!",
+          "Morning!"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n早上好！"
+      },
+      "predictions": {
+        "1": {
+          "text": "Good morning!",
+          "status": "match"
+        },
+        "2": {
+          "text": "Good morning!",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "question",
+        "source": "What time is it now?",
+        "refs": [
+          "现在几点了？",
+          "现在几点？",
+          "现在是什么时间？"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nWhat time is it now?"
+      },
+      "predictions": {
+        "1": {
+          "text": "现在几点了？",
+          "status": "match"
+        },
+        "2": {
+          "text": "现在几点了？",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "question",
+        "source": "现在几点了？",
+        "refs": [
+          "What time is it now?",
+          "What time is it?",
+          "What's the time now?"
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n现在几点了？"
+      },
+      "predictions": {
+        "1": {
+          "text": "What time is it now?",
+          "status": "match"
+        },
+        "2": {
+          "text": "How many minutes have passed?",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "affirmation",
+        "source": "She can swim.",
+        "refs": [
+          "她会游泳。",
+          "她能游泳。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nShe can swim."
+      },
+      "predictions": {
+        "1": {
+          "text": "她会游泳。",
+          "status": "match"
+        },
+        "2": {
+          "text": "她会游泳。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "affirmation",
+        "source": "她会游泳。",
+        "refs": [
+          "She can swim."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n她会游泳。"
+      },
+      "predictions": {
+        "1": {
+          "text": "She can swim.",
+          "status": "match"
+        },
+        "2": {
+          "text": "She can swim.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "negation",
+        "source": "She cannot swim.",
+        "refs": [
+          "她不会游泳。",
+          "她不能游泳。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nShe cannot swim."
+      },
+      "predictions": {
+        "1": {
+          "text": "她不会游泳。",
+          "status": "match"
+        },
+        "2": {
+          "text": "她不会游泳。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "negation",
+        "source": "她不会游泳。",
+        "refs": [
+          "She cannot swim.",
+          "She can't swim."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n她不会游泳。"
+      },
+      "predictions": {
+        "1": {
+          "text": "She cannot swim.",
+          "status": "match"
+        },
+        "2": {
+          "text": "She cannot swim.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "roles",
+        "source": "The boy follows the girl.",
+        "refs": [
+          "男孩跟着女孩。",
+          "男孩跟在女孩后面。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThe boy follows the girl."
+      },
+      "predictions": {
+        "1": {
+          "text": "男孩跟随女孩。",
+          "status": "review"
+        },
+        "2": {
+          "text": "男孩跟随女孩。",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "roles",
+        "source": "男孩跟着女孩。",
+        "refs": [
+          "The boy follows the girl.",
+          "A boy follows a girl."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n男孩跟着女孩。"
+      },
+      "predictions": {
+        "1": {
+          "text": "The boy follows the girl.",
+          "status": "match"
+        },
+        "2": {
+          "text": "The boy follows the girl.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "roles",
+        "source": "The girl follows the boy.",
+        "refs": [
+          "女孩跟着男孩。",
+          "女孩跟在男孩后面。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThe girl follows the boy."
+      },
+      "predictions": {
+        "1": {
+          "text": "女孩跟随男孩。",
+          "status": "review"
+        },
+        "2": {
+          "text": "女孩跟随男孩。",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "roles",
+        "source": "女孩跟着男孩。",
+        "refs": [
+          "The girl follows the boy.",
+          "A girl follows a boy."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n女孩跟着男孩。"
+      },
+      "predictions": {
+        "1": {
+          "text": "The girl follows the boy.",
+          "status": "match"
+        },
+        "2": {
+          "text": "A girl follows a boy.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "numbers",
+        "source": "There are seven cups on the table.",
+        "refs": [
+          "桌子上有七个杯子。",
+          "桌上有七个杯子。",
+          "桌上有7个杯子。",
+          "桌子上有7个杯子。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThere are seven cups on the table."
+      },
+      "predictions": {
+        "1": {
+          "text": "桌上有七只杯子。",
+          "status": "review"
+        },
+        "2": {
+          "text": "桌上有七只杯子。",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "numbers",
+        "source": "桌子上有七个杯子。",
+        "refs": [
+          "There are seven cups on the table.",
+          "There are 7 cups on the table."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n桌子上有七个杯子。"
+      },
+      "predictions": {
+        "1": {
+          "text": "There are seven cups on the table.",
+          "status": "match"
+        },
+        "2": {
+          "text": "There are seven cups on the table.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "location",
+        "source": "The keys are under the chair.",
+        "refs": [
+          "钥匙在椅子下面。",
+          "钥匙在椅子下。",
+          "钥匙在椅子底下。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nThe keys are under the chair."
+      },
+      "predictions": {
+        "1": {
+          "text": "椅子下方是钥匙。",
+          "status": "review"
+        },
+        "2": {
+          "text": "椅子下方是钥匙。",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "location",
+        "source": "钥匙在椅子下面。",
+        "refs": [
+          "The keys are under the chair.",
+          "The key is under the chair."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n钥匙在椅子下面。"
+      },
+      "predictions": {
+        "1": {
+          "text": "The key is under the chair.",
+          "status": "match"
+        },
+        "2": {
+          "text": "The key is under the chair.",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "request",
+        "source": "Please close the window.",
+        "refs": [
+          "请关窗。",
+          "请把窗户关上。",
+          "请关上窗户。",
+          "请关窗户。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nPlease close the window."
+      },
+      "predictions": {
+        "1": {
+          "text": "请关闭窗口。",
+          "status": "review"
+        },
+        "2": {
+          "text": "请关闭窗口。",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "request",
+        "source": "请关窗。",
+        "refs": [
+          "Please close the window.",
+          "Please shut the window."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n请关窗。"
+      },
+      "predictions": {
+        "1": {
+          "text": "Close the window.",
+          "status": "review"
+        },
+        "2": {
+          "text": "Close the window.",
+          "status": "review"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "en-zh",
+        "skill": "time",
+        "source": "It rained yesterday.",
+        "refs": [
+          "昨天下雨了。",
+          "昨天下了雨。"
+        ],
+        "prompt": "Translate into Simplified Chinese. Return only the translation.\nIt rained yesterday."
+      },
+      "predictions": {
+        "1": {
+          "text": "昨天下雨了。",
+          "status": "match"
+        },
+        "2": {
+          "text": "昨天下雨了。",
+          "status": "match"
+        }
+      }
+    },
+    {
+      "case": {
+        "direction": "zh-en",
+        "skill": "time",
+        "source": "昨天下雨了。",
+        "refs": [
+          "It rained yesterday.",
+          "It was raining yesterday."
+        ],
+        "prompt": "请翻译成英语。只输出译文。\n昨天下雨了。"
+      },
+      "predictions": {
+        "1": {
+          "text": "It rained yesterday.",
+          "status": "match"
+        },
+        "2": {
+          "text": "Last night it rained.",
+          "status": "review"
+        }
+      }
+    }
+  ]
+}

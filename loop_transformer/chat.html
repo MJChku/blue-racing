@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loop · Local chat</title>
+<link rel="icon" href="data:,">
+<style nonce="{{nonce}}">
+*{box-sizing:border-box}
+:root{font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#192034;background:#f7f8fc;--blue:#345be4;--ink:#20263c;--muted:#626b80}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 32%,#edf1ff80,transparent 58%)}
+header,.tools,.group,button,footer{display:flex;align-items:center}
+header{justify-content:space-between;padding:20px clamp(16px,4vw,56px)}
+.group{gap:10px}
+header strong{font-size:21px;letter-spacing:-.8px}
+button,textarea{font:inherit;color:inherit}
+button{background:transparent;gap:7px;padding:9px 13px;border-radius:12px;cursor:pointer;border:1px solid #dfe2ec;font-size:13px;font-weight:500}
+button:hover{background:#edf0fb}
+button:disabled{opacity:.52;cursor:default}
+button:focus-visible{outline:3px solid #9db2ff}
+svg{display:block;flex-shrink:0}
+.status{color:#52647b;font-size:12px;display:flex;align-items:center;gap:7px;margin-left:6px}
+.status:before{content:"";width:7px;height:7px;background:#aab0bd;border-radius:50%}
+.ready:before{background:#169b74;box-shadow:0 0 0 3px #d9f1eb}
+main{width:min(730px,100% - 32px);margin:auto;padding:12px 0 9vh}
+#intro{text-align:center;padding-bottom:28px}
+#art{margin:0 auto 16px;width:184px;height:100px}
+h1{margin:0;letter-spacing:-1.5px;font-size:clamp(29px,5vw,38px);font-weight:600}
+p{color:var(--muted);font-size:14px;line-height:1.6;margin:10px auto 0}
+form{background:white;border:1px solid #d9dfea;border-radius:22px;padding:17px 15px 13px;box-shadow:0 12px 36px #2a427210,0 2px 5px #2a427206}
+form:focus-within{border-color:#a9baf0}
+textarea{width:100%;outline:0;border:0;background:transparent;resize:none;line-height:1.5;padding:3px 5px;font-size:16px;display:block}
+textarea::placeholder{color:#828ca0}
+.tools{justify-content:space-between;margin-top:12px}
+#model{font:12px ui-monospace,monospace;color:#4e5871}
+#send{background:var(--blue);border:none;border-radius:50%;padding:10px;color:white}
+#send:enabled:hover{background:#2246cd}
+footer{justify-content:center;gap:8px;font-size:12px;color:#727b8d;margin-top:15px}
+#notice{text-align:center;color:#a03f24}
+#notice:empty{display:none}
+#log{display:flex;flex-direction:column;gap:30px}
+.entry{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;max-width:100%}
+.user{align-self:flex-end;background:#e5ebff;border-radius:19px 19px 4px 19px;padding:10px 16px;max-width:88%}
+.assistant:before{content:attr(data-label);display:block;font-weight:600;color:var(--blue);font-size:13px;margin-bottom:6px}
+.active #intro{display:none}
+.active main{flex:1;display:flex;flex-direction:column;padding:20px 0 0}
+.active #log{flex:1}
+.active #dock{position:sticky;bottom:0;background:linear-gradient(transparent,#f7f8fc 22px);padding:28px 0 20px}
+@media(max-width:540px){header{padding:16px}.status{font-size:11px}#art{width:150px}#intro p{max-width:300px}footer{font-size:11px}}
+@media(max-width:380px){
+  header{padding:14px 12px}.group{gap:7px}.status{margin-left:3px}
+  #model{font-size:10px}
+  #reset{white-space:nowrap;padding:8px;font-size:12px;gap:4px}
+  footer{gap:5px;font-size:10px;white-space:nowrap}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="group">
+  <svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#345be4"/><path d="M18 18C10 4 2 22 11 23C17 24 19 12 25 13C34 14 26 32 18 18Z" stroke="white" stroke-width="2.5" fill="none"/></svg>
+  <strong>Loop</strong><span class="status" id="state">Connecting</span>
+ </div>
+ <button id="reset"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>New chat</button>
+</header>
+<main>
+ <div id="intro">
+  <svg id="art" viewBox="-105 -60 210 120" aria-hidden="true"><defs><linearGradient id="wave"><stop stop-color="#3375fc"/><stop offset=".5" stop-color="#4855dd"/><stop offset="1" stop-color="#855ae9"/></linearGradient></defs></svg>
+  <h1>Chat with Loop</h1>
+  <p>Local loop transformer on your Mac. Shift + Enter adds a line.</p>
+ </div>
+ <div id="log" role="log" aria-label="Conversation"></div>
+ <div id="dock">
+  <form>
+   <textarea rows="3" placeholder="Message Loop…" aria-label="Message Loop"></textarea>
+   <div class="tools">
+    <div class="group">
+     <svg width="18" height="18" viewBox="0 0 20 20" stroke="#667391" stroke-width="1.4" fill="none" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2"/><rect x="8" y="8" width="4" height="4"/><path d="M8 1v3m4-3v3M8 16v3m4-3v3M1 8h3m-3 4h3m12-4h3m-3 4h3"/></svg>
+     <span id="model">Loading model…</span>
+    </div>
+    <button id="send" aria-label="Send message" disabled>
+     <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path id="arrow" d="M10 17V3M4 9l6-6 6 6"/></svg>
+    </button>
+   </div>
+  </form>
+  <p role="alert" id="notice"></p>
+  <footer>Local Metal <span>·</span> <span id="tokens">2,048 token context</span> <span>·</span> History in this tab</footer>
+ </div>
+</main>
+<script nonce="{{nonce}}">
+const $ = s => document.querySelector(s);
+for(let i=0;i<34;i++){
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+  const u=i/33, pts=[];
+  for(let j=0;j<=220;j++){
+    const t=2*Math.PI*j/220;
+    const x=(86-18*u)*Math.cos(t)+9*Math.sin(t);
+    const y=(31+11*u)*Math.sin(2*t+u*.6-.3)+7*Math.cos(t)+8-16*u;
+    pts.push(x+','+y);
+  }
+  path.setAttribute('d','M'+pts.join('L')+'Z');
+  path.setAttribute('fill','none');path.setAttribute('stroke','url(#wave)');path.setAttribute('stroke-width','.9');
+  $('#art').append(path);
+}
+const input=$('textarea'), form=$('form'), log=$('#log'), state=$('#state');
+let model, controller, messages=[];
+function controls(){
+  $('#send').disabled=!model || (!controller && !input.value.trim());
+  $('#send').ariaLabel=controller?'Stop generation':'Send message';
+  $('#arrow').setAttribute('d',controller?'M5 5h10v10H5Z':'M10 17V3M4 9l6-6 6 6');
+}
+function entry(role, text){
+  const e=document.createElement('div');
+  e.className='entry '+role;
+  e.textContent=text;
+  log.append(e);
+  return e;
+}
+function reset(){
+  controller?.abort();
+  controller=null;messages=[];log.replaceChildren();
+  document.body.classList.remove('active');
+  $('#tokens').textContent='2,048 token context';
+  if(model) $('#notice').textContent='';
+  input.value='';controls();input.focus();
+}
+$('#reset').onclick=reset;
+input.oninput=controls;
+input.onkeydown=e=>{
+  if(e.key==='Enter' && !e.shiftKey && !e.isComposing){
+    e.preventDefault();
+    if(!controller) form.requestSubmit();
+  }
+};
+async function* events(response){
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer='';
+  while(true){
+    const {value,done}=await reader.read();
+    if(done) throw Error('The stream ended early. Try again.');
+    buffer+=value;
+    const lines=buffer.split('\n');
+    buffer=lines.pop();
+    for(const line of lines){
+      if(line.trim()==='data: [DONE]') return;
+      if(line.startsWith('data: ')) yield JSON.parse(line.slice(6));
+    }
+  }
+}
+form.onsubmit=async e=>{
+  e.preventDefault();
+  if(controller){controller.abort();return;}
+  if(!input.value.trim() || !model)return;
+  const turn={role:'user',content:input.value};
+  input.value='';$('#notice').textContent='';
+  document.body.classList.add('active');
+  const user=entry('user',turn.content), reply=entry('assistant','…');
+  const active=controller=new AbortController();
+  controls();window.scrollTo(0,document.body.scrollHeight);
+  let answer='';
+  try{
+    const response=await fetch('/v1/chat/completions',{method:'POST',signal:active.signal,
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({model,messages:[...messages,turn],stream:true,stream_options:{include_usage:true}})});
+    if(!response.ok) throw Error((await response.json()).error.message);
+    for await(const chunk of events(response)){
+      if(controller!==active)return;
+      reply.dataset.label='Loop';
+      const nearEnd=window.scrollY+innerHeight>=document.body.scrollHeight-60;
+      answer+=chunk.choices[0]?.delta.content??'';
+      reply.textContent=answer||'…';
+      if(chunk.choices[0]?.finish_reason==='length') $('#notice').textContent='Output token limit reached. The reply may be incomplete.';
+      if(chunk.usage) $('#tokens').textContent=chunk.usage.total_tokens+' / 2,048 tokens';
+      if(nearEnd)window.scrollTo(0,document.body.scrollHeight);
+    }
+    if(controller!==active)return;
+    if(!answer.trim()){
+      reply.remove();
+      $('#notice').textContent='The model produced no visible text.';
+
+    }
+    messages.push(turn);
+    if(answer.trim()) messages.push({role:'assistant',content:answer});
+  }catch(error){
+    if(controller!==active)return;
+    user.remove();reply.remove();
+    if(!messages.length)document.body.classList.remove('active');
+    if(!input.value)input.value=turn.content;
+    $('#notice').textContent=active.signal.aborted?'Generation stopped.':error.message;
+  }finally{
+    if(controller===active){controller=null;controls();input.focus();}
+  }
+};
+fetch('/v1/models').then(r=>r.json()).then(data=>{
+  model=data.data[0].id;$('#model').textContent=model+' · '+data.data[0].weights;
+  state.classList.add('ready');state.textContent='Connected';controls();
+}).catch(()=>{state.textContent='Offline';$('#model').textContent='Unavailable';$('#notice').textContent='Start Serve.command and refresh the page.'});
+</script>
+</body>
+</html>
