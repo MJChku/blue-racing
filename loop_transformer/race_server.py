@@ -15,6 +15,9 @@ from PIL import Image
 from full_loop import FullLoop
 from serve import Handler
 from arena import Arena
+from driver_policy import traffic
+from camera7 import Racing7
+import radio_model
 from circuit import circuit
 from road_head import direction, BENDS
 
@@ -24,21 +27,6 @@ FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/scene.js":("scene.js","text/javascript")}
 MODES = ["Balanced", "Push", "Save fuel", "Slow down", "Protect tyres"]
 FIELDS = ("speed","fuel","remaining","life","temp","stress","lap","laps","range","grip","tyreLaps")
-
-
-def radio_prompt(stats, mode, message, changed):
-    if changed:
-        return ("In a motorsport video game you are the driver. The pit wall has just changed "
-                f"your driving strategy to '{mode}'. Confirm the new strategy over team radio "
-                "in one short first-person sentence. No quotes or stage directions.")
-    return ("You are the driver in a motorsport video game. Answer the team manager's question "
-            "in one short sentence using the relevant dashboard facts. Speak in first person.\n"
-            f"Tyre life {stats['life']:.0f}% at {stats['temp']:.0f}°C. Tyre projection: "
-            f"{'sufficient to finish' if stats['tyreLaps']>=stats['remaining'] else 'short of the finish'}. "
-            f"Stress {stats['stress']:.0f}%. Fuel {stats['fuel']} litres, "
-            f"{'enough' if stats['range']>=stats['remaining'] else 'insufficient'} to finish. "
-            f"Speed {stats['speed']:.0f} km/h. Current strategy: {mode}.\n"
-            "Team manager: "+(message or "How stressed are you and will your tyres last?"))
 
 
 class Driver(FullLoop):
@@ -71,7 +59,21 @@ class Driver(FullLoop):
 
     direction = direction
 
-    def decide(self, data):
+    def decide(self, data, apply_strategy=None, apply_turn=None):
+        result=dict(driver='loop7-radio',vision_blocks=48,language_blocks=56)
+        message=str(data.get('message','')).strip()[:320]
+        mode=MODES.index(data['mode'])
+        changed=False
+        if data.get('radio') and message:
+            started=time.monotonic()
+            scores=self.racer.strategy(message)
+            choice=int(scores.argmax())
+            if choice<len(MODES) and scores[choice]>=1/3:
+                mode=choice
+                changed=True
+                if apply_strategy:apply_strategy(MODES[mode])
+            result.update(strategy_ms=round((time.monotonic()-started)*1000,1),strategy_probs=scores.tolist())
+        camera_start=time.monotonic()
         from camera_encoder import Camera
         if not hasattr(self,"camera"):
             from full_loop import WEIGHTS
@@ -80,44 +82,53 @@ class Driver(FullLoop):
             if frame.size != (320,192):
                 raise ValueError("Camera must be 320 by 192")
             visual=self.camera(frame)
-        road=self.direction(visual,2)
-        result=dict(road=road.tolist(), curvature=float(road @ BENDS))
+        road=self.racer.road(visual)
+        result.update(camera_ms=round((time.monotonic()-camera_start)*1000,1),
+                      road=road.tolist(),curvature=float(road@BENDS))
+        if apply_turn:apply_turn(result['curvature'])
         if not data.get("radio"):
             return result
         stats={key:round(float(data['telemetry'][key]),1) for key in FIELDS}
         if not all(math.isfinite(x) for x in stats.values()):
             raise ValueError("Invalid telemetry")
-        mode=MODES.index(data['mode'])
-        message=str(data.get('message','')).strip()[:320]
-        changed=False
-        if message:
-            scores=self.strategy(message)
-            choice=int(scores.argmax())
-            if choice<len(MODES) and scores[choice] >= 1/3:
-                mode=choice
-                changed=True
-            result["strategy_probs"]=scores.tolist()
         result["mode"]=MODES[mode]
-        context=radio_prompt(stats,MODES[mode],message,changed)
-        if data.get("recall") and message and not changed:
-            context="Prior race notes (past events only): "+data["recall"]+"\n"+context
+        field='order' if changed else radio_model.topic(self,message)
+        result["field"]=field
+        context=radio_model.prompt(stats,MODES[mode],message,changed,field,data.get("recall",""))
+        result['reply']=self.respond(context)
+        return result
+
+    def respond(self,context):
         ids,_=self.encode([dict(role="user",content=context)])
         out=bytearray()
         for token in self.generate(ids,None,64,0,0):
             out.extend(self.token_bytes(token))
             if out.endswith((b'.',b'!',b'?',b'\n')) and len(out)>5 and not out[-2:-1].isdigit():
                 break
-        result["reply"]=out.decode(errors='replace').strip()
-        return result
+        return out.decode(errors="replace").strip()
 
+
+class LiveDriver(Driver):
+    def __init__(self):
+        super().__init__()
+        self.racer=Racing7()
+
+    def strategy(self,message,passes=2):
+        return self.racer.strategy(message)
 
 class Console(Handler):
     max_body=32*1024*1024
     def log_request(self,code='-',size='-'):
-        if isinstance(code,int) and code>=400:super().log_request(code,size)
+        if isinstance(code,int) and code>=500:super().log_request(code,size)
 
     def do_GET(self):
         path=self.path.partition("?")[0]
+        if path=="/driver":
+            if self.local():
+                self.reply(200,dict(steering="loop7-radio",strategy="loop7-radio",
+                    vision="qwen35-2b",speech=self.server.model.id,vision_visits=2,language_visits=2,
+                    vision_layers=24,language_layers=28,prefix_bytes=self.server.model.racer.prefix_bytes))
+            return
         if path=="/circuit":
             if self.local():self.reply(200,circuit())
             return
@@ -147,7 +158,14 @@ class Console(Handler):
             data=json.loads(self.rfile.read(length))
             arena=self.server.arena
             if self.path=='/arena':
-                return self.reply(200,arena.request(data))
+                snapshot=arena.request(data)
+                if data.get('op')=='state':
+                    with arena.lock:
+                        room,a,_=arena.session(data)
+                        if not a.external and room.t>=getattr(a,'next_plan',0):
+                            a.pace=traffic(room,a)
+                            a.next_plan=room.t+.15
+                return self.reply(200,snapshot)
             start=time.monotonic()
             with arena.lock:
                 room,a,agent=arena.session(data)
@@ -161,13 +179,18 @@ class Console(Handler):
                     tyreLaps=max(0,(a.life-20)/a.loss),range=a.fuel/a.use)
                 if data.get('radio'):
                     data['recall']=arena.journal.recall(a.owner,room.race,msg)
+            def apply_strategy(mode):
+                with arena.lock:
+                    room.tick(time.monotonic())
+                    a.mode=mode
+            def apply_turn(bend):
+                with arena.lock:
+                    room.tick(time.monotonic())
+                    a.turn=bend
+                    a.last=time.monotonic()
             with self.server.inference:
-                result=self.server.model.decide(data)
+                result=self.server.model.decide(data,apply_strategy,apply_turn)
             with arena.lock:
-                room.tick(time.monotonic())
-                a.turn=result['curvature']
-                a.last=time.monotonic()
-                if result.get('mode'):a.mode=result['mode']
                 if result.get('reply'):room.log(a,'driver',result['reply'])
             result['ms']=round((time.monotonic()-start)*1000)
             self.reply(200,result)
@@ -176,9 +199,10 @@ class Console(Handler):
 
 if __name__=="__main__":
     with ThreadingHTTPServer(("127.0.0.1",8081),Console) as http:
+        mx.set_cache_limit(64*1024*1024)
         http.arena=Arena()
         http.inference=Lock()
-        http.model=Driver()
+        http.model=LiveDriver()
         http.created=int(time.time())
         print("Race console http://127.0.0.1:8081/   Chat http://127.0.0.1:8081/v1",flush=True)
         http.serve_forever()

@@ -4,16 +4,18 @@ Manage a driver over team radio while autonomous agents race on the Nürburgring
 
 ## Run on a Mac
 
-Use Python 3.12, Node.js 18 or later, and npm. The setup downloads a pinned 4-bit Qwen3.5-2B checkpoint and builds the small road classifier locally. Run these commands from the repository root.
+Use Python 3.12, Node.js 18 or later, and npm. The setup downloads pinned 4-bit Qwen2.5-7B and Qwen3.5-2B checkpoints and builds the small road classifier locally. Run these commands from the repository root.
 
 ```sh
 cd loop_transformer
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/hf download mlx-community/Qwen3.5-2B-4bit --revision 674aaa7240b91e8012fcad5d791b7dfe5ba90207 --local-dir weights/qwen35-2b
+.venv/bin/hf download mlx-community/Qwen2.5-7B-Instruct-4bit --revision c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed --local-dir weights/donors/qwen25-7b
+.venv/bin/python loop7.py
 npm install --prefix .cache/calibration @napi-rs/canvas@1.2.1
 NODE_PATH="$PWD/.cache/calibration/node_modules" node ../loop_benchmark/camera.mjs .cache/calibration
-.venv/bin/python road_head.py .cache/calibration
+.venv/bin/python camera7.py .cache/calibration
 ./Race.command
 ```
 
@@ -29,7 +31,7 @@ Open [race control](http://127.0.0.1:8081/) or [chat](http://127.0.0.1:8081/v1).
 | API and driver inference | [race_server.py](loop_transformer/race_server.py) |
 | Benchmarks | [loop_benchmark/](loop_benchmark/) and [check_arena.py](loop_transformer/check_arena.py) |
 
-The built-in model repeats both 24-block stacks with shared weights. It uses assisted racing-line and speed control. External agents can also supply direct steering and pedal inputs. The long-history experiment selects relevant chunks for a 2,048-token active context. Reports are estimates and generated dialogue can contain errors. Run `.venv/bin/python check_arena.py` from loop_transformer to test two-client access and persistent memory without starting a live race.
+[The driver](http://127.0.0.1:8081/driver) uses [a 7B loop](loop_transformer/loop7.py) for steering and strategy. It visits all 28 shared language blocks twice. [Vision](loop_transformer/camera7.py) uses the 24-block Qwen3.5 vision backbone twice. The smaller 2B loop handles text generation. See [benchmark details](loop_transformer/README.md). It uses assisted racing-line and speed control. External agents can also supply direct steering and pedal inputs. The long-history experiment selects relevant chunks for a 2,048-token active context. Reports are estimates and generated dialogue can contain errors. Run `.venv/bin/python check_arena.py` from loop_transformer to test two-client access and persistent memory without starting a live race.
 
 Older model and media experiments are included as source. Their generated files, local journals, checkpoints and virtual environments are excluded. The racing simulator does not require the earlier experiments.
 

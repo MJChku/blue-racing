@@ -1,0 +1,116 @@
+[
+  {
+    "msg": "Balanced",
+    "expected": 0,
+    "predicted": 0,
+    "ms": 200.1
+  },
+  {
+    "msg": "Resume normal pace",
+    "expected": 0,
+    "predicted": 0,
+    "ms": 216.6
+  },
+  {
+    "msg": "Return to standard pace",
+    "expected": 0,
+    "predicted": 0,
+    "ms": 215.8
+  },
+  {
+    "msg": "Push",
+    "expected": 1,
+    "predicted": 1,
+    "ms": 200.7
+  },
+  {
+    "msg": "Go faster",
+    "expected": 1,
+    "predicted": 1,
+    "ms": 203.8
+  },
+  {
+    "msg": "Pick up the pace",
+    "expected": 1,
+    "predicted": 1,
+    "ms": 206.0
+  },
+  {
+    "msg": "Save fuel",
+    "expected": 2,
+    "predicted": 2,
+    "ms": 204.5
+  },
+  {
+    "msg": "Save gasoline please",
+    "expected": 2,
+    "predicted": 2,
+    "ms": 191.8
+  },
+  {
+    "msg": "Lift and coast to save gas",
+    "expected": 2,
+    "predicted": 2,
+    "ms": 198.3
+  },
+  {
+    "msg": "Slow down",
+    "expected": 3,
+    "predicted": 3,
+    "ms": 201.1
+  },
+  {
+    "msg": "Take it easy",
+    "expected": 3,
+    "predicted": 3,
+    "ms": 220.8
+  },
+  {
+    "msg": "Back off",
+    "expected": 3,
+    "predicted": 3,
+    "ms": 232.3
+  },
+  {
+    "msg": "Protect the tyres",
+    "expected": 4,
+    "predicted": 4,
+    "ms": 222.8
+  },
+  {
+    "msg": "Try to make those tires last.",
+    "expected": 4,
+    "predicted": 4,
+    "ms": 223.4
+  },
+  {
+    "msg": "Minimize tyre wear",
+    "expected": 4,
+    "predicted": 4,
+    "ms": 221.5
+  },
+  {
+    "msg": "Tyre report",
+    "expected": 5,
+    "predicted": 5,
+    "ms": 226.6
+  },
+  {
+    "msg": "Stress check",
+    "expected": 5,
+    "predicted": 5,
+    "ms": 237.5
+  },
+  {
+    "msg": "How are you feeling?",
+    "expected": 5,
+    "predicted": 5,
+    "ms": 241.4
+  },
+  {
+    "msg": "Can we make it on this fuel?",
+    "expected": 5,
+    "predicted": 5,
+    "ms": 270.3
+  }
+]

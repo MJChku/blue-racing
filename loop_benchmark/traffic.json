@@ -1,0 +1,110 @@
+[
+  {
+    "policy": false,
+    "mode": "Balanced",
+    "step": 0.15000000000000002,
+    "lap": 416.35,
+    "slowed": 0,
+    "contact": 3,
+    "offtrack": 3
+  },
+  {
+    "policy": true,
+    "mode": "Balanced",
+    "step": 0.15000000000000002,
+    "lap": 414.92,
+    "slowed": 21,
+    "contact": 0,
+    "offtrack": 0
+  },
+  {
+    "policy": false,
+    "mode": "Balanced",
+    "step": 0.30000000000000004,
+    "lap": 416.35,
+    "slowed": 0,
+    "contact": 3,
+    "offtrack": 3
+  },
+  {
+    "policy": true,
+    "mode": "Balanced",
+    "step": 0.30000000000000004,
+    "lap": 412.22,
+    "slowed": 8,
+    "contact": 0,
+    "offtrack": 0
+  },
+  {
+    "policy": false,
+    "mode": "Push",
+    "step": 0.15000000000000002,
+    "lap": 396.95,
+    "slowed": 0,
+    "contact": 0,
+    "offtrack": 12
+  },
+  {
+    "policy": true,
+    "mode": "Push",
+    "step": 0.15000000000000002,
+    "lap": 393.95,
+    "slowed": 57,
+    "contact": 0,
+    "offtrack": 0
+  },
+  {
+    "policy": false,
+    "mode": "Push",
+    "step": 0.30000000000000004,
+    "lap": 396.95,
+    "slowed": 0,
+    "contact": 0,
+    "offtrack": 12
+  },
+  {
+    "policy": true,
+    "mode": "Push",
+    "step": 0.30000000000000004,
+    "lap": 394.17,
+    "slowed": 32,
+    "contact": 0,
+    "offtrack": 0
+  },
+  {
+    "policy": false,
+    "mode": "Save fuel",
+    "step": 0.15000000000000002,
+    "lap": 460.92,
+    "slowed": 0,
+    "contact": 4,
+    "offtrack": 0
+  },
+  {
+    "policy": true,
+    "mode": "Save fuel",
+    "step": 0.15000000000000002,
+    "lap": 460.12,
+    "slowed": 24,
+    "contact": 0,
+    "offtrack": 0
+  },
+  {
+    "policy": false,
+    "mode": "Save fuel",
+    "step": 0.30000000000000004,
+    "lap": 460.92,
+    "slowed": 0,
+    "contact": 4,
+    "offtrack": 0
+  },
+  {
+    "policy": true,
+    "mode": "Save fuel",
+    "step": 0.30000000000000004,
+    "lap": 458.7,
+    "slowed": 15,
+    "contact": 0,
+    "offtrack": 0
+  }
+]

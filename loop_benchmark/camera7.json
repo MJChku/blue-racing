@@ -1,0 +1,146 @@
+[
+  {
+    "frame": 0,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 493.36
+  },
+  {
+    "frame": 1,
+    "expected": 2,
+    "predicted": 2,
+    "ms": 244.96
+  },
+  {
+    "frame": 2,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 244.07
+  },
+  {
+    "frame": 3,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 243.95
+  },
+  {
+    "frame": 4,
+    "expected": 0,
+    "predicted": 0,
+    "ms": 275.96
+  },
+  {
+    "frame": 5,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 246.77
+  },
+  {
+    "frame": 6,
+    "expected": 1,
+    "predicted": 2,
+    "ms": 246.21
+  },
+  {
+    "frame": 7,
+    "expected": 0,
+    "predicted": 0,
+    "ms": 245.94
+  },
+  {
+    "frame": 8,
+    "expected": 2,
+    "predicted": 2,
+    "ms": 243.84
+  },
+  {
+    "frame": 9,
+    "expected": 0,
+    "predicted": 0,
+    "ms": 242.74
+  },
+  {
+    "frame": 10,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 231.71
+  },
+  {
+    "frame": 11,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 238.12
+  },
+  {
+    "frame": 12,
+    "expected": 2,
+    "predicted": 2,
+    "ms": 265.91
+  },
+  {
+    "frame": 13,
+    "expected": 1,
+    "predicted": 0,
+    "ms": 293.22
+  },
+  {
+    "frame": 14,
+    "expected": 1,
+    "predicted": 2,
+    "ms": 308.81
+  },
+  {
+    "frame": 15,
+    "expected": 0,
+    "predicted": 0,
+    "ms": 290.3
+  },
+  {
+    "frame": 16,
+    "expected": 0,
+    "predicted": 0,
+    "ms": 294.76
+  },
+  {
+    "frame": 17,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 300.86
+  },
+  {
+    "frame": 18,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 299.53
+  },
+  {
+    "frame": 19,
+    "expected": 1,
+    "predicted": 0,
+    "ms": 300.13
+  },
+  {
+    "frame": 20,
+    "expected": 2,
+    "predicted": 2,
+    "ms": 325.27
+  },
+  {
+    "frame": 21,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 334.76
+  },
+  {
+    "frame": 22,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 319.05
+  },
+  {
+    "frame": 23,
+    "expected": 1,
+    "predicted": 1,
+    "ms": 351.11
+  }
+]

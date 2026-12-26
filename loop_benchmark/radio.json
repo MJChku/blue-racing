@@ -1,0 +1,37 @@
+[
+  {
+    "msg": "Stress check",
+    "field": "stress",
+    "reply": "My stress level is high at 78%."
+  },
+  {
+    "msg": "How are you feeling?",
+    "field": "stress",
+    "reply": "My stress levels are high at 78%."
+  },
+  {
+    "msg": "Tyre report",
+    "field": "tire",
+    "reply": "My current tyre life is 62% at 89\u00b0C, which is sufficient to finish the race."
+  },
+  {
+    "msg": "Can we make it on this fuel?",
+    "field": "fuel",
+    "reply": "I'm running out of fuel at 14.7 litres, which is insufficient to finish the race."
+  },
+  {
+    "msg": "Where did you make mistakes in the last race?",
+    "field": "history",
+    "reply": "I made a critical off-road error in the first race, which caused my stress to spike to 25%."
+  },
+  {
+    "msg": "Push",
+    "field": "order",
+    "reply": "I am switching to Push mode now, but I must warn the manager that stress is already at 78%."
+  },
+  {
+    "msg": "Save fuel",
+    "field": "order",
+    "reply": "I am switching to a fuel-saving strategy, but I must warn the manager that stress is already at 78%."
+  }
+]

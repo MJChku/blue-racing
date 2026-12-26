@@ -6,7 +6,19 @@ Run [Race.command](Race.command) in Finder. Keep its Terminal open. Visit [the r
 
 Team radio accepts free text and quick messages. Try “Save gasoline please”, “Slow down”, “Tyre report”, or “Stress check”. Expand **Driver inputs & steering** to inspect the road crop, line adjustment and last strategy prediction. Race room → Driver memory shows saved messages, results and incidents. The journal lives in .cache/race-history.sqlite3 and the browser stores the random profile identifier. Removing browser data breaks the link to that history. The agent can read recent notes. The built-in driver retrieves up to three old notes for questions and backs off 7% in sections where it previously had an incident. This is persistent retrieval and a driving rule. No weights change after races.
 
-### How a driver works
+### Current built-in driver
+
+The [live architecture](http://127.0.0.1:8081/driver) reports the models for each role. The old 2B label in the browser describes the vision tower and text generation. Steering and strategy now run on the [7B checkpoint](loop7.py). The simulator still assists line tracking, speed and overtaking.
+
+* The original Qwen2.5-7B-Instruct 4-bit backbone is reused. Conversion saves 28 shared layers, a new diagonal recurrent gate derived from the last RMS normalization weights, and a six-row action head extracted from the language projection. No optimizer, fine-tuning, or memorized response cache. The 7B model visits the complete stack twice for every camera and strategy decision.
+* The Qwen3.5 visual encoder runs twice. [Camera processing](camera7.py) pools the road region into eight tokens and zero-extends the channels for the 7B stack. The calibrated cosine readout combines 75% visual features with 25% 7B hidden features. These coefficients were selected on the development views. There is no learned alignment between the two checkpoints.
+* The fixed radio instructions retain 7,110,656 bytes of prefix KV. The prefix is separate from the 2B chat budget. It uses 114,688 bytes per static instruction token. The 7B driver does not retain camera or manager-message KV after scoring. The 5 KiB/token limit applies to the 2B active conversation path only. The [7B speech diagnostic](speech7.py) recomputes every generated step without retaining generated rows. Its 3-bit generation trial produced garbled output, so it is offline.
+* [Traffic prediction](driver_policy.py) forecasts 1.3 seconds on private copies of the simulation and tests pace reductions for impending incidents. This is a separate safety rule using privileged simulation state. It only modifies built-in driver pace. [Traffic tests](../loop_benchmark/traffic.py) use fixed strategy, five simulated rivals and neutral camera curvature to isolate the controller. They do not establish collision-free racing.
+* [Radio conditioning](radio_model.py) uses model scores to select telemetry. Orders can carry a warning on high workload, fuel shortage or poor tyre projection. Current readings and historical events are separated. Generated reports can still make mistakes.
+
+For the 7B build, install both donors and run the commands in the [repository setup](../README.md). Compare [baseline](../loop_benchmark/seven.json), [optimized strategy](../loop_benchmark/fast7.json), [camera](../loop_benchmark/camera7.json) and [HTTP](../loop_benchmark/live7.json) measurements. They are development checks on one Mac. Separate warm-only timing from initialization, waiting behind other calls, and generating text.
+
+### Earlier 2B driver and shared modules
 
 The [browser](race/race.js) posts 320 × 192 road crops to /drive. The [vision encoder](camera_encoder.py) repeats all 24 vision blocks twice and emits 60 image tokens. [FullLoop](full_loop.py) visits all 24 language blocks twice. Both stacks reuse their respective weights. Each second pass receives the stack input plus the normalized first output scaled by 0.12 times input RMS per token. Each text pass has independent state. The live version is qwen35-vision2-language2-v2, converted without recurrent training from mlx-community/Qwen3.5-2B-4bit revision 674aaa7240b91e8012fcad5d791b7dfe5ba90207 under weights/qwen35-2b. Install requirements.txt in .venv on Apple Silicon. Inference uses MLX Metal.
 
@@ -38,7 +50,7 @@ The wire protocol is JSON POST /arena with key and op. An observe request return
 
 ### Reproduce the driving checks
 
-Run from this directory. Node is only needed to regenerate calibration frames. The existing weights/road-2.npz is sufficient for driving.
+Run from this directory. Node is only needed to regenerate calibration frames. These reproduce the earlier 2B comparison. Use the root setup for the live 7B model.
 
 ```sh
 npm install --prefix /tmp/loop-race @napi-rs/canvas@1.2.1

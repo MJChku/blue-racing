@@ -47,3 +47,19 @@ The server reports the same model ID and version string across numeric revisions
 | Original | 94d78d5a90d77d28 | f546635d7852f3af |
 | Intermediate | f80cbe75ba7b6b24 | a29955a7199f7139 |
 | Final | fd74c36cde2fb38c | efa15c84ee8a0ef6 |
+
+## Full-loop driver verification
+
+Run these commands from loop_transformer after [setup](../README.md). Use a quiet Mac and stop the simulator before loading another model for offline tests. The 7B and 2B checkpoints compete for unified memory.
+
+```sh
+.venv/bin/python ../loop_benchmark/audit7.py
+.venv/bin/python ../loop_benchmark/fast7.py
+.venv/bin/python ../loop_benchmark/traffic.py
+```
+
+[audit7.json](audit7.json) records the ordered runtime calls for 28 distinct layer objects over two visits. The audit compares the saved gate to the donor's final normalization channels, checks all 3,584 entries, and zeroes the gate in memory for one counterfactual inference. On the test prompt the relative L2 change between inputs to layer zero was 0.1366 and the largest absolute change in an action logit was 0.0566. The diagnostic does not update checkpoint files.
+
+[fast7.json](fast7.json) contains warmed, isolated strategy calls. The baseline [seven.json](seven.json) includes reading the instruction tokens every time and computing the whole vocabulary. Prefix reuse, a smaller head and revised instructions all changed. These are development results and should not be attributed solely to the new weights. The steering readout in [camera7.json](camera7.json) was tuned on those 24 views.
+
+For a separate HTTP test, start Race.command, then run `.venv/bin/python ../loop_benchmark/live7.py .cache/calibration`. It uses a temporary practice team with its own saved events. [live7.json](live7.json) includes cold start, 12 subsequent images and four radio requests. [live7-pressure.json](live7-pressure.json) is an earlier run under severe memory pressure. It illustrates why the median is not a latency guarantee. Model decisions take effect before a complete reply arrives.
