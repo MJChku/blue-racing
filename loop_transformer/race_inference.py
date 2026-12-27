@@ -1,5 +1,5 @@
 """Loaded on the first built-in driver or chat request."""
-import base64, io, math, time
+import base64, codecs, io, math, time
 import mlx.core as mx
 import numpy as np
 from PIL import Image
@@ -44,19 +44,6 @@ class Driver(FullLoop):
 
     def decide(self, data, apply_strategy=None, apply_turn=None, learning=None):
         result=dict(driver='loop7-radio',vision_blocks=48,language_blocks=56)
-        message=str(data.get('message','')).strip()[:320]
-        mode=MODES.index(data['mode'])
-        changed=False
-        command=data.get('command_reply','')
-        if data.get('radio') and message and not command and data.get('allow_strategy',True):
-            started=time.monotonic()
-            scores=self.racer.strategy(message)
-            choice=int(scores.argmax())
-            if choice<len(MODES) and scores[choice]>=1/3:
-                mode=choice
-                changed=True
-                if apply_strategy:apply_strategy(MODES[mode])
-            result.update(strategy_ms=round((time.monotonic()-started)*1000,1),strategy_probs=scores.tolist())
         camera_start=time.monotonic()
         from camera_encoder import Camera
         if not hasattr(self,"camera"):
@@ -74,37 +61,71 @@ class Driver(FullLoop):
         result.update(camera_ms=round((time.monotonic()-camera_start)*1000,1),
                       road=road.tolist(),curvature=float(road@BENDS))
         if apply_turn:apply_turn(result['curvature'])
-        if not data.get("radio"):
-            return result
+        # Older clients also ask for a full radio answer with this frame.
+        if data.get('radio'):
+            for event in self.radio(data):
+                if 'apply' in event and apply_strategy:apply_strategy(event['apply'])
+                if 'result' in event:result.update(event['result'])
+        return result
+
+    def radio(self,data):
+        """Yield CPU/GPU turns to the camera without retaining attention KV."""
+        message=str(data.get('message','')).strip()[:320]
+        mode=data.get('actual_mode',data['mode'])
+        result={}
+        command=data.get('command_reply','')
+        if command:
+            yield dict(result=dict(mode=mode,field='order',reply=command))
+            return
+        changed=False
+        if message and data.get('allow_strategy',True):
+            started=time.monotonic()
+            scores=yield from self.racer.strategy_steps(message)
+            choice=int(scores.argmax())
+            changed=choice<len(MODES) and scores[choice]>=1/3
+            if changed:mode=MODES[choice]
+            result.update(strategy_ms=round((time.monotonic()-started)*1000,1),strategy_probs=scores.tolist())
+            yield dict(result,mode=mode,**({'apply':mode} if changed else {}))
         stats={key:round(float(data['telemetry'][key]),1) for key in FIELDS}
         if not all(math.isfinite(x) for x in stats.values()):
             raise ValueError("Invalid telemetry")
-        result["mode"]=MODES[mode] if changed else data.get('actual_mode',MODES[mode])
-        if command:
-            result.update(field='order',reply=command)
-            return result
         field='order' if changed else radio_model.topic(self,message)
-        result["field"]=field
-        context=radio_model.prompt(stats,result["mode"],message,changed,field,data.get("recall",""),data.get("weather",""))
-        result['reply']=self.respond(context)
-        return result
+        result.update(mode=mode,field=field)
+        yield dict(field=field)
+        context=radio_model.prompt(stats,mode,message,changed,field,data.get("recall",""),data.get("weather",""),data.get("condition"))
+        chunks=[]
+        for piece in self.speech(context):
+            chunks.append(piece)
+            yield dict(delta=piece)
+        result['reply']=''.join(chunks).strip()
+        yield dict(result=result)
+
+    def speech(self,context):
+        ids,_=self.encode([dict(role="user",content=context)])
+        decoder=codecs.getincrementaldecoder('utf-8')(errors='replace')
+        out=''
+        for token in self.generate(ids,None,64,0,0):
+            piece=decoder.decode(self.token_bytes(token))
+            if not piece:continue
+            out+=piece
+            yield piece
+            if out.endswith(('.','!','?','\n','。','！','？')) and len(out)>5 and not out[-2:-1].isdigit():
+                break
+        tail=decoder.decode(b'',final=True)
+        if tail:yield tail
 
     def respond(self,context):
-        ids,_=self.encode([dict(role="user",content=context)])
-        out=bytearray()
-        for token in self.generate(ids,None,64,0,0):
-            out.extend(self.token_bytes(token))
-            if out.endswith((b'.',b'!',b'?',b'\n')) and len(out)>5 and not out[-2:-1].isdigit():
-                break
-        return out.decode(errors="replace").strip()
+        return ''.join(self.speech(context)).strip()
 
 
 class LiveDriver(Driver):
     cacheless=True
-    version='fixed2-private-v1'
+    version='fixed2-private-incremental-v2'
+    incremental_text=True
     def __init__(self,store=None):
         super().__init__()
         self.racer=Racing7()
+        self.topic_bias=radio_model.topic_scores(self,'...')
         self.personal=store or PrivateStore(database_path(DEFAULT))
 
     def strategy(self,message,passes=2):

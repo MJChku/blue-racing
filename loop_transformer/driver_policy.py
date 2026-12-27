@@ -1,9 +1,47 @@
 """Short-horizon safety layer for the built-in driver. Forecasts run in a copy of the world, never in the race."""
 from copy import copy
-from math import remainder
+from math import remainder, sqrt
 from circuit import LENGTH
 
 HORIZON=1.4
+
+# The camera head and its delayed labels predict a bend 26 m ahead.
+LOOKAHEAD=26.
+
+
+def update_preview(car,clock,dt):
+    """Keep the learned camera correction tied to the road it described."""
+    if car.preview is None:return
+    position,stamp=car.preview
+    distance=abs(car.s-position)
+    # Full influence to the predicted point, then taper over another 26 m.
+    # Also expire at low speeds when the view is no longer current.
+    freshness=max(0.,min(1.,2-distance/LOOKAHEAD,2-(clock-stamp)/HORIZON))
+    # Smooth the line input over 150 ms instead of snapping on each frame.
+    # Filter the weighted signal so a new observation cannot revive an
+    # expired correction. Shorten the decay at the edge of its range.
+    alpha=min(1.,dt/.15)
+    car.visual_turn+=(car.turn*freshness-car.visual_turn)*alpha
+    limit=.010*freshness
+    car.visual_turn=max(-limit,min(limit,car.visual_turn))
+    if car.forecast_time is not None and clock-car.forecast_time>HORIZON:
+        car.pace=min(1.,car.pace+dt)
+
+
+def preview_speed(car,goal,effort):
+    """A visual caution can only reduce the speed planned from tyre trials."""
+    k=abs(car.visual_turn)
+    if k<1e-6:return goal
+    skill=car.driver.skill
+    lateral=skill.corner(car.v)*effort*car.driver.feel
+    # Braking room remaining until the observed bend. Restrict the influence
+    # of a single noisy prediction to a lift or moderate deceleration. The
+    # independent track and collision controllers can still brake fully.
+    distance=max(0.,LOOKAHEAD-abs(car.s-car.preview[0]))
+    decel=skill.brakes(car.v)*.35
+    safe=sqrt(lateral/k+2*distance*decel)
+    return min(goal,max(safe,car.v-decel*.25))
+
 
 def risky(room,a):
     """Quick screen without physics: is anyone about to share this piece of road?"""

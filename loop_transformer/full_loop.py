@@ -33,6 +33,7 @@ class PackedKV(QuantizedKVCache):
 
 class FullLoop:
     cacheless = False
+    incremental_text = False
     version = "qwen35-full-loop-v1"
     id = "loop-qwen35-2b"
 
@@ -110,9 +111,13 @@ class FullLoop:
 
     def generate(self, ids, spans, limit, temperature, seed, passes=2, visual=None):
         cache = self.make_cache(passes)
+        reply = None
+        if self.incremental_text and self.cacheless and visual is None:
+            from reply_decode import ReplyState
+            reply = ReplyState(self)
         rng = np.random.default_rng(seed)
         for _ in range(limit):
-            scores = self.logits(ids, cache, visual)
+            scores = reply.logits(ids) if reply else self.logits(ids, cache, visual)
             if not self.cacheless:visual = None
             if temperature:
                 scores = scores + temperature * mx.array(rng.gumbel(size=scores.shape), mx.float32)
@@ -120,7 +125,7 @@ class FullLoop:
             if token in self.stop:
                 return
             yield token
-            ids = ids+[token] if self.cacheless else [token]
+            ids = ids+[token] if self.cacheless and reply is None else [token]
 
     def see(self, image, prompt, limit=64, passes=2):
         from camera_encoder import Camera

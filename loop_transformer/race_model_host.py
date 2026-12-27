@@ -3,9 +3,23 @@ import multiprocessing
 import os
 import signal
 from threading import Lock
+from contextlib import closing
 
 MODES = ["Balanced", "Push", "Save fuel", "Slow down", "Protect tyres"]
 FIELDS = ("speed","fuel","remaining","life","temp","stress","lap","laps","range","grip","tyreLaps")
+
+
+def configure_metal():
+    import mlx.core as mx
+    mx.set_cache_limit(64*1024*1024)
+    info=mx.device_info()
+    limit=min(5632*1024**2,info['memory_size']//3,info['max_recommended_working_set_size']//2)
+    try:
+        mx.set_wired_limit(limit)
+        return limit
+    except (ValueError,RuntimeError) as exc:
+        print('Metal residency unavailable:',exc,flush=True)
+        return 0
 
 
 def load():
@@ -13,7 +27,7 @@ def load():
     if not mx.metal.is_available():
         raise RuntimeError('Metal is unavailable to this Python. Use a native arm64 Python on Apple Silicon.')
     from race_inference import LiveDriver
-    mx.set_cache_limit(64*1024*1024)
+    configure_metal()
     return LiveDriver()
 
 
@@ -26,6 +40,7 @@ def worker(incoming,outgoing,factory):
     send=outgoing.send
     try:
         model=factory()
+        radio=None
         send(('ready',(model.id,model.version,model.racer.prefix_bytes)))
         while True:
             op,args=incoming.recv()
@@ -34,6 +49,17 @@ def worker(incoming,outgoing,factory):
                     data,learning=args
                     result=model.decide(data,lambda mode:send(('mode',mode)),
                                         lambda turn:send(('turn',turn)),learning)
+                elif op=='radio':
+                    # One generator lives in this process. The host releases
+                    # the pipe after each event, so steering can run between them.
+                    if args is not None:radio=model.radio(args)
+                    result=next(radio)
+                    if 'result' in result:
+                        radio.close()
+                        radio=None
+                elif op=='cancel':
+                    if radio is not None:radio.close()
+                    radio=result=None
                 elif op=='encode':
                     result=model.encode(*args)
                 elif op=='generate':
@@ -58,6 +84,7 @@ class ModelHost:
         incoming,self.commands=ctx.Pipe(duplex=False)
         self.answers,outgoing=ctx.Pipe(duplex=False)
         self.lock=Lock()
+        self.radio_lock=Lock()
         self.process=ctx.Process(target=worker,args=(incoming,outgoing,factory),daemon=True,name='race-model')
         try:
             self.process.start()
@@ -100,18 +127,31 @@ class ModelHost:
                     ended=kind in ('done','invalid','error')
 
     def decide(self,data,apply_strategy,apply_turn,learning):
-        from contextlib import closing
         with closing(self.exchange('decide',(data,learning))) as replies:
             for kind,value in replies:
                 if kind=='mode':apply_strategy(value)
                 elif kind=='turn':apply_turn(value)
                 else:return value
 
+    def radio(self,data):
+        # A reply owns only its decoder, never the whole GPU or the race clock.
+        # Cancel even if the HTTP peer disappears halfway through a word.
+        with self.radio_lock:
+            finished=False
+            try:
+                while not finished:
+                    event=list(self.exchange('radio',data))[0][1]
+                    data=None
+                    finished='result' in event
+                    yield event
+            finally:
+                if not finished and self.process.is_alive():
+                    list(self.exchange('cancel',None))
+
     def encode(self,messages):
         return list(self.exchange('encode',(messages,)))[0][1]
 
     def generate(self,*args):
-        from contextlib import closing
         with closing(self.exchange('generate',args)) as replies:
             for kind,value in replies:
                 if kind=='token':yield value
