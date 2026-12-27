@@ -15,8 +15,14 @@ def server(home):
     from arena import Arena,Journal
     from garage import Garage
     from race_launch import installation
+    from driver import LINE
     from race_server import Console
-    http=ThreadingHTTPServer(('127.0.0.1',0),Console);http.release=installation();http.garage=Garage(home/'garage');http.arena=Arena(Journal(home/'journal.db'),http.garage,realtime=True)
+    class Known(Console):
+        """The game does not tell people a line or a speed. This person has learned them by heart."""
+        def do_GET(self):
+            if not self.path.startswith('/road?'):return super().do_GET()
+            _,a,_=self.server.arena.session(dict(key=self.path[6:]));self.reply(200,dict(line=[round(x,2) for x in LINE],speed=[round(x,1) for x in a.driver.limit('Balanced')]))
+    http=ThreadingHTTPServer(('127.0.0.1',0),Known);http.release=installation();http.garage=Garage(home/'garage');http.arena=Arena(Journal(home/'journal.db'),http.garage,realtime=True)
     http.inference=Lock();http.model=None;http.model_lock=Lock();http.stopping=threading.Event();http.created=int(time.time());threading.Thread(target=http.serve_forever,daemon=True).start();return http
 
 def main(args):

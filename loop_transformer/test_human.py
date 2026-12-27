@@ -8,8 +8,11 @@ from human import CAREFUL,HOLD,Pilot
 from test_garage_agent import Case,OWNER,OTHER
 import garage_agent
 from talk import take_back
+from assembly import Assembly
+from engine import FEEL,World,unpack
 HERE=Path(__file__).resolve().parent
 
+pull=lambda a:0. if a.felt is None else float(a.felt[FEEL['wheel_pull']][0])
 class Seat:
     """A room without a clock of its own, in which each tick follows one message from the person."""
     def __init__(self,alone=True,own='a'*40):
@@ -19,7 +22,7 @@ class Seat:
         while not all(c.ready for c in self.room.cars):
             if time.monotonic()>end:raise TimeoutError
             time.sleep(.05)
-        self.room.run='racing';self.clock=time.monotonic();self.hands=Driver(self.a.driver.skill,1.);self.hands.seed=1.;self.told=[]
+        self.room.run='racing';self.clock=time.monotonic();self.hands=Driver(self.a.driver.skill,1.);self.hands.seed=1.;self.told=[];self.was=0.
     def close(self):self.arena.shutdown() if hasattr(self.arena,'shutdown') else None;self.tmp.cleanup()
     def tick(self,silent=False,**d):
         self.room.wall=self.clock;self.clock+=.025;self.a.last=self.clock
@@ -30,19 +33,45 @@ class Seat:
         end=self.room.t+seconds
         while self.room.t<end and self.a.finish is None and not (until and until()):
             a,d=self.a,self.hands;j=index(a.s+a.v*.1);w,g,b=d.drive(a,d.goal(a)*pace,LINE[j],HEAD[j]);d.sense(a,.025)
-            self.tick(**{**dict(steer=w,throttle=g,brake=b,do='take' if not a.pilot.on else None),**more})
+            push=max(-1.,min(1.,(150*(w-a.steering)-pull(a))/20-.1*(a.steering-self.was)/.025));self.was=a.steering       # they know the angle, and push the wheel until it is there
+            self.tick(**{**dict(steer=push,throttle=g,brake=b,do='take' if not a.pilot.on else None),**more})
 
 class Wheel(unittest.TestCase):
     def seat(self,**o):s=Seat(**o);self.addCleanup(s.close);return s
-    def test_hands_reach_the_road_wheels_as_fast_as_the_rack_allows(self):
-        s=self.seat();s.tick(do='take');s.drive(.5);before=s.a.steering
-        for n in range(1,9):s.tick(steer=before+.08,throttle=.3)
-        self.assertGreater(s.a.steering,before+.04);self.assertTrue(s.a.pilot.on)
+    def test_a_push_turns_the_wheel_and_the_tyres_turn_it_back(self):
+        s=self.seat();s.drive(3);v=s.a.v;self.assertGreater(v,25)
+        for _ in range(16):s.tick(steer=.2)
+        turned=s.a.steering;self.assertGreater(turned,.01);self.assertLess(pull(s.a),-1.)
+        for _ in range(12):s.tick(steer=0.)
+        self.assertLess(s.a.steering,turned*.6)
+    def rig(self,speed,push,seconds,**spec):
+        """A car alone on a plain, and the same push on its wheel all the time. Returns what the hands feel and the angle at the front wheels."""
+        car=Assembly();w=World();k=w.car_add({**car.spec(),**spec},0,0,speed)
+        for j,x in car.joints().items():w.car_joint(k,j,x)
+        w.world_step(.5);w.car_hands(k,(push,.25,0.));w.car_feel(k);w.world_step(seconds);s=w.car_state(k);return unpack(w.car_feel(k),FEEL),s
+    def test_the_same_push_turns_less_at_speed_and_without_the_motor(self):
+        slow,a=self.rig(25,.12,1.);fast,b=self.rig(50,.12,1.);weak,c=self.rig(25,.12,1.,steer_assist=0.)
+        self.assertGreater(a['steering'],1.5*b['steering']);self.assertGreater(a['steering'],1.5*c['steering'])
+        for f,s in ((slow,a),(fast,b),(weak,c)):self.assertGreater(s['steering'],0);self.assertLess(f['wheel_pull'],-.5);self.assertAlmostEqual(f['wheel_angle'],12*s['steering'],delta=.15)
+    def test_arms_have_limits(self):
+        f,_=self.rig(8,1.,.35);self.assertLess(math.degrees(f['wheel_speed']),700);self.assertGreater(math.degrees(f['wheel_speed']),150)
+    def test_a_brake_that_pulls_is_felt_in_the_hands(self):
+        """The spare fluid line of one front brake is full of air: the car brakes on the other, and the wheel turns by itself."""
+        def pull(air):
+            car=Assembly();w=World();k=w.car_add({**car.spec(),'brake_air':air},0,0,50.)
+            for j,x in car.joints().items():w.car_joint(k,j,x)
+            w.world_step(.5);w.car_hands(k,(0.,0.,.5));w.car_feel(k);w.world_step(.8);return w.car_feel(k)[FEEL['wheel_angle']][0]
+        self.assertGreater(abs(pull([1.,0.,0.,0.])),5*abs(pull([0.]*4))+.01)
+    def test_nothing_steers_for_the_person(self):
+        """No answer to a slide, the edge of the road or a bend: only the push and the tyres."""
+        body=(HERE/'engine'/'hands.cpp').read_text(encoding='utf-8');body=body[body.index('void Car::steer'):]
+        for word in ('road','wake','slip','ratio)','body.','c['):self.assertNotIn(word,body)
+        with self.assertRaises(ValueError):s=self.seat();s.arena.request(dict(op='road',key=s.key))
     def test_bad_messages_change_nothing(self):
         p=Pilot()
-        for d in (dict(steer=float('nan')),dict(throttle=float('inf')),dict(gear=9),dict(gear=True),dict(help=1),dict(do='jump'),dict(seq=1.5)):
+        for d in (dict(steer=float('nan')),dict(throttle=float('inf')),dict(gear=9),dict(gear=True),dict(tc=1),dict(do='jump'),dict(seq=1.5)):
             with self.assertRaises(ValueError):p.hear(d,0.)
-        self.assertEqual(p.hand,(0.,0.,0.,0));p.hear(dict(steer=9,throttle=-3,brake=7),0.);self.assertEqual(p.hand,(.7,0.,1.,0))
+        self.assertEqual(p.hand,(0.,0.,0.,0));p.hear(dict(steer=9,throttle=-3,brake=7),0.);self.assertEqual(p.hand,(1.,0.,1.,0))
     def test_an_overtaken_message_is_dropped(self):
         p=Pilot();p.hear(dict(steer=.1,seq=5),1.);p.hear(dict(steer=.3,seq=4),1.1);self.assertEqual(p.hand[0],.1)
     def test_the_driver_takes_over_when_nothing_comes_and_gives_back(self):
@@ -63,7 +92,7 @@ class Wheel(unittest.TestCase):
     def test_careless_hands_crash(self):
         s=self.seat();s.drive(6)
         for _ in range(400):
-            s.tick(steer=.3,throttle=1.,help=False,tc=False)
+            s.tick(steer=.5,throttle=1.,tc=False)
             if s.a.wrecked:break
         self.assertTrue(s.a.incidents);self.assertTrue(s.a.impacts)
     def test_aids_only_take_away(self):
@@ -72,10 +101,6 @@ class Wheel(unittest.TestCase):
         s=self.seat();s.drive(.5);own=s.a.spec
         for name,k in (('tc','tc_on'),('abs','abs_on')):
             s.drive(.1,**{name:False});self.assertEqual((s.a.free,s.a.bare),(name=='tc',name=='abs'));s.drive(.1);self.assertEqual((s.a.free,s.a.bare),(False,False));self.assertLessEqual(0.,own[SPEC[k]][0])
-    def test_steering_help_only_turns_the_wheel(self):
-        p=Pilot()
-        class Slide:ahead=v=speed=30.;beta=.3;rate=.4;driver=type('D',(),dict(skill=type('S',(),dict(peak=.1))()))()
-        self.assertGreater(p.feel(Slide,0.),.05);Slide.beta=.02;Slide.rate=0.;self.assertAlmostEqual(p.feel(Slide,.05),.05)
     def test_reverse_and_manual_gears(self):
         s=self.seat();s.drive(1)
         while s.a.v>.2:s.tick(brake=1.)
@@ -116,7 +141,7 @@ class Drives(unittest.TestCase):
             with self.assertRaises(ValueError):A.request(dict(op='wheel',key=s['agent']))
 
 DRIVE=dict(by='owner',kind='test drive',finished=True,laps=[520.1],distance_km=22.,weather='Dry',tyres='Medium',top_speed_kmh=270.,splits=[],balance_slow=1.2,balance_fast=3.1,full_throttle=.4,wheels_locked_s=2.,wheelspin_s=0.,bump_stops_s=0.,largest_slide=12.,slide_at='Fuchsröhre',slides=3,spins=0,
-    tyre_temp_max=[90]*4,tyre_temp_min=[60]*4,disc_temp_max=[600]*4,coolant_max=100,oil_max=120,tyre_wear=[.01]*4,fuel_used_l=11.,events=[],touched=[],damaged=[],loosened=[],by_hand=1.,aids=['ABS'],summary='Lap 8:40.1, dry, clean',
+    tyre_temp_max=[90]*4,tyre_temp_min=[60]*4,disc_temp_max=[600]*4,coolant_max=100,oil_max=120,tyre_wear=[.01]*4,fuel_used_l=11.,events=[],touched=[],damaged=[],loosened=[],by_hand=1.,systems_on=['ABS'],summary='Lap 8:40.1, dry, clean',
     places=[dict(place='Fuchsröhre',slowest_kmh=120,fastest_kmh=240,pace=.8,balance=3.,largest_slide=12.,wheels_locked_s=.5,coasting_s=2.,off_the_road_s=0.)])
 class Words(Case):
     def wire(self,path,data=None,timeout=60):
@@ -195,5 +220,5 @@ class Page(unittest.TestCase):
     def test_controls(self):
         r=subprocess.run(['node','test_controls.mjs'],cwd=HERE,capture_output=True,text=True,timeout=60);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
     def test_words_never_become_markup(self):
-        for f in ('talk.js','human.js','hints.js','controls.js'):self.assertNotRegex((HERE/'race'/f).read_text(encoding='utf-8'),r'innerHTML|insertAdjacent|outerHTML|document\.write')
+        for f in ('talk.js','human.js','controls.js'):self.assertNotRegex((HERE/'race'/f).read_text(encoding='utf-8'),r'innerHTML|insertAdjacent|outerHTML|document\.write')
 if __name__=='__main__':unittest.main()

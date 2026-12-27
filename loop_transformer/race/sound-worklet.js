@@ -54,7 +54,7 @@ export class Voice{
   this.grip=new Float32Array(4);this.full=new Float32Array(4);this.sing=new Float32Array(4);this.drift=new Float32Array(4)
   this.hose=[new Band(3600,.45),new Band(4100,.45)];this.rib=0;this.stone=[new Band(2600,3),new Band(3100,3)];this.stoneE=[0,0]
   this.rail=[410,730,1210,1990,3260].map(f=>new Band(f,11));this.grind=new Band(1500,.8);this.catch=0
-  this.clank=[410,980,2140].map(f=>new Band(f,20));this.tick=0;this.squeak=this.disc=0
+  this.strike=[0,1,2].map(()=>[new Band(900,9),new Band(2100,12)]);this.struck=[0,0,0];this.wait=[0,0,0];this.heavy=[0,0,0];this.squeak=this.disc=0
   this.turn=new Float32Array(4);this.knock=this.knockT=this.lastStop=this.flap=this.flapped=this.valves=0;this.flank=[new Band(140,.7),new Band(150,.7)]
  }
  set(values){this.t.set(values);if(this.fresh){this.p.set(values);this.fresh=false}}
@@ -142,7 +142,7 @@ export class Voice{
     B[k]+=Math.tanh(m)
    }
    // --- road, left and right
-   const soft=p[F.grass],kerb=p[F.kerb],scrape=p[F.scrape],loose=p[F.rattle]
+   const soft=p[F.grass],kerb=p[F.kerb],scrape=p[F.scrape]
    let l=0,rr=0
    if(v>.15||scrape>.01){
     const ground=(.02+.15*vn*vn+.05*vn)*moving*(1-soft*.5)
@@ -193,9 +193,11 @@ export class Voice{
    if(!rival&&p[F.abs]>.03){   // the valves open and close 11 times a second
     this.valves+=11.4/sr;this.valves-=Math.floor(this.valves);const x=this.valves,y=p[F.abs]*Math.exp(-x*16)*(1-Math.exp(-x*200))*(wave(SINE,x*9)*.16+n2*.07);l+=y;rr+=y
    }
-   if(loose>.02&&(v>.3||on>.1)){
-    if(r.next()<(3+v*.6+kerb*60+soft*50)*loose/sr)this.tick=.4+.6*r.next();this.tick*=.997
-    let y=0;const x=n2*this.tick*loose;for(const b of this.clank)y+=b.run(x);l+=y*4;rr+=y*4
+   for(let i=0;i<3;i++){   // a loose part strikes its stops: a small one ticks, a heavy one thuds
+    const a=p[F.blow0+i];if(a<.004)continue
+    const kg=p[F.size0+i];if(Math.abs(kg-this.heavy[i])>.02*kg){this.heavy[i]=kg;const f=1100*Math.pow(.3/Math.max(.01,kg),1/3);this.strike[i][0].set(f,9);this.strike[i][1].set(f*2.7,12)}
+    this.wait[i]-=1/sr;if(this.wait[i]<=0){this.wait[i]=(.5+r.next())/p[F.often0+i];this.struck[i]=.6+.4*r.next()}
+    this.struck[i]*=1-90/sr;const x=n2*this.struck[i]*a,y=(this.strike[i][0].run(x)+.5*this.strike[i][1].run(x))*2.4,side=p[F.side0+i]*.6;l+=y*(1-side);rr+=y*(1+side)
    }
    L[k]+=Math.tanh(l);R[k]+=Math.tanh(rr)
   }

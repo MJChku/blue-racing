@@ -1,11 +1,13 @@
 // A scripted person at the wheel of a running race server, with the controls of the page and nothing else.
 // node person.mjs ADDRESS lap|delay [keys|touch] [pace]              plain Node.js, through race/controls.js
 // PLAYWRIGHT=/path/to/node_modules/playwright [CHROME=…] node person.mjs ADDRESS lap|delay|careless|touches [keys|touch] [pace] page      the real page with real key and touch events
-// pace: share of the speed that the built-in driver plans. .7 is a careful person; from about .9 this one runs out of road.
+// pace: share of the speed that the built-in driver plans. .7 is a careful person.
+// This person knows the road by heart: person.py gives it a line and speeds. The game has no such thing for people.
+// A key and a thumb are forces on the wheel, so the script feels the pull of the tyres (pilot.wheel_pull) and pushes against it.
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 const [url,task='lap',how='keys',pace='.7',where]=process.argv.slice(2),race=new URL('../loop_transformer/race/',import.meta.url),sleep=ms=>new Promise(r=>setTimeout(r,ms)),LIMIT=900e3
-const {Controls,lock}=await import('data:text/javascript,'+encodeURIComponent(readFileSync(new URL('controls.js',race),'utf8')))
+const {Controls,force}=await import('data:text/javascript,'+encodeURIComponent(readFileSync(new URL('controls.js',race),'utf8')))
 const median=(l,f=.5)=>{const s=[...l].sort((a,b)=>a-b);return +s[Math.floor((s.length-1)*f)].toFixed(1)}
 
 // Look ahead, turn towards the line, slow down for what is coming.
@@ -16,23 +18,28 @@ function steerFor(c,road,centre,pace){
  let goal=1e9;for(let d=0;d<Math.max(30,v*v/12);d+=4)goal=Math.min(goal,Math.sqrt((pace*at(road.speed,c.s+d))**2+2*5.5*Math.max(0,d-v*.2)))
  return {steer:2*y/(f*f+y*y)*(2.7+v*v*.0009)*1.12+.012*(at(road.line,c.s)-c.y)*Math.min(1,20/v),go:goal-c.v}
 }
-const keysFor=(m,wheel)=>({ArrowRight:m.steer-wheel>.006&&m.steer>-.01,ArrowLeft:m.steer-wheel<-.006&&m.steer<.01,ArrowUp:m.go>.3,ArrowDown:m.go<-1.5})
+// The push from -1 to 1 that turns the wheel where it is wanted: what the tyres pull, a share for the way to go, and less while it moves fast.
+const mind={at:0,t:0,speed:0}
+function pushFor(m,c){if(c.time!==mind.t){mind.speed=(c.steering-mind.at)/Math.max(.025,c.time-mind.t);mind.at=c.steering;mind.t=c.time}return Math.max(-1,Math.min(1,(150*(m.steer-c.steering)-(c.pilot.wheel_pull||0))/20-.1*mind.speed))}
+// Of the two keys and none, the one whose push will be nearest: this person knows how fast the own arms are (engine/hands.cpp).
+const press=(p,on,dt)=>!on?p*Math.exp(-dt/.2):p*on<0?p*Math.exp(-dt/.05)+on*dt*1.2:on*Math.min(1,Math.abs(p)+dt*(1.2+2*Math.abs(p)))
+function keysFor(m,c){const now=c.pilot.effort||0;const want=pushFor(m,c),on=[0,-1,1].map(o=>[Math.abs(press(now,o,.03)-want),o]).sort((a,b)=>a[0]-b[0])[0][1];return {ArrowRight:on>0,ArrowLeft:on<0,ArrowUp:m.go>.3,ArrowDown:m.go<-1.5}}
 // How far the steering thumb is from the middle, and how high the others are on the pedals.
-function thumbsFor(m,v){const most=Math.min(.6,1.2*lock(Math.max(5,v))),k=Math.min(1,Math.abs(m.steer)/most);let x=0;for(let a=0;a<=1;a+=.02)if(.45*a+.55*a**2.2<=k)x=a;return {steer:Math.sign(m.steer)*x,gas:m.go>.3?Math.min(1,.25+m.go/4):0,brake:m.go<-1.2?Math.min(.8,.15-m.go/9):0}}
+function thumbsFor(m,c){const k=pushFor(m,c);let x=0;for(let a=0;a<=1;a+=.01)if(force(a)<=Math.abs(k))x=a;return {steer:Math.sign(k)*x,gas:m.go>.3?Math.min(1,.25+m.go/4):0,brake:m.go<-1.2?Math.min(.8,.15-m.go/9):0}}
 const summary=c=>({laps:c.laps_done.map(x=>+x.toFixed(2)),km:+(c.s/1000).toFixed(2),incidents:c.incidents,wrecked:c.wrecked,note:c.note})
 
 async function plain(){
  const post=async d=>{const r=await fetch(url+'/arena',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}),j=await r.json();if(!r.ok)throw Error(JSON.stringify(j));return j}
  let s=await post({op:'practice',person:true,alone:true,owner:[...crypto.getRandomValues(new Uint8Array(20))].map(b=>b.toString(16).padStart(2,'0')).join(''),name:'Script',weather:'Dry'});const key=s.manager
  while(s.state!=='racing'){await sleep(100);s=await post({op:'state',key})}
- const road=await post({op:'road',key}),centre=(await (await fetch(url+'/circuit')).json()).center,c=new Controls(),began=Date.now(),trip=[],felt=[];let last=performance.now(),seq=0,pressed=0,next=began+4000,lost=0
+ const road=await (await fetch(url+'/road?'+key)).json(),centre=(await (await fetch(url+'/circuit')).json()).center,c=new Controls(),began=Date.now(),trip=[],felt=[];let last=performance.now(),seq=0,pressed=0,next=began+4000,lost=0
  while(Date.now()-began<(task==='delay'?25e3:LIMIT)){
   const a=s.car;if(a.finish!==null||a.wrecked||task!=='delay'&&a.laps_done.length)break
   const m=steerFor(a,road,centre,+pace)
-  if(how==='touch')c.touch({...thumbsFor(m,a.v),on:true});else for(const [k,on] of Object.entries(keysFor(m,c.wheel)))c.key(k,on)
+  if(how==='touch')c.touch({...thumbsFor(m,{...a,time:s.clock}),on:true});else for(const [k,on] of Object.entries(keysFor(m,{...a,time:s.clock})))c.key(k,on)
   // Delay: a light touch of the brake, until a state shows that the car has it. 7 ms steps move the press through the tick.
   if(task==='delay'){c.key('ArrowDown',false);if(!pressed&&Date.now()>next&&a.brake===0){await sleep(3+felt.length*7%23);pressed=performance.now()}if(pressed)c.brake=.05}
-  const now=performance.now(),h=c.step((now-last)/1000,{v:a.v,drift:a.slip,gear:a.gear});last=now;if(pressed)h.brake=.05
+  const now=performance.now(),h=c.step((now-last)/1000,{v:a.v,gear:a.gear});last=now;if(pressed)h.brake=.05
   s=await post({op:'wheel',key,...h,seq:++seq,...(a.pilot.by==='driver'?{do:'take'}:{})});trip.push(performance.now()-now);if(a.pilot.by==='driver'&&seq>5)lost++
   if(pressed&&s.car.brake>0){felt.push(performance.now()-pressed);pressed=0;next=Date.now()+500}
  }
@@ -49,9 +56,9 @@ async function page(){
  // Without a graphics card the picture takes so long that the page would miss its own input. It is not drawn here; all else runs.
  await p.evaluate(()=>{race.drawn=null;race.view.frame=(dt,list,me)=>{race.drawn={t:performance.now(),brake:me.brake,steering:me.steering}};race.sound.update=()=>{}});await p.addStyleTag({content:'#view,#map,#tach{display:none!important}*{backdrop-filter:none!important}'})
  await p.click('#test');await p.waitForFunction(()=>race.state?.state==='racing',null,{timeout:120e3,polling:50}).catch(async e=>{throw Error('no start: '+JSON.stringify(await p.evaluate(()=>[race.state?.state,race.state?.ready,document.querySelector('#error').textContent,document.querySelector('#coverText').textContent]))+' '+errors)})
- await p.evaluate(async src=>{const f=s=>(0,eval)('('+s+')');window.lock=f(src.lock);window.steerFor=f(src.steerFor);window.keysFor=f(src.keysFor);window.thumbsFor=f(src.thumbsFor);window.PEAK=.11;window.GRIP=34;window.FULL=.6
-  const key=JSON.parse(sessionStorage.raceKey)[0];window.lineData=await (await fetch('/arena',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'road',key})})).json();window.centre=(await (await fetch('/circuit')).json()).center},{lock:lock+'',steerFor:steerFor+'',keysFor:keysFor+'',thumbsFor:thumbsFor+''})
- const look=()=>p.evaluate(pace=>{const c=race.state.car,m=steerFor(c,lineData,centre,pace);return {keys:keysFor(m,race.human.controls.wheel),thumbs:thumbsFor(m,c.v),c:{s:c.s,laps_done:c.laps_done,incidents:c.incidents,wrecked:c.wrecked,finish:c.finish,note:c.note,by:c.pilot.by}}},+pace)
+ await p.evaluate(async src=>{const f=s=>(0,eval)('('+s+')');window.press=f(src.press);window.force=f(src.force);window.mind={at:0,t:0,speed:0};window.pushFor=f(src.pushFor);window.steerFor=f(src.steerFor);window.keysFor=f(src.keysFor);window.thumbsFor=f(src.thumbsFor)
+  const key=JSON.parse(sessionStorage.raceKey)[0];window.lineData=await (await fetch('/road?'+key)).json();window.centre=(await (await fetch('/circuit')).json()).center},{press:press+'',force:force+'',pushFor:pushFor+'',steerFor:steerFor+'',keysFor:keysFor+'',thumbsFor:thumbsFor+''})
+ const look=()=>p.evaluate(pace=>{const c=race.state.car,m=steerFor(c,lineData,centre,pace);return {keys:keysFor(m,c),thumbs:thumbsFor(m,c),c:{s:c.s,laps_done:c.laps_done,incidents:c.incidents,wrecked:c.wrecked,finish:c.finish,note:c.note,by:c.pilot.by}}},+pace)
  const down=new Set(),press=async(k,on)=>{if(on===down.has(k))return;on?down.add(k):down.delete(k);await (on?p.keyboard.down(k):p.keyboard.up(k))}
  // Whole laps move the thumbs with pointer events on the page's own controls: the touches of Chromium's test interface stop for seconds now and then.
  // `touches` below uses the real ones, for as long as that takes.

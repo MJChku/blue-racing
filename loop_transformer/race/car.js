@@ -3,7 +3,7 @@ import * as T from './assets/three.js'
 import {smooth,noise} from './track.js'
 import {geometry,hazy,air,AROUND} from './world.js'
 import {corner} from './effects.js'
-import {Driver} from './driver.js'
+import {RATIO,Driver} from './driver.js'
 import {signs} from './shell.js'
 import {PARTS,hotMaterial,cut,STANDARD,CORNERS,dentsOf,shoved,glaze,glassHarm} from './look.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
@@ -489,7 +489,7 @@ export class RaceCar{
    const T_=state.discs?.[i],e=T_>480?clamp((T_-480)/420,0,1):0,earth=state.soil_cover?.[i]||0
    if(near&&w.disc&&(e||earth>.02||w.hot)){if(!w.hot)w.disc.material=w.hot=hotMaterial();w.hot.heat.setRGB(1.5*e*Math.sqrt(e),.24*e*e*e,.012*e*e*e);w.hot.soil.value=earth}   // dull red at 550 °C, orange near 850
   }
-  if(m.column)m.column.rotation.y=(m.driver?m.driver.level:.26)-clamp(state.steering*5.5,-2.3,2.3)
+  if(m.column)m.column.rotation.y=(m.driver?m.driver.level:.26)-state.steering*RATIO
   if(m.driver&&distance<22)m.driver.pose(state,dt,RaceCar.calm,this.felt)
   if(this.livery.brake)this.livery.brake.emissiveIntensity=state.brake>.04?9:1.4
   r.updateMatrixWorld(true)
@@ -630,18 +630,33 @@ export class Loose{
   for(const [key,g] of this.items)if(!seen.has(key)){this.scene.remove(g);this.items.delete(key)}
  }
 }
-// The followed car's instrument screen shows live speed, gear and revs.
+// The instrument screen of the followed car: speed, gear, revs, lap times and fuel, and what its sensors warn of. A sensor has one number to
+// watch. It knows nothing of screws, cracks or what is about to come off.
+const LAP=20832
+const clockOf=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0')
+export function warnings(c){
+ const out=[],psi=c.pressures||[]
+ if(c.coolant>112)out.push('WATER '+Math.round(c.coolant)+'°')
+ if(c.oil>140)out.push('OIL '+Math.round(c.oil)+'°')
+ if(c.oil_pressure<1.0e5&&c.rpm>1500)out.push('OIL PRESSURE')
+ if(c.fuel<5)out.push('FUEL')
+ psi.forEach((p,i)=>{if(p<1.5e5)out.push('TYRE '+['FL','FR','RL','RR'][i]+' '+(p/1e5).toFixed(1))})
+ if(c.pilot&&!c.pilot.tc)out.push('TC OFF');if(c.pilot&&!c.pilot.abs)out.push('ABS OFF')
+ return out
+}
 export class Dash{
  constructor(){this.c=Object.assign(document.createElement('canvas'),{width:512,height:128});this.map=new T.CanvasTexture(this.c);this.map.colorSpace=T.SRGBColorSpace;this.map.flipY=false;this.last=''}
  show(livery,state){
   const m=livery.dash;if(!m)return
   if(m.emissiveMap!==this.map){m.emissiveMap=this.map;m.emissive.set('#fff');m.emissiveIntensity=1.5;m.needsUpdate=true}
-  const kmh=Math.round(state.v*3.6),rpm=Math.round((state.rpm||0)/200),key=kmh+'/'+state.gear+'/'+rpm;if(key===this.last)return;this.last=key
+  const kmh=Math.round(state.v*3.6),rpm=Math.round((state.rpm||0)/200),laps=state.laps_done||[],out=state.lapStart===undefined?'':state.s<LAP?'OUT':clockOf(Math.max(0,state.time-state.lapStart)),last=laps.length?clockOf(laps.at(-1)):'',warn=warnings(state).slice(0,3).join('   '),fuel=state.fuel===undefined?'':state.fuel.toFixed(1)
+  const key=[kmh,state.gear,rpm,out,last,warn,fuel].join('/');if(key===this.last)return;this.last=key
   const x=this.c.getContext('2d');x.fillStyle='#020304';x.fillRect(0,0,512,128)
   for(let i=0;i<46;i++){x.fillStyle=i<rpm?(i>40?'#ff3a24':'#f2f6fa'):'#26303a';x.fillRect(74+i*8,12,5,20)}
-  x.textAlign='center';x.fillStyle='#fff';x.font='700 76px Saira,Arial';x.fillText(state.gear<0?'R':state.gear||'N',256,112)
-  x.font='600 48px Saira,Arial';x.fillText(kmh,150,98);x.font='500 17px Saira,Arial';x.fillStyle='#9fb0bf';x.fillText('km/h',150,118)
-  x.fillStyle='#fff';x.font='600 30px Saira,Arial';x.fillText(state.fuel===undefined?'':state.fuel.toFixed(1)+' L',365,92);x.fillStyle='#9fb0bf';x.font='500 17px Saira,Arial';x.fillText('fuel',365,114)
+  const put=(text,at,y,size,color='#fff',weight=600)=>{x.fillStyle=color;x.font=weight+' '+size+'px Saira,Arial';x.fillText(text,at,y)},dim='#9fb0bf'
+  x.textAlign='center';put(state.gear<0?'R':state.gear||'N',256,warn?92:104,66,'#fff',700);put(kmh,136,76,44);put('km/h',136,warn?94:100,15,dim,500)
+  if(out){put(out,362,64,29);put(last?'last '+last:'',362,warn?88:92,20,dim)}put(fuel?fuel+' L':'',466,64,22);put(fuel?'fuel':'',466,warn?82:86,15,dim,500)
+  if(warn){x.fillStyle='#e8a200';x.fillRect(0,100,512,28);put(warn,256,122,23,'#120c00',700)}
   this.map.needsUpdate=true
  }
 }

@@ -137,7 +137,10 @@ export function buildPits(track,group){
   const m=new T.MeshStandardMaterial({map,emissiveMap:map,emissive:'#fff',emissiveIntensity:.22,roughness:.5,side:T.DoubleSide});m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(!gl_FrontFacing)diffuseColor.rgb=vec3(.16,.17,.18);').replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\nif(!gl_FrontFacing)totalEmissiveRadiance=vec3(0.);')}
   const o=new T.Mesh(geometry(pos,idx,{uv:[uv,2]}),hazy(m));near.add(o);return o})()
  const sign=(i,k)=>{const [x,y,w,h]=signs[i].face?teamAt(k):signalAt(k,n),A=boards.geometry.attributes.uv;[[0,1],[1,1],[1,0],[0,0]].forEach(([a,b],j)=>A.setXY(i*4+j,(x+1+a*(w-2))/WIDE,1-(y+1+b*(h-2))/tall(n)));A.needsUpdate=true}
- const signal=Array(n).fill(null);for(let i=0;i<signs.length;i++)sign(i,signs[i].k)
+ const signal=Array(n).fill(null);
+ // The board that the own team holds out at the rail: place, last lap, the gap in front and the laps to go. Read it when you pass.
+ const paper=lettering(()=>{},256,320),pen=paper.image.getContext('2d'),held=new T.Mesh(new T.PlaneGeometry(1.15,1.44),hazy(new T.MeshStandardMaterial({map:paper,emissiveMap:paper,emissive:'#fff',emissiveIntensity:.25,roughness:.6}))),stick=new T.Mesh(box(0,-1.2,0,.05,1.1,.05),props);held.add(stick);held.visible=false;near.add(held);let written=''
+for(let i=0;i<signs.length;i++)sign(i,signs[i].k)
 
  // Everything that moves is instanced.
  const crewed=hazy((()=>{const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.7});m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float team;').replace('#include <color_vertex>','vColor=vec3(1.);\n#ifdef USE_INSTANCING_COLOR\nvColor=color*mix(vec3(1.),instanceColor,team);\n#endif')};return m})())
@@ -175,6 +178,13 @@ export function buildPits(track,group){
  let dirty=true
  const facing=(m,f,r)=>{m.face=Math.atan2(r,f)}
  const api={bays,
+  // id: whose team; lines: up to four short ones, or null for no board.
+  board(id,lines){
+   const k=homes.get(id),text=k===undefined||!lines?'':k+'|'+lines.join('|');if(text===written)return;written=text;held.visible=!!text;if(!text)return
+   put(k,-8,rail(k)+.32,2.05,at);held.position.copy(at);held.rotation.set(0,Math.atan2(-p.tx,-p.tz),0)
+   pen.fillStyle='#0c0e10';pen.fillRect(0,0,256,320);pen.textAlign='center';pen.textBaseline='middle'
+   lines.forEach((line,i)=>{const h=320/lines.length,y=h*(i+.5);pen.fillStyle=i%2?'#ffe14a':'#fff';pen.font='800 '+Math.min(84,h*.86)+'px Saira,Arial';pen.fillText(line,128,y+3,240)});paper.needsUpdate=true
+  },
   // Before the cars are posed: who works where, and how high the jacks stand (c.lift).
   step(dt,cars,own=null){
    for(const b of bays)b.car=null
@@ -228,7 +238,7 @@ export function buildPits(track,group){
    }
    for(const o of moving){o.visible=o.count>0;if(o.count){o.instanceMatrix.needsUpdate=true;if(o.instanceColor)o.instanceColor.needsUpdate=true}}
   },
-  reset(){homes.clear();teams.fill(null);dirty=true;for(const b of bays){b.work=false;b.lift=b.go=0;for(const m of b.crew){m.goal='home';m.path.length=0;[m.f,m.r]=m.home}}}
+  reset(){written='';held.visible=false;homes.clear();teams.fill(null);dirty=true;for(const b of bays){b.work=false;b.lift=b.go=0;for(const m of b.crew){m.goal='home';m.path.length=0;[m.f,m.r]=m.home}}}
  }
  function tube(k,to){const a=tip[k];X.set(to.x-a.x,0,to.z-a.z);const l=X.length()||1;X.divideScalar(l);Z.crossVectors(X,UP);M.makeBasis(X.multiplyScalar(l),A.set(0,a.y-to.y,0),Z).setPosition(a);add(hoses,M)}
  return api

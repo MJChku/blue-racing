@@ -180,7 +180,7 @@ def steering(b):
     b.adjust('rack_centre','Rack centre','rack',[0,y,z+.035],[0,0,1],'shim','mm',-6,6,.25,0,'rack.s1')
     b.adjust('rack_stop','Rack stop collars','rack',[.40,y,z],[1,0,0],'shim','mm',0,20,1,4)
     b.part('power_steering','Power steering motor','steering',3.4,[.10,y+.07,z-.02],dict(shape='rod',radius=.042,length=.14,axis='x',finish='black'),['rack'],explode=[.1,.1,.5],
-           variants=[('standard','Standard motor',3.4,'',dict(rate=.90)),('strong','High-power motor',4.3,'Faster steering',dict(rate=1.25)),('none_fitted','Light motor',2.2,'Slower steering',dict(rate=.62))])
+           variants=[('standard','Standard motor',3.4,'',dict(rate=.90,assist=2.3)),('strong','High-power motor',4.3,'Faster steering',dict(rate=1.25,assist=3.2)),('none_fitted','Light motor',2.2,'Slower steering',dict(rate=.62,assist=1.2))])
     b.spots('power_steering','rack',[[.022,y+.035,z-.02],[.178,y+.035,z-.02],[.10,y+.035,z-.07]],[0,1,0],'M6x1',25,name='Motor screw',grade='8.8',head='socket',system='assist')
     b.part('steering_column','Steering column','steering',2.8,[0,.415,1.215],dict(shape='group',parts=[dict(shape='shaft',radius=.013,length=.669,joints='spline',finish='steel'),*extra(dict(shape='plate',size=[.14,.17,.008],at=[0,.1215,.064],finish='steel'),dict(shape='box',size=[.03,.05,.056],at=[0,.1215,.036],finish='steel'))]),['rack'],rot=turned([0,.35,-.57],[1,0,0]),explode=[0,.4,.2],size=[.026,.376,.596],com=[0,.415,1.215])
     b.screw('steering_column','rack',[.018,.245,1.49],[1,0,0],'M8x1.25',30,name='Pinion clamp bolt',lock='patch',joint='column.0')

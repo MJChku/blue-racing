@@ -360,8 +360,9 @@ void Car::aero_step(double h){
 }
 void Car::tick(double h,bool plate,const Track* track){
  const auto& s=setup->s;V initial=body.v;
+ if(feel.on)sense(h);
  double target=clip(input[0]*s.rack_per_rad[0]+s.rack_offset[0],-s.rack_max[0],s.rack_max[0]);
- if(alive(*this,J_column)&&alive(*this,J_rack))rack+=clip(target-rack,-s.rack_rate[0]*h,s.rack_rate[0]*h);
+ if(hands.on)steer(h);else if(alive(*this,J_column)&&alive(*this,J_rack))rack+=clip(target-rack,-s.rack_rate[0]*h,s.rack_rate[0]*h);
  rack_force=0;rack_reaction=subframe_force[0]=subframe_force[1]={};select_drive(h);aero_step(h);
  // Sample contact velocities from the constrained state at the start of the step.
  for(int i=0;i<4;i++)tyres(i,h,plate,track);
@@ -490,7 +491,7 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
  if(!fresh.motor_supported() && fresh.motor.mass==motor.mass){fresh.motor=motor;fresh.motor_path=motor_path;}
  if(b->s.fuel[0]==setup->s.fuel[0]){fresh.fuel=fuel;fresh.mass_update();}
  if(b->s.engine_health[0]==setup->s.engine_health[0])fresh.health=health;
- fresh.gas=gas;fresh.brake=brake;fresh.clutch=clutch;fresh.traction=traction;fresh.boost=boost;
+ fresh.hands=hands;fresh.feel=feel;fresh.gas=gas;fresh.brake=brake;fresh.clutch=clutch;fresh.traction=traction;fresh.boost=boost;
  fresh.induction=induction;fresh.shift_duration=shift_duration;fresh.shift_from_speed=shift_from_speed;
  fresh.shift_start_clutch=shift_start_clutch;fresh.downshift=downshift;fresh.next_gear=std::clamp(next_gear,0,int(b->s.gears[0]));
  fresh.shift=shift;fresh.hold=hold;fresh.id=id;fresh.road=road;fresh.gear=std::min(gear,int(b->s.gears[0]));fresh.output.speed=output.speed;
@@ -513,7 +514,7 @@ bool Car::adjust(const double* p){
 #define TAKE(name) std::memcpy(next.name,given.name,sizeof next.name);
  TAKE(torque_nm) TAKE(boost_max) TAKE(boost_time) TAKE(engine_friction) TAKE(limiter) TAKE(mixture) TAKE(throttle_time) TAKE(cool_area) TAKE(oil_area)
  TAKE(intercooler) TAKE(intercooler_effectiveness) TAKE(engine_health) TAKE(compression_ratio) TAKE(clutch_torque) TAKE(shift_up_time) TAKE(shift_down_time) TAKE(drive_efficiency)
- TAKE(pedal_force) TAKE(pedal_ratio) TAKE(balance_bar) TAKE(piston_area) TAKE(duct_flow) TAKE(brake_air) TAKE(rack_rate) TAKE(steer_stiffness) TAKE(tyre_pressure)
+ TAKE(pedal_force) TAKE(pedal_ratio) TAKE(balance_bar) TAKE(piston_area) TAKE(duct_flow) TAKE(brake_air) TAKE(rack_rate) TAKE(steer_assist) TAKE(steer_stiffness) TAKE(tyre_pressure)
  TAKE(valve_hit_rpm) TAKE(valve_burn) TAKE(ring_scuff) TAKE(rod_open_rpm) TAKE(rod_break_rpm) TAKE(bearing_wear) TAKE(seal_n) TAKE(seals) TAKE(panel_pull)
  TAKE(aero_drag) TAKE(aero_lift) TAKE(link_len)
  // The driver may have switched these off. Only a failure takes them away.

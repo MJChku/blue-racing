@@ -198,6 +198,7 @@ export async function createView(canvas,course,progress=()=>{}){
   if(stop>stopped+300&&stop>1500)shake=Math.min(1,shake+stop/14000);stopped=stop
   return go*(Math.min(1.5,kerb)+.45*Math.min(1.4,Math.sqrt(top(c.flat_depth)/.00025))+.22*Math.min(1.5,Math.abs(c.wake_buffet||0)/3))*(mode==='Trackside'?0:1)
  }
+ const shift=new T.Vector3(),seat_=c=>(mode==='Cockpit'||mode==='Passenger')&&c.feel
  function aim(hero,dt,menu){
   hero_=hero.id
   const at=track.at(hero.s,hero.y,p),heading=Math.atan2(at.tz,at.tx)+hero.yaw,aside=Math.abs(hero.drift),travel=heading+(hero.go>4?hero.drift*mix(.8,1,smooth(.5,1.3,aside)):0),fx=Math.cos(heading),fz=Math.sin(heading)
@@ -242,13 +243,15 @@ export async function createView(canvas,course,progress=()=>{}){
    const h=cockpit?sway.step(dt,felt.right,0,felt.ahead,still?.02:.12):zero
    if(cockpit){const [e,to]=head.aim([h.x,up+h.y,fwd+clamp(h.z,-.03,.07)],[0,up-.9,fwd+20]);gazeAt=e;inside(eye,...e);inside(look,...eyes(to))}
    else{inside(eye,h.x,up+h.y,fwd+clamp(h.z,-.03,.07));inside(look,0,up-1.2,fwd+20)}
-   // Look into the corner while the car points down the road.
-   track.at(hero.s+22,hero.y*.6,q);const lead=(cockpit?.35*Math.max(0,1-Math.abs(head.now.yaw)/.35):.35)*(1-smooth(.3,.9,Math.abs(hero.yaw)))
+   // Look into the corner while the car points down the road, when the built-in driver has the car.
+   track.at(hero.s+22,hero.y*.6,q);const lead=(cockpit?.35*Math.max(0,1-Math.abs(head.now.yaw)/.35):.35)*(1-smooth(.3,.9,Math.abs(hero.yaw)))*(hero.pilot?0:1)   // the eyes of a person are their own
    if(!hero.on_roof&&lead){look.x=mix(look.x,q.x,lead);look.z=mix(look.z,q.z,lead)}
    fov=cockpit?66*head.now.zoom:62+hero.go*.08;snap=true
   }
   camera.position.copy(eye)
-  if(!menu){
+  // In the seats the eyes shake as the engine shakes the seat: half of its travel gets past neck and spine (estimate).
+  if(seat_(hero)&&!menu){const f=hero.feel,k=still?.15:.5;for(let i=0;i<3;i++){const w=6.283*clamp(f.seat_rate[i]||20,4,30),a=Math.min(.02,1.4*f.seat[i]/(w*w))*k;shift.setComponent(i,(noise(clock*w/3.14,3+i*5)-.5)*2*a)}shift.applyQuaternion(cars.get(hero.id).models[0].g.quaternion);camera.position.add(shift)}
+  else if(!menu){
    const rough=(hero.offroad?.045:.0035)*Math.min(1,hero.go/40)*(still?.3:1)+(shake*.04+jolt(hero)*.011)*(still?.25:1);shake*=Math.exp(-dt*4.2)
    camera.position.x+=(noise(clock*21,1)-.5)*rough*2;camera.position.y+=(noise(clock*23,7)-.5)*rough*2
   }

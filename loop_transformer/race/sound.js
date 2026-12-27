@@ -1,7 +1,7 @@
 // Race sound, computed on the fly from the state of the cars. The sources are in sound-worklet.js; this file places them round the listener.
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),step=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 // Shared state layout for the page and its audio worklet.
-export const FIELDS=['rpm','gas','boost','gear','v','brake','on','kerb','grass','scrape','rattle','miss','limit','steam','slip0','slip1','slip2','slip3','load0','load1','load2','load3','slide0','slide1','slide2','slide3','temp0','temp1','temp2','temp3','wet','kerb0','kerb1','flat0','flat1','flat2','flat3','turn0','turn1','turn2','turn3','buffet','stop','abs']
+export const FIELDS=['rpm','gas','boost','gear','v','brake','on','kerb','grass','scrape','miss','limit','steam','slip0','slip1','slip2','slip3','load0','load1','load2','load3','slide0','slide1','slide2','slide3','temp0','temp1','temp2','temp3','wet','kerb0','kerb1','flat0','flat1','flat2','flat3','turn0','turn1','turn2','turn3','buffet','stop','abs','blow0','blow1','blow2','often0','often1','often2','size0','size1','size2','side0','side1','side2']
 const RATIOS=[3.08,2.19,1.63,1.29,1.03,.84,.69],G=9.81,AIR=343,RIVALS=4
 // Loudness of exhaust, engine bay and road, then the cut-off in Hz for each, then the room. Inside, the exhaust comes through the body.
 const PLACES={
@@ -43,7 +43,7 @@ export function values(c,track,out,memory,dt,wet=0){
  const edge=track.half(c.s||0),rail=track.rail(c.s||0,c.y||0)
  const o={wet,rpm,gas,boost:Number.isFinite(c.boost)?clamp(c.boost/1e5,0,1.4):-1,gear,v,brake:over?0:c.brake||0,on:over>2.3||c.finish!=null&&!c.wrecked&&go<.5?0:1,
   kerb:bend>.0075&&y+.83>edge-.1&&y-.83<edge+.95?1:0,grass:clamp(off/4,0,1),
-  scrape:v>.3?Math.max(y+reach>rail-.12?1:0,roof,over?.8:0,c.scrape||0):0,rattle:clamp(Math.max(c.suspension||0,body*.8,(c.separated||0)*.4),0,1),
+  scrape:v>.3?Math.max(y+reach>rail-.12?1:0,roof,over?.8:0,c.scrape||0):0,
   miss:over?clamp(.35+over*.3,0,.95):clamp((.8-health)*1.1,0,.6),limit:c.limiter||8950,steam:c.coolant_leak_area!==undefined?(c.coolant_leak_area>0?clamp(.35+c.coolant_leak_area*2500,.35,1)*Math.exp(-over/16):0):over>.4?Math.exp(-over/16)*step(.4,1.6,over):clamp((.45-health)*.9,0,.4)}
  const ratio=four(c.slip_ratio,c.slipRatio,c.ratio),angle=four(c.slip_angle,c.slipAngle,c.angle),loads=four(c.load,c.loads),temps=four(c.temps,c.tread_temp)
  // Without slip per wheel: grip in use from the accelerations, and the slip angle of the rear axle.
@@ -61,6 +61,8 @@ export function values(c,track,out,memory,dt,wet=0){
  if(blows||under)o.kerb=Math.min(1,Math.max(o.kerb0,o.kerb1))
  for(let i=0;i<4;i++){o['flat'+i]=flat&&!over?Math.min(1.4,Math.sqrt(Math.max(0,flat[i])/.00025)):0;o['turn'+i]=(spin?Math.abs(spin[i]):v/.343)/Math.PI/2}
  o.buffet=over?0:clamp(num(c.wake_buffet,0)/3,-1.5,1.5);o.stop=stops&&!over?clamp((Math.max(...stops)-400)/4600,0,1.5):0;o.abs=valves&&v>2&&o.brake>.05?1-clamp(Math.min(...valves),0,1):0
+ // Loose things that strike, as the engine says: energy of a blow in J, blows a second, kg, and the side they are on. Loudness goes with the root of the energy.
+ for(let i=0;i<3;i++){const k=over?null:c.feel?.knocks?.[i];o['blow'+i]=k?Math.min(1.2,Math.sqrt(k[3]/Math.max(.5,k[4])/.02)):0;o['often'+i]=k?clamp(k[4],.5,60):1;o['size'+i]=k?k[5]:1;o['side'+i]=k?clamp(-k[0],-1,1):0}
  for(let i=0;i<FIELDS.length;i++)out[i]=Number.isFinite(o[FIELDS[i]])?o[FIELDS[i]]:0
  return out
 }

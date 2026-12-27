@@ -127,6 +127,7 @@ def pressure(fluid,e):return e['oil'] if fluid==0 else 3e3 if fluid in(1,8) else
 class Slack:
     crept=False                              # an adjuster without its lock has turned
     watched=None                             # clusters with too little clamp; found again after each change in the workshop
+    noise={}                                 # loose parts that strike: (W, Hz, kg)
     env=None                                 # running state, from the race; without it wear() falls back to a few shakes a second
     def spring_open(self,cap):
         """Force in N of a valve spring on the cam under this cap at full lift."""
@@ -184,11 +185,11 @@ class Slack:
         out+=[round(8*self.set[a]) for a in CREEP if self.set[a]!=ADJUST[a]['default']];return tuple(out+[round(self.set[a]) for a in TIMING])
     def service(self,e,seconds):
         """Let the running car work on its slack screws. Returns the parts that came off."""
-        off=[];e=dict(e,**self.moving_parts())
+        off=[];e=dict(e,**self.moving_parts());self.noise=noise={}
         for k in list(self.slack()):
             part,onto,_=k;ids=TIGHTNESS[k]
             if not self.on[part] or not self.on[onto]:self.watched=None;continue
-            held=[i for i in ids if self.holds(i)];n=len(held)
+            held=[i for i in ids if self.holds(i)];n=len(held);self.strikes(k,held,e,noise)
             if n:
                 s=SCREWS[held[0]];clamp=sum(self.screws[i][1] for i in held)*(math.tau if kind_of(part) in ROUND else 1.);low,high,shear,rate=loads(self,k,e);area=threads.stress_area(s['diameter'],s['pitch']);bands=shakes('wheel' if corner(onto)>=0 and place(onto)=='wheel' else place(onto),e)
                 r=engine.slack(clamp=clamp,screws=n,mass=VARIANT[part,self.variant[part]]['mass']*CARRIES[k]+EXTRA.get(part,0.) if part!=onto else n*8000*area*1.6*s['length']*1e-3,lever=LEVER[k],shear=shear,pull_low=low,pull_high=high,rate=rate,shake=[a for a,_ in bands],shake_rate=[f for _,f in bands],
@@ -210,6 +211,15 @@ class Slack:
                 self.tear(part);off.append(part);self.watched=None
             elif not any(map(self.holds,ids)) and k not in self.told:self.told.add(k);off.append(ids[0])
         return off
+    def strikes(self,k,held,e,noise):
+        """What a loose part does to be heard and felt: (W, Hz, kg) of its blows, from the engine. Without a screw it has a millimetre (estimate)."""
+        part,onto,_=k;s=SCREWS[TIGHTNESS[k][0]];bands=shakes('wheel' if corner(onto)>=0 and place(onto)=='wheel' else place(onto),e);low,high,shear,rate=loads(self,k,e)
+        clamp=sum(self.screws[i][1] for i in held);room=ROOM if held else .001;mass=VARIANT[part,self.variant[part]]['mass'] if part!=onto else 8000*threads.stress_area(s['diameter'],s['pitch'])*1.6*s['length']*1e-3
+        slide=engine.slack(clamp=clamp,screws=max(1,len(held)),mass=mass,lever=LEVER[k],shear=shear,pull_low=low,pull_high=high,rate=rate,shake=[a for a,_ in bands],shake_rate=[f for _,f in bands],
+            room=room/2,friction=FRICTION.get(kind_of(part),STATIC_FRICTION),share=threads.SHARE)['slide'][0]
+        if slide>0:
+            power,hz=engine.blows(mass,slide,room);old=noise.get(part,(0.,0.,0.))
+            if power>old[0]:noise[part]=(power,hz,mass)
     def jolt(self,onto):
         """m/s that the faces of a loose joint slide on part `onto`, from the vibration there."""
         e=dict(self.env,**self.moving_parts());return sum(4*min(ROOM/2,a/(math.tau*f)**2)*f for a,f in shakes('wheel' if corner(onto)>=0 and place(onto)=='wheel' else place(onto),e) if f)

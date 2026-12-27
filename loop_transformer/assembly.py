@@ -9,7 +9,7 @@ from parts.tables import *
 from parts import geometry as geo
 from parts.materials import MATERIALS,coil_rate,torsion_rate,blade_rate,shear
 from damage import Damage,FLANGE,MOST_DENTS,BREAK_ANGLE,kind_of,section
-import statics, paint
+import engine, statics, paint
 from parts import shells
 from workshop import Workshop
 from internals import Internals,RIDES,rider,BASE_RPM
@@ -308,12 +308,12 @@ class Assembly(Damage,Workshop,Internals,Slack):
                 shear_=.6*grip*(1. if v[3]>.5 else .5+v[3]);pull+=shear_*s['ultimate'];push+=shear_*s['yield']      # shear strength is about .6 of tensile strength
                 hold+=grip;gap+=max(0.,s['turns']-v[0])*s['pitch']*1e-3
             if not hold:return None
-            r=clamp/want;gap/=len(ids);whole=(1-.6*max(self.hurt(part),self.hurt(onto)))      # cracked or bent lugs hold less
+            reach=self.reach(name,part,ids);r=clamp/want/reach;gap/=len(ids);whole=(1-.6*max(self.hurt(part),self.hurt(onto)))      # cracked or bent lugs hold less
             # Contact stiffness of rough faces rises with about the square root of pressure (Greenwood-Williamson gives a similar curve).
             # A bolt has .2 to .5 mm of room in its hole, taken up once friction no longer holds the joint.
             # Past friction the faces slide by the hole clearance and the bolts bear; they bend for good at their shear yield.
-            out.append(dict(kind='bolts',part=part,ids=ids,stiff=clip(math.sqrt(r/.8),.04,1.),play=(.0004*(1-r/.12) if r<.12 else 0.)+min(gap,.004),
-                            bend=max(push*pins,STATIC_FRICTION*pins*clamp)*whole,strength=pull*pins*whole))
+            out.append(dict(kind='bolts',part=part,ids=ids,stiff=clip(math.sqrt(r/.8),.04,1.),play=(.0004*reach*(1-r/.12) if r<.12 else 0.)+min(gap,.004),
+                            bend=max(push*pins,STATIC_FRICTION*pins*clamp)*whole/reach,strength=pull*pins*whole/reach))
         if name.startswith('link'):
             n=int(name.split('.')[1]);k,i=divmod(n,5);p=f'{geo.LINK[i]}.{CORNERS[k]}'
             if self.harm.get(p,{}).get('kind')=='broken':return None
@@ -325,6 +325,12 @@ class Assembly(Damage,Workshop,Internals,Slack):
                 # Two steel lugs bear on the bolt over their thickness.
                 bear=2*MATERIALS['steel'][3]*LUG*(.014 if i<2 else .012)*(1-.6*self.hurt(p));out.append(dict(kind='bracket',part=p,ids=(),stiff=1.,play=0.,bend=bear,strength=1.7*bear))
         return out or None
+    def reach(self,name,part,ids):
+        """How much harder the air and the weight of a panel pull at the worst bolt that is left, against all of them. 1 while none is missing."""
+        held=[i for i in ids if self.holds(i)]
+        if len(held)==len(ids) or not held or not name.startswith('aero.'):return 1.
+        lever=lambda l:engine.lever([x for i in l for x in SCREWS[i]['pos']],BOOK.box[part][1],.65e-3*SCREWS[l[0]]['diameter'])
+        return max(1.,lever(held)/lever(ids))
     def joint(self,name):
         """Stiffness factor, free play (m), and the loads (N) at which the joint bends and parts: its members in series, so the weakest one decides."""
         if name=='aero.0':return [1.,0.,1e6,1e6]        # the shell is part of the tub
@@ -334,7 +340,7 @@ class Assembly(Damage,Workshop,Internals,Slack):
         return [round(min(x['stiff'] for x in e),5),round(sum(x['play'] for x in e),7),round(min(min(x['bend'] for x in e),strength),1),round(strength,1)]
     def friction(self,name):
         """Load in N that the clamped faces of a joint carry before they slide."""
-        return min((STATIC_FRICTION*planes(name)*sum(self.screws[i][1] for i in ids if self.holds(i)) for (part,onto),ids in JOINED[name].items() if self.on[part] and self.on[onto] and (part!=onto or SCREWS[ids[0]]['head']!='nut')),default=math.inf)
+        return min((STATIC_FRICTION*planes(name)*sum(self.screws[i][1] for i in ids if self.holds(i))/self.reach(name,part,ids) for (part,onto),ids in JOINED[name].items() if self.on[part] and self.on[onto] and (part!=onto or SCREWS[ids[0]]['head']!='nut')),default=math.inf)
     def installed_joint(self,name,state=None):
         state=self.joint(name) if state is None else state
         if name not in JOINED or not state[0]:
@@ -372,9 +378,9 @@ class Assembly(Damage,Workshop,Internals,Slack):
             for ids,nut,area,limit in sorted(CLUSTERS[name],key=lambda c:c[1]):
                 held=[i for i in ids if self.holds(i)];n=len(held)
                 if not n:continue
-                move=most
+                move=most;reach=self.reach(name,SCREWS[ids[0]]['part'],ids)
                 if not nut:
-                    clamp=sum(self.screws[i][1] for i in held);faces=clamp-(1-threads.SHARE)*max(0.,high)
+                    clamp=sum(self.screws[i][1] for i in held)/reach;faces=clamp-(1-threads.SHARE)*max(0.,high)
                     side=shear if told or slip>0 else min(shear,grip*sum(CLAMP[i] for i in ids))
                     slides=side>grip*max(0.,faces if told else clamp)*(1+1e-6) or high>0>=faces
                     # Faces that slide move by the hole clearance with each shake of the car.
@@ -382,10 +388,10 @@ class Assembly(Damage,Workshop,Internals,Slack):
                     if self.env and slides and clamp<LOOSE*sum(CLAMP[i] for i in ids):move=max(move,self.jolt(SCREWS[ids[0]]['onto'])*seconds)      # nothing holds it still between the peaks
                     most=max(most,move)
                     # Swing of the bolt load, and shear once the bolts bear on their holes. A tenth of the limit does nothing.
-                    bear=side/(pins*n*area) if slides else 0.
-                    if ((high-low)/(2*n*area)+2*bear)>.1*limit:
+                    bear=reach*side/(pins*n*area) if slides else 0.
+                    if ((high-low)*reach/(2*n*area)+2*bear)>.1*limit:
                         for i in held:
-                            f=self.screws[i][1];swing=(threads.carried(f,high/n)[0]-threads.carried(f,low/n)[0])/(2*area)
+                            f=self.screws[i][1];swing=(threads.carried(f,high*reach/n)[0]-threads.carried(f,low*reach/n)[0])/(2*area)
                             self.tired[i]=d=self.tired.get(i,0.)+threads.used(math.sqrt(swing*swing+3*bear*bear),limit,SHAKE*seconds)
                             if d>=1:self.tired[i]=1.;self.screws[i][:]=[0.,0.,0.,0.];touched.add(name)
                 if move<=0:continue
@@ -573,6 +579,7 @@ class Spec:
         o['rack_per_rad']=[-.1185*pinion]  # rack travel to the left per radian of right steer; the arms point forward, so it is negative
         o['rack_max']=[.080+(self.data('rack','reach') if 'reach' in VARIANT['rack',a.variant['rack']]['data'] else 0.)-v['rack_stop']*1e-3];o['rack_offset']=[v['rack_centre']*1e-3+.012*a.hurt('rack')]
         o['rack_rate']=[.1185*pinion*(mix(.35,self.data('power_steering','rate',.35),a.firm('assist')))]
+        o['steer_ratio']=[12.];o['steer_assist']=[self.data('power_steering','assist',0.)*a.firm('assist')]
         o['steer_stiffness']=[1.6e6*(.3+.7*a.firm('column'))]
     def tyres(self):
         a,v,o=self.a,self.v,self.out

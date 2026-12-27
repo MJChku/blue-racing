@@ -240,7 +240,6 @@ class Garage(Talk):
             if op=='talk':return self.talk(owner,d)
             if op=='write':return dict(message=self.post(owner,'agent' if agent else 'you',d.get('text')))
             if op=='lastdrive':return dict(drive=self.read(owner,'drive',None))
-            if op=='ghost':return dict(ghost=self.read(owner,'ghost',None))
             if op=='undo':
                 if agent:raise ValueError('Only the owner can undo a whole job')
                 return self.undo(owner)

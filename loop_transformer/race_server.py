@@ -172,7 +172,7 @@ class Console(BaseHTTPRequestHandler):
                 if op=='revoke':return self.reply(200,garage.revoke(data.get('owner')))
                 if op in ('drive','tunnel','flow','wait'):return self.reply(200,getattr(garage,op)(data.get('owner'),data))
                 out=garage.request(data)
-                if op not in ('state','inspect','look','since','say','plan','talk','write','lastdrive','ghost'):self.server.arena.prepare(data.get('owner'))
+                if op not in ('state','inspect','look','since','say','plan','talk','write','lastdrive'):self.server.arena.prepare(data.get('owner'))
                 return self.reply(200,out)
             arena=self.server.arena
             if self.path=='/arena':

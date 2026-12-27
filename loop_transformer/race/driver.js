@@ -7,6 +7,7 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),V=(x,y,z)=>new T.Vector3(x,y,z)
 
 // A mass on a spring: how a strapped-in body follows the car. Accelerations in m/s², result in metres.
 const LIMITS=[['x',-.075,.075],['y',-.04,.035],['z',-.03,.10]]
+export const RATIO=12      // as in human.py
 export class Sway{
  constructor(hertz=2.1,damping=.42){this.k=(hertz*6.283)**2;this.c=2*damping*hertz*6.283;this.x=V(0,0,0);this.v=V(0,0,0)}
  // right, up and forward acceleration of the car; the body lags behind.
@@ -122,15 +123,15 @@ export class Driver{
  }
  span(mesh,a,b){const d=this.d;d.subVectors(b,a);const l=d.length();mesh.position.copy(a);mesh.quaternion.setFromUnitVectors(this.up,d.divideScalar(l));mesh.scale.set(1,l,1)}
  pose(state,dt,calm,felt){
-  // The driver's hands turn the rim as far as the road wheels need, so opposite lock shows.
-  const turn=clamp(state.steering*5.5,-2.3,2.3),right=felt.right,ahead=felt.ahead;this.time+=dt
+  // The rim turns twelve times as far as the road wheels. The hands stay on it as far as arms reach; beyond that it slides through them.
+  const rim=state.steering*RATIO,turn=clamp(rim,-2.3,2.3),right=felt.right,ahead=felt.ahead;this.time+=dt
   const b=this.body.step(dt,right,0,ahead,.10),h=this.skull.step(dt,right,0,ahead,.17)
   this.torso.rotation.set(b.z*1.1,0,b.x*1.2);this.torso.position.set(-b.x*.4,0,b.z*.4)
   // Car space has +X on the left, so a sway to the right is negative X. The eyes lead into the corner, or into the slide.
   const buzz=calm?0:Math.min(1,state.v/50)*.0012,look=clamp(-state.steering*2.4+clamp(state.slip||0,-.5,.5)*1.1,-.6,.6)
   this.head.position.set(-h.x*.8,.915+buzz*Math.sin(this.time*31)-Math.abs(h.z)*.12,.312+clamp(h.z,-.03,.075))
   this.head.rotation.set(-.02+h.z*2.6,look,h.x*2.4,'YXZ')
-  const base=this.column.parent,wheel=this.spinning;base.updateMatrix();wheel.makeRotationY(this.level-turn).premultiply(base.matrix)
+  const base=this.column.parent,wheel=this.spinning;base.updateMatrix();wheel.makeRotationY(this.level-turn).premultiply(base.matrix)   // of the hands
   this.toward.setFromMatrixColumn(wheel,1);this.along.setFromMatrixColumn(wheel,2)
   // Paddles behind the rim: the right one shifts up, the left one down.
   if(this.gear!==null&&state.gear!==this.gear&&state.gear>0)this.arms[state.gear>this.gear?0:1].pull=1

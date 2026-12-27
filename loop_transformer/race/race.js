@@ -3,11 +3,10 @@ import {createView,CAMERAS,QUALITY} from './view.js'
 import {sound} from './sound.js'
 import {LIGHTS} from './world.js'
 import {between} from './car.js'
-import {createHuman,AIDS} from './human.js'
-import {createHints} from './hints.js'
+import {createHuman,SWITCHES} from './human.js'
 const $=id=>document.getElementById(id),camera=$('camera'),lens=camera.getContext('2d')
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t
-let laps=2,human=null,hints=null,heldByMenu=false,remarks=[]
+let laps=2,human=null,heldByMenu=false,remarks=[]
 const labels=['Balanced','Push','Save fuel','Slow down','Protect tyres','Report']
 let key='',agent='',car,state,visits=0,queue=[],radioJob=null,busy=false,reading=false,nextReport=7,lastLap=0
 let received=0,nextCamera=0,view,noise,history=[],menu=true,last=performance.now(),playhead=null,alertUntil=0
@@ -71,14 +70,16 @@ function facts(s){
  const angle=Math.abs(s.drift||0)*180/Math.PI;sliding=s.go>(sliding?3:8)&&angle>(sliding?6:9)
  note('drift',sliding&&(angle>90?'Spin':'Drift '+Math.round(angle)+'°'))
  const stop=car.stop;note('pit',stop&&(stop.state==='work'?'In the box '+Math.ceil(stop.left)+' s':stop.state==='in'?'Slowing for the box':'Box this lap'))
- note('engine',s.engine_health<.97&&'Engine health '+Math.round(s.engine_health*100)+'%',s.engine_health<.6)
+ // A person at the wheel gets what sensors of a real car say. Damage they hear, feel and see.
+ const watched=!car.pilot
+ note('engine',watched&&s.engine_health<.97&&'Engine health '+Math.round(s.engine_health*100)+'%',s.engine_health<.6)
  note('water',car.coolant>112&&'Coolant '+Math.round(car.coolant)+'°C',car.coolant>120)
  // `lag` is all the time that the race has lost so far. It matters only while it grows: the loss over the last four seconds.
  const now=performance.now(),lag=state.lag||0;if(slow.race!==state.race)slow=Object.assign([],{race:state.race,next:0})
  if(now>=slow.next){slow.next=now+1000;slow.push(lag);if(slow.length>5)slow.shift()}
  const lost=slow.length<5?0:lag-slow[0];late=lost>(late?.2:.4)
  note('lag',late&&'The simulation is running behind by '+lag.toFixed(1)+' s')
- note('lost',s.separated>0&&(s.separated>1?s.separated+' mountings broken':'1 mounting broken'),true)
+ note('lost',watched&&s.separated>0&&(s.separated>1?s.separated+' mountings broken':'1 mounting broken'),true)
 }
 function show(s){
  text('kmh',''+Math.round((s.go??s.v)*3.6));text('gear',s.gear<0?'R':s.gear===0?'N':''+s.gear)
@@ -91,7 +92,7 @@ function show(s){
   const c=corners[i],t=car.temps[i],d=car.discs?.[i],life=car.tyre_life?.[i]
   paint(c.tyre,'background',heat(t));paint(c.tyre,'outline',s.locked&&i<2||s.spinning&&i>1?'2px solid #ff4231':'none');put(c.t,Math.round(t)+'°')
   paint(c.worn,'height',Number.isFinite(life)?clamp(100-life,0,100).toFixed(0)+'%':'0');put(c.d,Number.isFinite(d)?Math.round(d)+'°':'');paint(c.disc,'background',Number.isFinite(d)?glow(d):'transparent');paint(c.d,'color',d>650?glow(d):'')
-  paint($('z'+i),'fill',harm(car.body[i]))
+  paint($('z'+i),'fill',harm(car.pilot?0:car.body[i]))
  }
  const mm=state.weather?.water;text('road',mm>.02?'Water '+mm.toFixed(1)+' mm':'');if(state.weather?.text&&$('road').title!==state.weather.text)$('road').title=state.weather.text
  facts(s)
@@ -130,7 +131,7 @@ function openMenu(on){
 let wetCalls=false
 // Nothing of the last race stays on the page.
 function fresh(){
- cancelRadio();endReplay();pending=null;view.restart();heldByMenu=false;remarks=[];if(car?.pilot)setTimeout(loadHints);visits=0;queue=[];nextReport=7;lastLap=0;nextCamera=0;history=[];playhead=null;mail=[]
+ cancelRadio();endReplay();pending=null;view.restart();heldByMenu=false;remarks=[];visits=0;queue=[];nextReport=7;lastLap=0;nextCamera=0;history=[];playhead=null;mail=[]
  $('care').hidden=$('alert').hidden=true;$('messages').replaceChildren();$('history').replaceChildren();text('orders','No strategy request yet')
 }
 function update(s){
@@ -146,6 +147,8 @@ function update(s){
  if(!s.alone){text('rival',racing?(rank>1?'Behind ':'Ahead of ')+rival.name:'');text('gap',racing?(far/Math.max(20,rank>1?car.v:rival.v)).toFixed(1)+' s':'')}
  text('room',s.alone?'Test drive':s.solo?'Practice':'Room '+s.room);text('section',car.section);text('mode',car.pilot?.by==='you'?'You drive':car.mode);text('driverName',car.pilot?'Pit wall':car.name)
  standings(s)
+ // The board at the pit wall: place, last lap, the gap to the car in front, laps to go.
+ view.pits.board?.(car.id,car.pilot&&car.finish===null&&s.state==='racing'?[s.alone?'':'P'+rank,car.laps_done.length?time(car.laps_done.at(-1)).slice(0,-2):'',!s.alone&&rank>1&&racing?'+'+(far/Math.max(20,car.v)).toFixed(1):'',s.alone?'':'L'+Math.max(0,laps-Math.floor(car.s/length))].filter(Boolean):null)
  if(!history.length||s.clock>history.at(-1).clock||s.race!==history.at(-1).race){
   if(history.length&&s.race!==history.at(-1).race){history=[];playhead=null}
   history.push({clock:s.clock,race:s.race,loose:s.loose,cars:new Map(s.grid.map(b=>[b.id,b.id===car.id?{...b,...car}:b]))});while(s.clock-history[0].clock>7.5||history.length>400)history.shift()   // about seven seconds, enough to replay a crash
@@ -173,7 +176,7 @@ function update(s){
  for(const msg of mail.splice(0)){
   log(/impact|barrier|Contact|Off track/i.test(msg)?'Race control':'Radio',msg,'pit')
   noise?.event(msg)
-  if(/impact|barrier/i.test(msg)){text('alert',msg);$('alert').hidden=false;alertUntil=performance.now()+4200}
+  if(!car.pilot&&/impact|barrier/i.test(msg)){text('alert',msg);$('alert').hidden=false;alertUntil=performance.now()+4200}
  }
  if(!agent&&!car.pilot&&s.state==='racing'&&!done&&!s.paused&&(car.time>=nextReport||car.lapStart>lastLap||car.stress>76&&nextReport-car.time<28)){
    if(!queue.length&&!radioJob)transmit('')
@@ -231,14 +234,15 @@ $('toMenu').onclick=()=>openMenu(true)
 /* ---------- replay of a hard crash ---------- */
 const HARD=9,AFTER=2.3   // m/s along the contact; seconds shown after it
 let replay=null,pending=null,seen={};const replayed=new Set()
-// Only when nothing is lost by looking back: in practice, where the race waits, or when the car can no longer drive.
+// Only when nothing is lost by looking back: when an agent drives and the race waits, or when the car can no longer drive.
+// A person at the wheel stays in the car, wherever it has come to rest.
 function watch(s){
  if(pending&&pending.race!==s.race)pending=null
  if(replay||matchMedia('(prefers-reduced-motion:reduce)').matches||menu||garage?.active){pending=null;return}
  for(const h of car.hits||[])if(h.closing>=HARD&&s.clock-h.t<3&&!replayed.has(s.race+h.id)&&!(seen.race===s.race&&h.t<seen.t+12&&h.closing<seen.closing*1.3)&&(!pending||h.closing>pending.hit.closing&&h.t-pending.hit.t<1.2))pending={hit:h,race:s.race}
  if(!pending||s.paused||s.clock<pending.hit.t+AFTER&&s.state==='racing')return
  const hit=pending.hit;pending=null;for(const h of car.hits||[])replayed.add(s.race+h.id);replayed.add(s.race+hit.id)
- if(!s.solo&&!car.wrecked&&car.finish===null||s.clock>hit.t+AFTER+2.5||!history.length||history[0].clock>hit.t-.3)return
+ if((!s.solo||car.pilot)&&!car.wrecked&&car.finish===null||s.clock>hit.t+AFTER+2.5||!history.length||history[0].clock>hit.t-.3)return
  const from=Math.max(history[0].clock,hit.t-1.1),until=Math.min(history.at(-1).clock,hit.t+AFTER),path=[]
  for(let t=from;t<until;t+=.1){const b=moment(t).list.find(b=>b.id===car.id);if(b)path.push({off:t-hit.t,s:b.s,y:b.y,yaw:b.yaw})}
  if(path.length<4)return
@@ -287,7 +291,7 @@ $('careFix').onclick=async()=>{
   const r=await post('/garage',{owner:pilot(),op:'service',scope:'all',inspect:true}),{workList}=await import('./garage.js'),ready=r.inspect?.ready!==false
   text('careText',ready?'The car is repaired and ready to race.':'The workshop is finished, but the car still cannot start: '+r.inspect.problems[0].text);$('careOpen').parentElement.hidden=ready
   showOwn();if(r.work?.length)$('careWork').replaceChildren(workList(r));text('garageNote',ready?'Ready to race':'Repairs needed to start');if(car)sessionStorage.setItem('careDone',raceId())
- }catch(e){text('careText',$('careText').textContent+' The crew couldn’t finish the repair. '+e.message)}finally{b.disabled=$('careOpen').disabled=false;b.textContent='Repair everything'}
+ }catch(e){text('careText',$('careText').textContent+' The crew couldn’t finish the repair. '+e.message)}finally{b.disabled=$('careOpen').disabled=false;b.textContent='Let the crew repair it'}
 }
 async function enter(op){
  text('error','');const alone=op==='test';if(alone)op='practice';const oldKey=key,person=chosen()==='person',external=chosen()==='external',b=$(alone?'test':'practice'),label=b.textContent,inner=[...b.childNodes]
@@ -301,7 +305,7 @@ async function enter(op){
   sessionStorage.setItem('raceKey',JSON.stringify([key,agent]))
   visits=0;queue=[];nextReport=7;lastLap=0;nextCamera=0;history=[];playhead=null;mail=[]
   $('messages').replaceChildren();$('history').replaceChildren()
-  text('orders','No strategy request yet');text('status','Channel open');text('look',person?'Pit orders, and notes for your mechanic':'Camera starting');labelDriver();$('talk').querySelector('input').placeholder=person?'Box, or a note':'Talk to your driver';if(person){$('lamp').className='lamp on';loadHints()}
+  text('orders','No strategy request yet');text('status','Channel open');text('look',person?'Pit orders, and notes for your mechanic':'Camera starting');labelDriver();$('talk').querySelector('input').placeholder=person?'Box, or a note':'Talk to your driver';if(person){$('lamp').className='lamp on';fold(true)}
   update(s);$('close').hidden=false
   // An outside agent needs its key first, so the menu stays open for that driver.
   openMenu(!!agent)
@@ -309,7 +313,7 @@ async function enter(op){
 }
 {const saved=document.querySelector('[name=weather][value="'+CSS.escape(localStorage.getItem('weather')||'Dry')+'"]');if(saved)saved.checked=true}
 document.querySelectorAll('[name=weather]').forEach(i=>i.onchange=()=>localStorage.setItem('weather',i.value))
-function labelDriver(){document.body.classList.toggle('person',!!car?.pilot||!agent&&chosen()==='person');text('engine',car?.pilot||!agent&&chosen()==='person'?'You drive this car yourself.':agent?'Your program drives this car. It receives the track view while this tab is open.':'The driver reads the track ahead to choose a line and speed. Steering, braking and passing assistance are active.')}
+function labelDriver(){document.body.classList.toggle('person',!!car?.pilot||!agent&&chosen()==='person');seat();text('engine',car?.pilot||!agent&&chosen()==='person'?'You drive this car yourself.':agent?'Your program drives this car. It receives the track view while this tab is open.':'The driver reads the track ahead to choose a line and speed. Steering, braking and passing assistance are active.')}
 // A car carries only the name of its look. Ask once for those that are new.
 let asking=false
 async function learnLooks(s){
@@ -439,7 +443,7 @@ async function speak(message){
 const chosen=()=>document.querySelector('[name=who]:checked').value==='person'?'person':document.querySelector('[name=driver]:checked').value
 function whoDrives(){const me=chosen()==='person';$('aids').hidden=$('test').hidden=!me;$('drivers').hidden=me;if(!me&&chosen()==='local')localReady()}
 {const saved=localStorage.getItem('who');if(saved==='agent')document.querySelector('[name=who][value=agent]').checked=true}
-document.querySelectorAll('[name=who]').forEach(i=>i.onchange=()=>{localStorage.setItem('who',i.value);whoDrives()})
+document.querySelectorAll('[name=who]').forEach(i=>i.onchange=()=>{localStorage.setItem('who',i.value);whoDrives();if(!key)labelDriver()})
 async function localReady(){
  let ready=true;try{const r=await fetch('/driver');if(r.status===503){ready=false;console.info((await r.json()).error?.message)}}catch{}
  text('local',ready?'Runs on this computer':'This computer cannot run it.');$('local').className=ready?'':'no';return ready
@@ -507,25 +511,12 @@ function moment(clock,from=history){
  return {list,loose:B.loose}
 }
 const parked={id:'show',s:6,y:0,v:0,yaw:0,steering:-.22,roll:0,pitch:0,brake:0,color:'#1f5fe0',body:[0,0,0,0]}
-// The racing line, the ghost and the time against the best lap, for a person at the wheel.
-let guideLap=-1
-function guide(me){
- if(!car.pilot||menu||car.finish!==null)return hints?.hide()
- const lap=outLap()?null:playhead-car.lapStart,off=hints.frame(me,human.aids,lap,view.camera!=='Trackside')
- if(guideLap!==car.laps_done.length){if(guideLap>=0)loadHints();guideLap=car.laps_done.length}
- if(state.alone){text('rival',off===null?'':'Best lap ');text('gap',off===null?'':(off<0?'−':'+')+Math.abs(off).toFixed(2)+' s')}
-}
-async function loadHints(){
- const now=key;try{const d=await api('road');if(now===key)hints.guide(d)}catch{}
- if(state?.alone)try{hints.best((await post('/garage',{owner:pilot(),op:'ghost'})).ghost)}catch{}else hints.best(null)
-}
 function animate(now){
  const ms=now-last,dt=Math.min(.1,ms/1000);last=now
  if(garage?.active){garage.frame(dt);if(car)vision();requestAnimationFrame(animate);return}
  view.pace(ms)   // before drawing, because a resize clears the canvas
  if(replay&&(menu||replay.key!==key))endReplay()
  if(replay){
-  hints?.hide()
   // Slowest around the impact.
   const off=replay.clock-replay.hit.t,slow=dt*(off>-.4&&off<.8?.28:.8);replay.clock+=slow;replay.shot.off=replay.clock-replay.hit.t
   const {list,loose}=moment(replay.clock,replay.frames),me=list.find(b=>b.id===car.id)
@@ -536,10 +527,10 @@ function animate(now){
  const list=car&&!(menu&&!agent)?sample(dt):null
  if(list){
   const me=list.find(b=>b.id===car.id)
-  view.box=state.box;view.setWeather(state.weather);guide(me);view.frame(dt,list,me,menu,state.loose);if(!menu){show(me);drawMap(list,me);drawTach(me.rpm,me.limiter)}
+  view.box=state.box;view.setWeather(state.weather);view.frame(dt,list,me,menu,state.loose);if(!menu){show(me);drawMap(list,me);drawTach(me.rpm,me.limiter)}
   // A wreck is still heard after the race has ended for it.
   noise.update(dt,list,me,view.eye,view.camera,menu||state.paused||state.state!=='racing'&&state.state!=='finished'||car.finish!==null&&!car.wrecked,view.weather)
- }else{hints?.hide();view.setWeather(null);view.frame(dt,[parked],parked,true);noise.update(dt,[parked],parked,view.eye,'Chase',true)}
+ }else{view.setWeather(null);view.frame(dt,[parked],parked,true);noise.update(dt,[parked],parked,view.eye,'Chase',true)}
  if(car)vision()
  if(alertUntil&&now>alertUntil){$('alert').hidden=true;alertUntil=0}
  requestAnimationFrame(animate)
@@ -547,10 +538,10 @@ function animate(now){
 try{
  view=await createView($('view'),course,t=>text('loadText',t))
 }catch(e){text('loadText','The 3D view could not start: '+e.message);throw e}
-noise=sound(view.track,$('sound'),$('volume'));hints=createHints(view)
+noise=sound(view.track,$('sound'),$('volume'))
 const tellNote=t=>{$('wheelNote').hidden=!t;if(t)text('wheelNote',t)}
 human=createHuman({api,update,race:()=>({key,car,state,menu:menu||!!garage?.active}),note:tellNote,camera:()=>$('cam').click(),pause:()=>{if(!$('pause').disabled)$('pause').click()}})
-$('aids').append(...AIDS.map(([id,name])=>{const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');i.type='checkbox';i.checked=human.aids[id];i.onchange=async()=>{i.checked=await human.set(id,i.checked)};s.textContent=name;l.append(i,s);if(id==='tilt'&&!matchMedia('(pointer:coarse)').matches)l.hidden=true;return l}));whoDrives()
+$('aids').append(...SWITCHES.map(([id,name])=>{const l=document.createElement('label'),i=document.createElement('input'),s=document.createElement('span');i.type='checkbox';i.checked=human.aids[id];i.onchange=async()=>{i.checked=await human.set(id,i.checked)};s.textContent=name;l.append(i,s);if(id==='tilt'&&!matchMedia('(pointer:coarse)').matches)l.hidden=true;return l}));whoDrives()
 // The seats let you look around. Say so until somebody has done it.
 let hinted=0
 function seatHint(name){
@@ -558,17 +549,23 @@ function seatHint(name){
  if(on){text('seatHint',matchMedia('(pointer:coarse)').matches?'Drag to look around. Use two fingers to lean and zoom.':'Drag to look around, scroll to zoom, hold Shift to lean. Double-click looks ahead again.');hinted=setTimeout(()=>{$('seatHint').hidden=true},7000)}
 }
 $('view').addEventListener('pointerup',()=>{if(view.head.moved){localStorage.setItem('looked','1');$('seatHint').hidden=true}})
-pick('cam',CAMERAS,v=>{view.camera=v;seatHint(v)});pick('quality',Object.keys(QUALITY),v=>view.setQuality(v));pick('light',Object.keys(LIGHTS),v=>view.setLight(v))
+// Who drives sits in the car; who only watches follows it. Each choice is kept on its own.
+const drives=()=>document.body.classList.contains('person')
+function look(v){text('cam',v);view.camera=v;seatHint(v)}
+function seat(){const saved=localStorage.getItem(drives()?'seat':'cam');look(CAMERAS.includes(saved)?saved:drives()?'Cockpit':'Chase')}
+$('cam').onclick=()=>{const v=CAMERAS[(CAMERAS.indexOf(view.camera)+1)%CAMERAS.length];localStorage.setItem(drives()?'seat':'cam',v);look(v)}
+// At the wheel the car's own instruments are all there is, until somebody asks for more.
+pick('displays',['Car instruments','All displays'],v=>document.body.classList.toggle('bare',v==='Car instruments'));seat();pick('quality',Object.keys(QUALITY),v=>view.setQuality(v));pick('light',Object.keys(LIGHTS),v=>view.setLight(v))
 const cached=sessionStorage.getItem('raceKey')
 if(cached){
  ;[key,agent]=JSON.parse(cached)
  try{
   const s=await api('state');update(s);labelDriver();$('name').value=car.name;$('close').hidden=false
-  document.querySelector('[name=who][value='+(car.pilot?'person':'agent')+']').checked=true;if(!car.pilot)document.querySelector('[name=driver][value='+(agent?'external':'local')+']').checked=true;whoDrives();labelDriver();if(car.pilot)loadHints();openMenu(false)
+  document.querySelector('[name=who][value='+(car.pilot?'person':'agent')+']').checked=true;if(!car.pilot)document.querySelector('[name=driver][value='+(agent?'external':'local')+']').checked=true;whoDrives();labelDriver();if(car.pilot)fold(true);openMenu(false)
  }catch{key='';agent=''}
 }
 await showOwn();$('loading').classList.add('done');if(chosen()==='local')localReady()
 // Requests go on in a hidden tab, and there the driver's camera follows them, because no picture is drawn to trigger it.
 const pulse=new Worker('pulse.js');pulse.onmessage=()=>{poll();if(document.hidden)vision()}
-window.race={view,sound:noise,ready:true,human,hints,get state(){return state},get playhead(){return playhead},get garage(){return garage}}
+window.race={view,sound:noise,ready:true,human,get state(){return state},get playhead(){return playhead},get garage(){return garage}}
 requestAnimationFrame(animate)

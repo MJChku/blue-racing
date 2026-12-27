@@ -29,12 +29,12 @@ def _layout(data):
 
 
 _schemas = {HERE / (name+'.def'): (HERE / (name+'.def')).read_bytes()
-            for name in ('spec', 'state', 'joints', 'measure', 'cylinder', 'cylinder_out', 'bearing', 'bearing_out', 'oil', 'oil_out', 'slack', 'slack_out', 'tunnel')}
-SPEC, STATE, JOINTS, MEASURE, CYLINDER, CYLINDER_OUT, BEARING, BEARING_OUT, OIL, OIL_OUT, SLACK, SLACK_OUT, TUNNEL = map(_layout, _schemas.values())
+            for name in ('spec', 'state', 'joints', 'measure', 'cylinder', 'cylinder_out', 'bearing', 'bearing_out', 'oil', 'oil_out', 'slack', 'slack_out', 'tunnel', 'feel')}
+SPEC, STATE, JOINTS, MEASURE, CYLINDER, CYLINDER_OUT, BEARING, BEARING_OUT, OIL, OIL_OUT, SLACK, SLACK_OUT, TUNNEL, FEEL = map(_layout, _schemas.values())
 
 
 # ABI layouts have fixed widths for the lifetime of this loaded library.
-_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE,CYLINDER,CYLINDER_OUT,BEARING,BEARING_OUT,OIL,OIL_OUT,SLACK,SLACK_OUT,TUNNEL)}
+_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE,CYLINDER,CYLINDER_OUT,BEARING,BEARING_OUT,OIL,OIL_OUT,SLACK,SLACK_OUT,TUNNEL,FEEL)}
 
 def size(layout):
     count=_widths.get(id(layout))
@@ -186,6 +186,7 @@ for _name, _result, _args in [
     ('car_uprights',I,[V,I,P]), ('car_tread_bands',I,[V,I,P]), ('car_tread_marks',I,[V,I,P]),
     ('car_joints',I,[V,I,P]), ('car_joint_loads',I,[V,I,P]), ('car_joint_feedback',I,[V,I,P]), ('car_joint_clamp',I,[V,I,I,D,D]), ('car_joint',None,[V,I,I,P]), ('car_measure',I,[P,P,P]), ('car_measure_installed',I,[P,P,P,P]),
     ('engine_cylinder',I,[P,P]), ('engine_shake',D,[D,D,D,D]),
+    ('car_hands',I,[V,I,P]), ('car_feel',I,[V,I,P]), ('engine_blows',I,[D,D,D,P]), ('engine_lever',D,[P,I,P,D]),
     ('car_tunnel',I,[V,I,P,D,P]), ('air_flow',I,[V,V,D,P,I,V,I,V,P]),
     ('bolt_clamp',D,[P,D]), ('bolt_torque',D,[P,D]), ('bolt_loosen',D,[P,D,D,D])]:
     _fn = getattr(_lib,_name)
@@ -308,6 +309,18 @@ def car_measure(spec, joints=None):
     if code:
         raise ValueError({-1:'invalid specification',-2:'car cannot stand',-3:'singular linkage'}[code])
     return unpack(out,MEASURE)
+
+
+def lever(points,at,grip):
+    """How many times its equal share the worst bolt of a group carries when the load acts at `at`; grip: friction radius of a head, m."""
+    p=_array(points);return _lib.engine_lever(_ptr(p),len(p)//3,_ptr(_array(at,3)),grip)
+
+
+def blows(mass,slide,room):
+    """W and Hz with which a loose part of `mass` kg strikes when it slides `slide` m/s in all between stops `room` m apart."""
+    a=np.empty(2)
+    if _lib.engine_blows(mass,slide,room,_ptr(a))<0:raise ValueError('invalid loose part')
+    return a.tolist()
 
 
 def bolt_clamp(p,turns):
@@ -455,6 +468,16 @@ class World:
         if len(controls)<8:
             full=np.zeros(8);full[:len(controls)]=controls;controls=full
         _lib.car_input(self._w,i,_ptr(controls))
+
+    def car_hands(self,i,hands):
+        """A person at the wheel: push on the steering wheel (-1 to 1, right positive), throttle, brake; or None when they let go for good."""
+        if _lib.car_hands(self._w,i,None if hands is None else _ptr(_array(hands,3)))<0:raise ValueError('no such car, or one without a steering wheel')
+
+    def car_feel(self,i):
+        """What a person in the car feels, since the last call (feel.def), as one array."""
+        a=np.empty(size(FEEL))
+        if _lib.car_feel(self._w,i,_ptr(a))<0:raise IndexError(i)
+        return a
 
     def car_adjust(self,i,spec):
         """Take over what loose screws change while the car drives: engine, clutch, cooling, brakes, seals, rod lengths. The motion goes on."""

@@ -61,6 +61,10 @@ body:has(#result:not([hidden])) :is(#alert,#notes,.cluster,.timing,.where){displ
 .sound{display:flex;align-items:center}#volume{width:0;opacity:0;padding:0;border:0;background:none;accent-color:#fff;transition:width .15s,opacity .15s}.sound:hover #volume,.sound:focus-within #volume{width:84px;opacity:1;margin-right:6px}@media(hover:none){#volume{display:none}}
 #seatHint{position:fixed;left:50%;bottom:190px;transform:translateX(-50%);margin:0;background:#05080cd9;border-radius:3px;padding:8px 14px;font-size:14px;max-width:88vw;width:max-content;text-align:center;pointer-events:none}#seatHint[hidden]{display:none}
 /* ---------- a person at the wheel ---------- */
+/* By default only what the car has: the screen behind the wheel, mirrors, the pit board and the radio. */
+.person.bare :is(.place,#grid,.timing,.where,#map,.cluster,#alert,.shade){display:none!important}.person.bare #notes{bottom:var(--edge)}
+#displays{display:none}.person #displays{display:inline-block}
+.person .tyres p,.person .tank p:has(+#stressM),.person #stressM{display:none}
 #aids{display:flex;flex-wrap:wrap;gap:6px}#aids legend{float:left;width:100%}#aids span{padding:6px 10px;font-size:13.5px;color:var(--soft);height:auto}#aids input:checked+span{color:#fff}#aids input:checked+span::before{content:"✓ "}
 #test{width:100%;display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 12px;margin-top:8px;text-align:left}#test span{color:var(--soft);font-weight:400;font-size:13px}
 #wheelNote{left:50%;top:32%;transform:translateX(-50%);background:#05080cd9;border-radius:3px;padding:8px 16px;font-weight:600;text-align:center;width:max-content;max-width:88vw}

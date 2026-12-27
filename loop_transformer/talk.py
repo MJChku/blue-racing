@@ -59,12 +59,10 @@ class Talk:
             os.replace(new,f)
         finally:Path(new).unlink(missing_ok=True)
     # ---------- the owner's drives ----------
-    def driven(self,owner,report,ghost=None):
-        """Keep a drive by the owner, and the path of their best lap."""
+    def driven(self,owner,report):
+        """Keep the figures of a drive by the owner."""
         with self.lock:
             self.write(owner,'drive',dict(report,when=round(time.time(),1)))
-            old=self.read(owner,'ghost',None);same=old and old.get('weather')==report['weather']
-            if ghost and (not same or ghost['lap']<old['lap']):self.write(owner,'ghost',dict(ghost,weather=report['weather']))
             self.tell(owner,drive=True)
     # ---------- the conversation ----------
     def post(self,owner,who,text,**more):

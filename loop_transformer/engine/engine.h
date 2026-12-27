@@ -51,6 +51,15 @@ int car_joint_loads(World*,int car,double *out);
 int car_joint_feedback(World*,int car,double *out);
 /* Optional measured total clamp and faying-face breakaway, N. Call after car_joint. */
 int car_joint_clamp(World*,int car,int joint,double preload,double transverse);
+/* A person at the wheel. in: push on the steering wheel, -1 to 1 of what two arms can do, right positive; throttle; brake. Until the next call with a
+   null pointer the wheel turns as the arms move it, and input[0..2] of car_input is not used. */
+int car_hands(World*,int car,const double in[3]);
+/* What such a person feels (feel.def), since the last call. The first call starts it. */
+int car_feel(World*,int car,double *out);
+/* Load on the worst of n bolts over the equal share, when the load acts away from them. */
+double engine_lever(const double *points,int n,const double at[3],double grip);
+/* A loose part between two stops: W and Hz of its blows. */
+int engine_blows(double mass,double slide,double room,double out[2]);
 int world_events(World*,double *out,int max);
 /* car, joint, world position xyz, orientation wxyz, velocity xyz; 12 doubles per row. */
 int world_loose(const World*,double *out,int max);

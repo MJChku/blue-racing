@@ -1,19 +1,20 @@
 // You at the wheel: listens to keys, gamepad, thumbs and tilt, and trades them for the state of the race once per tick of the server.
 import {Controls,shake,KEYS} from './controls.js'
 const $=id=>document.getElementById(id),clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
-export const AIDS=[['help','Steering help'],['tc','Traction control'],['abs','ABS'],['auto','Automatic gears'],['line','Racing line'],['ghost','Best lap ghost'],['tilt','Tilt to steer']]
-const USUAL={help:true,tc:true,abs:true,auto:true,line:true,ghost:true,tilt:false}
+// The switches that the real car has, and how you hold the wheel on a phone.
+export const SWITCHES=[['tc','Traction control'],['abs','ABS'],['auto','Automatic gearbox'],['tilt','Tilt to steer']]
+const USUAL={tc:true,abs:true,auto:true,tilt:false}
 export function createHuman({api,update,race,note,camera,pause}){
- const c=new Controls(),aids={...USUAL,...JSON.parse(localStorage.getItem('aids')||'{}')},glass=matchMedia('(pointer:coarse)').matches
+ const c=new Controls(),saved=JSON.parse(localStorage.getItem('aids')||'{}'),aids=Object.fromEntries(Object.entries(USUAL).map(([k,v])=>[k,saved[k]??v])),glass=matchMedia('(pointer:coarse)').matches
  let running=false,seq=0,last=0,sent=0,want=null,by='',lost=false,shaken=0,hits=0,flat=null
  const stats={wait:[],gap:[]},keep=(l,x)=>{l.push(x);if(l.length>400)l.shift()}
  c.manual=!aids.auto
  const on=()=>{const {key,car,state,menu}=race();return !!(key&&car?.pilot&&!document.hidden&&!menu&&car.finish===null&&state.state==='racing')}
  async function send(extra){
-  const {car}=race(),now=performance.now(),hands=c.step(last?(now-last)/1000:.025,{v:car.v,drift:car.slip,gear:car.gear});last=sent=now
+  const {car}=race(),now=performance.now(),hands=c.step(last?(now-last)/1000:.025,{v:car.v,gear:car.gear});last=sent=now
   // T and the button work at once. A key, a pedal or a thumb takes the wheel back from the built-in driver; what is merely held down does so only after a moment without a connection.
   let act=want;want=null;if(c.wants(now/1000,car.pilot.by,car.pilot.why)&&!act)act='take'
-  const s=await api('wheel',{...hands,help:aids.help,tc:aids.tc,abs:aids.abs,seq:++seq,...(act?{do:act}:{}),...extra})
+  const s=await api('wheel',{...hands,tc:aids.tc,abs:aids.abs,seq:++seq,...(act?{do:act}:{}),...extra})
   keep(stats.wait,performance.now()-now);return s
  }
  async function run(){

@@ -116,6 +116,7 @@ struct Corner {
  double compression=0,radius=0,coil=0,arm=0,coil_speed=0,braking=0,line=0;
  V centre{},lower{},upper{},spring_dir{};int surface=0;M free_inverse;bool locked=false,detached=false,flex=false,burst=false;
 };
+#include "hands.hpp"
 struct FreePath {double station=0;bool seeded=false,left_parent=false;};
 struct Debris {Body b;int panel;FreePath path{};};
 struct Scrape {V point{};double slip=0,load=0;};
@@ -174,6 +175,9 @@ struct Car {
  [[gnu::noinline,gnu::cold]] V flutter(int i,double h);
  [[gnu::noinline,gnu::cold]] void rattle(int i,const Row* row);
  bool adjust(const double* p);
+ // A person at the wheel, see hands.cpp and feel.cpp.
+ Hands hands;Feel feel;
+ [[gnu::noinline,gnu::cold]] void steer(double h);[[gnu::noinline,gnu::cold]] void sense(double h);double hung_mass(int j)const;
  double head_seal(double peak_pressure,double charge,double hz,double h);
  double caliper_capacity(int i,Body& support,V axis,double torque,double h);
  V aero_reaction(int i,V force,double h);bool panel_reaction(int i,V load);

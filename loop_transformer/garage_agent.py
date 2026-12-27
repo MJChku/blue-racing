@@ -362,7 +362,7 @@ class Garage:
     # ---------- the owner ----------
     def drive_text(self,r,place=''):
         t=lambda x:f'{int(x//60)}:{x%60:05.2f}';ago=max(0.,time.time()-r['when'])/60
-        out=[f"The owner's last drive, {ago:.0f} min ago: {r['kind']}, {r['weather'].lower()}, {r['distance_km']} km, {r['by_hand']:.0%} of it with the owner at the wheel"+(f", with {few(r['aids'])}" if r['aids'] else ', without any aid')+'.','Laps: '+', '.join(map(t,r['laps'])) if r['laps'] else 'No whole lap.']
+        out=[f"The owner's last drive, {ago:.0f} min ago: {r['kind']}, {r['weather'].lower()}, {r['distance_km']} km, {r['by_hand']:.0%} of it with the owner at the wheel"+(f", {few(r['systems_on'])} switched on" if r['systems_on'] else ', traction control and ABS switched off')+'.','Laps: '+', '.join(map(t,r['laps'])) if r['laps'] else 'No whole lap.']
         if r['splits']:out.append('Best lap in parts: '+', '.join(f"{x['part']} {x['seconds']:.1f} s" for x in r['splits']))
         out+=self.figures(r);rows=r.get('places',[]);want=words(place)
         if want:
