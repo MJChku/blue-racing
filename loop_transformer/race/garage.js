@@ -179,14 +179,14 @@ export async function createGarage(host,view,post,noise=null){
  const collar=new T.Mesh(new T.TorusGeometry(1,.07,10,48).rotateX(Math.PI/2),new T.MeshBasicMaterial({color:'#4c93ff',transparent:true,opacity:.9,depthTest:false}));collar.renderOrder=5;collar.visible=false;car.add(collar)
 
  // Removed parts lie on the mats, first free place first.
- const lots=MATS.map(m=>({...m,rows:[],z:0}))
+ const lots=MATS.map(m=>({...m,rows:[],used:0}))
  const slots=new Map()
  function lay(p){
   if(slots.has(p))return slots.get(p)
   const b=p.box.clone().applyMatrix4(mat4.makeRotationFromQuaternion(p.turn)),w=Math.min(2.6,b.max.x-b.min.x+.06),d=b.max.z-b.min.z+.06;let s=null
   for(const m of lots){
    for(const r of m.rows){if(r.d<d)continue;let x=0;const taken=r.items.slice().sort((a,b)=>a.x-b.x);for(const t of taken){if(t.x-x>=w)break;x=Math.max(x,t.x+t.w)}if(x+w<=m.w){s={x,w,r,m};break}}
-   if(!s&&m.z+d<=m.d){const r={z:m.z,d,items:[]};m.z+=d;m.rows.push(r);s={x:0,w,r,m}}
+   if(!s&&m.used+d<=m.d){const r={z:m.used,d,items:[]};m.used+=d;m.rows.push(r);s={x:0,w,r,m}}
    if(s)break
   }
   if(!s){const m=lots.at(-1),r=m.rows[Math.floor(Math.random()*m.rows.length)];s={x:Math.random()*Math.max(0,m.w-w),w,r,m}}   // full: stack loosely
