@@ -18,6 +18,7 @@
   <div class="dial"><canvas id="tach" width="560" height="300" aria-hidden="true"></canvas><em id="gear">1</em><strong id="kmh">0</strong><small>km/h</small><i class="pedal b"><b id="brake"></b></i><i class="pedal g"><b id="gas"></b></i></div>
   <div class="tank"><p>Fuel <b id="fuel">39.0</b> L</p><meter id="fuelM" max="39"></meter><p id="range"></p><p id="boostRow" hidden>Boost <b id="boost">0.0</b> bar</p><p>Stress</p><meter id="stressM" max="100"></meter></div>
  </div>
+ <p id="wheelNote" role="status" hidden></p>
  <div id="alert" role="alert" hidden></div>
  <p id="seatHint" role="status" hidden></p>
 </section>
@@ -31,16 +32,18 @@
  <details class="inspect"><summary>What the driver sees</summary><canvas id="camera" width="320" height="192" aria-label="Track view sent to the driver"></canvas><p id="engine"></p><p id="neural"></p><p id="mix"></p><p id="orders">No strategy request yet</p><p id="frames"></p></details>
 </aside>
 
-<nav id="bar"><button id="cam" title="Change camera (C)">Chase</button><button id="more" aria-expanded="false" aria-controls="settings">View</button><span id="settings"><button id="quality" title="Graphics quality">Medium</button><button id="light" title="Time of day">Noon</button><span class="sound"><input id="volume" type="range" min="0" max="1" step=".05" aria-label="Volume"><button id="sound">Sound</button></span></span><button id="pause">Pause</button><button id="teams">Menu</button></nav>
+<nav id="bar"><button id="cam" title="Change camera (C)">Chase</button><button id="more" aria-expanded="false" aria-controls="settings">View</button><span id="settings"><button id="quality" title="Graphics quality">Medium</button><button id="light" title="Time of day">Noon</button><span class="sound"><input id="volume" type="range" min="0" max="1" step=".05" aria-label="Volume"><button id="sound">Sound</button></span></span><button id="hand" hidden>Hand over</button><button id="end" hidden>End drive</button><button id="pause">Pause</button><button id="teams">Menu</button></nav>
 
+<div id="touch" hidden aria-label="Touch controls"><div id="tSteer"><i id="tKnob"></i><span>Steer</span></div><button id="tDown" aria-label="Gear down">−</button><button id="tUp" aria-label="Gear up">+</button><div id="tBrake"><i></i><span>Brake</span></div><div id="tGas"><i></i><span>Throttle</span></div></div>
 <div class="cover" id="cover" hidden><strong id="coverText">Paused</strong><p id="coverNote"></p><button id="resume">Resume</button></div>
 
 <section id="result" aria-labelledby="place" hidden><div>
  <h2 id="place"></h2><p id="ending"></p>
  <ol id="laps"></ol>
+ <ul id="feel" hidden></ul>
  <dl><div><dt>Best lap</dt><dd id="bestLap"></dd></div><div><dt>Incidents</dt><dd id="incidents"></dd></div></dl>
  <div id="bill"><h3 id="billHead"></h3><ul id="billList"></ul><button id="billOpen">Inspect damage in the garage</button></div>
- <div class="next"><button id="again" class="go">New race</button><button id="toMenu">Menu</button></div>
+ <div class="next"><button id="again" class="go">New race</button><button id="askIt" hidden>Ask the mechanic</button><button id="toMenu">Menu</button></div>
 </div></section>
 <div id="replay" hidden><strong>Replay</strong><button id="skip">Skip</button></div>
 
@@ -51,13 +54,16 @@
   <h1>Nordschleife</h1>
   <p class="facts"><span><b>20.832</b> km</span><span><b>2</b> laps</span><span><b>5</b> rivals</span></p>
   <label>Team name<input id="name" maxlength="18" value="Nova"></label>
-  <fieldset><legend>Driver</legend><label><input type="radio" name="driver" value="local" checked><span><b>Local model</b><i id="local" role="status">Runs on this computer</i></span></label><label><input type="radio" name="driver" value="external"><span><b>Your own agent</b>Connects with a private key</span></label></fieldset>
+  <fieldset id="who"><legend>Who drives</legend><label><input type="radio" name="who" value="person" checked><span><b>You drive</b>Keys, gamepad or touch</span></label><label><input type="radio" name="who" value="agent"><span><b>Agent drives</b>You are on the radio</span></label></fieldset>
+  <fieldset id="aids"><legend>Help while you drive</legend></fieldset>
+  <fieldset id="drivers"><legend>Agent</legend><label><input type="radio" name="driver" value="local" checked><span><b>Local model</b><i id="local" role="status">Runs on this computer</i></span></label><label><input type="radio" name="driver" value="external"><span><b>Your own agent</b>Connects with a private key</span></label></fieldset>
   <fieldset id="skies"><legend>Weather</legend><label><input type="radio" name="weather" value="Dry" checked><span><b>Dry</b></span></label><label><input type="radio" name="weather" value="Rain"><span><b>Rain</b></span></label><label><input type="radio" name="weather" value="Changing"><span><b>Changing</b></span></label></fieldset>
   </div>
   <div class="start">
   <button id="garage" type="button"><b>Garage</b><span id="garageNote">Take the car apart and tune it</span></button>
   <div id="care" hidden><p id="careText" role="alert"></p><div><button id="careOpen" type="button">Inspect the car</button><button id="careFix" type="button">Repair everything</button></div><div id="careWork"></div></div>
   <button id="practice" class="go">Start practice</button>
+  <button id="test" type="button"><b>Test drive</b><span>Alone on the track, for as long as you like</span></button>
   <div class="online"><button id="host" title="Other teams on this computer can join with the room code">Create room</button><form id="enter"><input id="code" placeholder="Room code" maxlength="6" aria-label="Room code"><button id="join">Join</button></form></div>
   <p id="error" role="alert"></p>
   <div id="agentPanel" hidden><label>Private driver key<input id="agentKey" type="password" readonly></label><button id="copy">Copy key</button><p>Give this key to your driving program on this computer. Keep the tab open to send camera images.</p></div>

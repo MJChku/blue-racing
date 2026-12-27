@@ -19,6 +19,7 @@ const span=s=>s<90?Math.round(s)+' seconds':s<5400?Math.round(s/60)+' minutes':M
 export const workList=({work,seconds})=>el('details',{class:'g-more'},el('summary',{text:'Work done: '+work.length+' part'+(work.length===1?'':'s')+', '+span(seconds)}),
  el('dl',{class:'g-facts'},...work.slice().sort((a,b)=>b.seconds-a.seconds).flatMap(w=>[el('dt',{text:w.text}),el('dd',{text:span(w.seconds)})])))
 
+import {createTalk} from './talk.js'
 export async function createGarage(host,view,post,noise=null){
  const book=view.book?.parts?view.book:await (await fetch('/parts')).json();learnWings(book)
  if(!book.parts)throw Error(book.error?.message||'The parts catalogue is unavailable')
@@ -474,7 +475,7 @@ export async function createGarage(host,view,post,noise=null){
  function perform(all){
   while(staged.length){const [id,x]=staged.shift(),off=!parts.get(id)?.on;many=staged.length>3;apply(x);if(x.measured){heed(x);if(!all)draw()}
    if(x.paint){if(!all&&follow&&!windy&&performance.now()-touched>5000)whole();draw()}   // step back, so that the new paint is in the picture
-   if(!all){if(follow&&!windy&&id&&parts.has(id)&&performance.now()-touched>5000){const p=parts.get(id);if(!staged.length&&(selected!==p||off&&p.on)&&(!bench||ENGINE.has(p)))select(p,{go:true});else if(selected!==p){selected=p;screw=knob=null}}break}}
+   if(!all){if(follow&&!windy&&id&&parts.has(id)&&performance.now()-touched>5000){const p=parts.get(id);if(!staged.length&&(selected!==p||off&&p.on)&&(!bench||ENGINE.has(p))){const chat=tab==='talk';select(p,{go:true});if(chat)tab='talk'}else if(selected!==p){selected=p;screw=knob=null}}break}}
  }
  let nextStep=0
  async function listen_(){
@@ -488,9 +489,9 @@ export async function createGarage(host,view,post,noise=null){
   asking=true
   try{
    const r=await post({op:'since',mark}),was=agents;if(!active||running||jobs.length)return   // my own work comes first; the same news waits
-   mark=r.mark;agents=r.agents
+   mark=r.mark;agents=r.agents;talk.news(r.mechanic)
    if(r.state){staged.length=0;undo.length=0;apply(r.state,true);heed(r);check()}
-   for(const n of r.news||[]){if(!n.agent)continue;if(n.say){said=n.say;drawAgent()}if(n.steps)steps=n.steps;if(n.measured)staged.push([gauges.get(n.measured[0].id)?.part,{measured:n.measured}]);if(n.changed){undo.length=0;stage(n.changed);clearTimeout(checkLater);checkLater=setTimeout(check,60)}}
+   for(const n of r.news||[]){if(n.talk||n.drive)talk.fetchNew();if(!n.agent)continue;if(n.say){said=n.say;drawAgent()}if(n.steps)steps=n.steps;if(n.measured)staged.push([gauges.get(n.measured[0].id)?.part,{measured:n.measured}]);if(n.changed){undo.length=0;stage(n.changed);clearTimeout(checkLater);checkLater=setTimeout(check,60)}}
    if(was!==agents){drawAgent();draw()}
   }catch{}finally{asking=false;nextNews=performance.now()+(agents?650:4000)}
  }
@@ -709,7 +710,7 @@ export async function createGarage(host,view,post,noise=null){
      u.wind=el('button',{class:'g-go',text:'Wind tunnel','aria-pressed':'false',onclick:()=>toTunnel(!windy)}),
      u.all=el('button',{text:'Whole car',onclick:()=>{u.explode.value=0;whole();select(null)}}))),
    u.panel=el('aside',{class:'g-panel','aria-label':'Workbench'},u.handle=el('button',{class:'g-handle','aria-label':'Show or hide the panel',onclick:()=>{u.panel.classList.toggle('down');measure=dirty=true}}),
-    el('div',{class:'g-tabs',role:'tablist'},...[['part','Part'],['parts','All parts'],['body','Body and paint'],['car','Car and builds'],['order','Order']].map(([id,t])=>u['tab_'+id]=el('button',{role:'tab',text:t,onclick:()=>{if(id==='body'&&tab!==id)whole();tab=id;draw()}}))),u.body=el('div',{tabindex:-1,class:'g-body',role:'tabpanel'})),
+    el('div',{class:'g-tabs',role:'tablist'},...[['part','Part'],['talk','Mechanic'],['parts','All parts'],['body','Body and paint'],['car','Car and builds'],['order','Order']].map(([id,t])=>u['tab_'+id]=el('button',{role:'tab',text:t,onclick:()=>{if(id==='body'&&tab!==id)whole();tab=id;if(id==='talk')open_();draw()}}))),u.body=el('div',{tabindex:-1,class:'g-body',role:'tabpanel'})),
    u.tools=el('div',{class:'g-tools',role:'toolbar','aria-label':'Tools'}),
    u.dial=el('div',{class:'g-dial',role:'slider',tabindex:0,'aria-label':'Turn the screw','aria-valuemin':0,hidden:true}),
    u.agent=el('div',{class:'g-agent',role:'status','aria-live':'polite',hidden:true},el('span',{class:'g-chip',text:'Agent'}),u.said=el('p',{}),u.follow=el('button',{text:'Follow',title:'Let the picture follow the agent’s work','aria-pressed':'true',onclick:()=>{follow=!follow;touched=0;drawAgent()}})),
@@ -823,7 +824,7 @@ export async function createGarage(host,view,post,noise=null){
   const facts=l=>{const o=el('dl',{class:'g-facts'});for(const [n,v] of l)o.append(el('dt',{text:n}),el('dd',{text:v}));return o}
   const whole=l=>facts(l.filter(([k])=>k in sheet).map(([k,n,u,m=1,d=0,i=0])=>[n,value(k,i,m,d)+(u?' '+u:'')]))
   const axle=l=>l.filter(([,k])=>k in sheet).map(([n,k,k2,m=1,d=0])=>[n,value(k,0,m,d),k2?value(k2,0,m,d):value(k,1,m,d)])
-  out.push(...agentPanel(),...stepsPanel())
+  out.push(...stepsPanel())
   if(Object.keys(sheet).length)out.push(el('h4',{text:'Each corner'}),table(['FL','FR','RL','RR'],corner(CORNERS)),el('h4',{text:'Each axle'}),
    table(['Front','Rear'],axle([['Ride height (mm)','ride_front','ride_rear',1e3,1],['Downforce at 250 km/h (N)','downforce_250'],['Roll stiffness (N·m/°)','roll_stiffness'],['Roll centre height (mm)','roll_centre',0,1e3],['Track (mm)','track',0,1e3]])),
    el('h4',{text:'Whole car'}),whole([['total_mass','Mass','kg'],['front_share','Weight on front','%',100,1],['cross_share','Cross weight','%',100,1],['left_share','Weight on left','%',100,1],['brake_front','Brake force at front','%',100,1],['roll_share','Roll stiffness at front','%',100,1],['cg','Centre of mass height','mm',1e3,0,1],['power_kw','Power at the crank','kW'],['torque_nm','Torque at the crank','N·m'],['drag_area','Drag area','m²',1,2],['fuel_litres','Fuel','L',1,1]]))
@@ -845,8 +846,10 @@ export async function createGarage(host,view,post,noise=null){
    el('div',{class:'g-row'},button(invited?'New key':'Let an agent in',async()=>{try{invited=await post({op:'grant'});agents=invited.agents;nextNews=0;draw()}catch(e){note(e.message,'bad')}}),
     agents?sure(agents>1?'Send '+agents+' agents away':'Send the agent away','Its key stops working. Sure?',async()=>{try{await post({op:'revoke'});agents=0;invited=null;said='';drawAgent();draw()}catch(e){note(e.message,'bad')}}):null),
    ...(invited?[el('p',{class:'g-soft',text:'This key is shown once.'}),...line('Key',invited.key,'key'),...line('Claude Code',`claude mcp add slipstream -e SLIPSTREAM_KEY=${invited.key} -- ${run}`,'command'),
-    ...line('A local model with tool calls',`SLIPSTREAM_KEY=${invited.key} ${run} ask http://127.0.0.1:8080/v1 MODEL "Build me a car for the rain"`,'command')]:[])]
+    ...line('A local model with tool calls, as your mechanic',`SLIPSTREAM_KEY=${invited.key} ${run} chat http://127.0.0.1:8080/v1 MODEL`,'command'),
+    el('p',{class:'g-soft',text:'Tell a coding agent: “Be my mechanic in Slipstream. Wait for my messages, answer them, and work on the car.”'})]:[])]
  }
+ const talk=createTalk({el,button,post,note,invite:agentPanel,draw:()=>{if(tab==='talk')draw()},refresh:async()=>{const s=await post({op:'state'});undo.length=0;apply(s.state,true);inspect=s.inspect;draw()}})
  /* ---------- body and paint ---------- */
  let picking=null,side_='paint',unfolded=''
  const same=c=>book.paint.keys.every(k=>(c[k]??null)===(coat[k]??null)),titled=(list,id)=>book.paint[list].find(x=>x.id===id)
@@ -1071,13 +1074,14 @@ export async function createGarage(host,view,post,noise=null){
   if(mark>=0&&f===picking)return   // the colour chooser is open
   if(mark>=0&&/^(search|text)$/.test(f.type)&&(f.type==='search'||f.value))return
   const line=ui.body.contains(f)?f.closest?.('.g-long>*')?.dataset.row:null
-  ui.body.replaceChildren(...(windy?tunnel.panel():tab==='part'?partPanel():tab==='car'?carPanel():tab==='body'?bodyPanel():tab==='order'&&task?orderPanel():partsPanel()).filter(Boolean));ui.body.dataset.at=at;ui.body.scrollTop=was===at?y:0;fillAll()
+  ui.body.replaceChildren(...(windy?tunnel.panel():tab==='part'?partPanel():tab==='talk'?talk.panel():tab==='car'?carPanel():tab==='body'?bodyPanel():tab==='order'&&task?orderPanel():partsPanel()).filter(Boolean));ui.body.dataset.at=at;ui.body.scrollTop=was===at?y:0;fillAll()
   const next=!windy&&tab==='part'&&!selected&&ui.body.querySelector('[data-next]')?.dataset.next,s=next&&next.startsWith('fit')&&nextOf(bench?ENGINE:parts.values()).find(x=>x.key===next);mark_(selected&&!selected.on&&!selected.kit?[selected]:s?s.parts:[])
+  if(f===talk.box&&tab==='talk')f.focus({preventScroll:true})
   const again=line!=null&&was===at&&ui.body.querySelector(`.g-long>[data-row="${line}"]`)
   if(again)again.focus({preventScroll:true})
   else if(mark>=0&&was===at)[...ui.body.querySelectorAll('button,input')][mark]?.focus({preventScroll:true})
   else if(mark>=0)ui.body.focus({preventScroll:true})
-  ui.tab_order.hidden=!task;for(const t of ['part','parts','body','car','order'])ui['tab_'+t].setAttribute('aria-selected',tab===t)
+  ui.tab_order.hidden=!task;for(const t of ['part','talk','parts','body','car','order'])ui['tab_'+t].setAttribute('aria-selected',tab===t)
   const n=inspect?.problems?.length||0;ui.ready.textContent=!inspect?'Checking':inspect.ready===false?'Repairs needed to start':n?n+(n>1?' warnings':' warning'):'Ready to race';ui.ready.dataset.k=!inspect?'':inspect.ready===false?'bad':n?'warn':'ok'
   ui.undo.disabled=!undo.length;drawDial();if(coach)drawCoach()
  }
@@ -1176,11 +1180,11 @@ export async function createGarage(host,view,post,noise=null){
   placeMarks();toolInHand();renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=shadow;shadow=false
   renderer.render(scene,camera);placeDial()
  }
- async function open(done,{part=null}={}){
+ async function open(done,{part=null,at=null}={}){
   exit=done;staged.length=0;mark=(await post({op:'since'})).mark;const s=await post({op:'state'});nextNews=0;apply(s.state,true);steps=s.steps||{};inspect=s.inspect;mine=s.mine||[];renderer.shadowMap.autoUpdate=false
   active=true;vw=0;host.hidden=false;document.body.classList.add('in-garage');canvas.style.touchAction='none';ui.panel.classList.toggle('down',!wide());moving=dirty=true;home=true;measure=true;drawTools();drawNow();fit();frameView();for(const n of ANGLES)eye[n]=want[n];eye.at.copy(want.at)
-  if(part&&parts.has(part))select(parts.get(part),{go:true});else{let seen=null;try{seen=localStorage.getItem('garageStart')}catch{}if(!seen&&!coach&&canCoach()&&inspect?.ready)startCoach()}
-  ui.back.focus({preventScroll:true})
+  if(part&&parts.has(part))select(parts.get(part),{go:true});else if(!at){let seen=null;try{seen=localStorage.getItem('garageStart')}catch{}if(!seen&&!coach&&canCoach()&&inspect?.ready)startCoach()}
+  ui.back.focus({preventScroll:true});await talk.fetchNew();if(at){tab=at;open_();draw()}
   // An order that was being done by hand stays open between visits.
   if(!task){let o=null;try{o=JSON.parse(localStorage.getItem('garageOrder'))}catch{}if(o&&(o.own?mine.includes(o.own):book.builds.some(b=>b.id===o.id)))await byHand(o),part&&(tab='part',draw())}
  }

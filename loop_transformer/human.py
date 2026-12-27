@@ -24,7 +24,7 @@ TRACE=4                    # ticks between two points of the ghost
 class Pilot:
     def __init__(self):
         self.on=False;self.why='start';self.hand=(0.,0.,0.,0);self.at=-math.inf;self.wish=None
-        self.help=self.tc=self.abs=True;self.log=None;self.told=0.
+        self.help=self.tc=self.abs=True;self.log=None;self.seq=0
     # ---------- from the person; any thread ----------
     def hear(self,d,now):
         """Take in one message. The room acts on it at its next tick."""
@@ -33,9 +33,11 @@ class Pilot:
         if type(gear) is not int or not -1<=gear<=7:raise ValueError('gear is -1 for reverse, 0 for automatic, or 1 to 7')
         for k in ('help','tc','abs'):
             if type(d.get(k,True)) is not bool:raise ValueError(f'{k} must be true or false')
-        do=d.get('do')
+        do=d.get('do');seq=d.get('seq',0)
         if do not in (None,'take','give','hidden'):raise ValueError('do is take, give or hidden')
-        self.help,self.tc,self.abs=(d.get(k,True) for k in ('help','tc','abs'))
+        if type(seq) is not int:raise ValueError('seq is a whole number that grows')
+        if seq and seq<=self.seq:return                                  # overtaken on the way by a newer one
+        self.seq=seq or self.seq;self.help,self.tc,self.abs=(d.get(k,True) for k in ('help','tc','abs'))
         self.hand=clip(values[0],-LOCK,LOCK),clip(values[1],0.,1.),clip(values[2],0.,1.),gear;self.at=now
         if do:self.wish=do
     # ---------- the room, once per tick ----------

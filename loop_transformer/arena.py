@@ -1461,6 +1461,12 @@ class Arena:
             if a.stop and a.stop['state']=='work':raise ValueError('The crew is still working on the car')
             if a.finish is None and room.run=='racing':
                 room.close(a);a.finish=room.t;a.note='Drive ended';room.log(a,'result',f'Test drive · {a.s/1000:.1f} km');room.finish_if_done();self.keep(room)
+        elif op=='road':
+            # For the racing line on the page: where the built-in driver would go, and how fast with this car.
+            return dict(line=[round(x,2) for x in LINE],speed=[round(x,1) for x in a.driver.limit('Balanced')])
+        elif op=='crew':
+            if not a.pilot:raise ValueError('The built-in driver has this car. Talk to the driver')
+            text=room_text(d['message'],320,'Radio message');said=self.radio_reply(room,a,text) if pit.parse(text) else None;return dict(said=said)
         elif op=='wheel':
             if not a.pilot:raise ValueError('The built-in driver has this car. Choose You drive in the menu')
             a.pilot.hear(d,now);a.last=now

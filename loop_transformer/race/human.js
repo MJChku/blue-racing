@@ -1,0 +1,120 @@
+// You at the wheel: listens to keys, gamepad, thumbs and tilt, and trades them for the state of the race once per tick of the server.
+import {Controls,shake,KEYS} from './controls.js'
+const $=id=>document.getElementById(id),clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
+export const AIDS=[['help','Steering help'],['tc','Traction control'],['abs','ABS'],['auto','Automatic gears'],['line','Racing line'],['ghost','Best lap ghost'],['tilt','Tilt to steer']]
+const USUAL={help:true,tc:true,abs:true,auto:true,line:true,ghost:true,tilt:false}
+export function createHuman({api,update,race,note,camera,pause}){
+ const c=new Controls(),aids={...USUAL,...JSON.parse(localStorage.getItem('aids')||'{}')},glass=matchMedia('(pointer:coarse)').matches
+ let running=false,seq=0,last=0,sent=0,want=null,by='',lost=false,shaken=0,hits=0,flat=null
+ const stats={wait:[],gap:[]},keep=(l,x)=>{l.push(x);if(l.length>400)l.shift()}
+ c.manual=!aids.auto
+ const on=()=>{const {key,car,state,menu}=race();return !!(key&&car?.pilot&&!document.hidden&&!menu&&car.finish===null&&state.state==='racing')}
+ async function send(extra){
+  const {car}=race(),now=performance.now(),hands=c.step(last?(now-last)/1000:.025,{v:car.v,drift:car.slip,gear:car.gear});last=sent=now
+  // A key, a pedal or a thumb takes the wheel back from the built-in driver; what is merely held down does so only after a moment without a connection.
+  let act=want;want=null;if(!act&&car.pilot.by==='driver'&&(c.touched||car.pilot.why==='signal'&&c.active))act='take';c.touched=false
+  const s=await api('wheel',{...hands,help:aids.help,tc:aids.tc,abs:aids.abs,seq:++seq,...(act?{do:act}:{}),...extra})
+  keep(stats.wait,performance.now()-now);return s
+ }
+ async function run(){
+  if(running)return;running=true;last=0;let before=0,failed=0
+  while(on()){
+   const key=race().key
+   try{
+    pads();const s=await send();if(race().key!==key)break
+    const now=performance.now();if(before)keep(stats.gap,now-before);before=now;failed=0;lost=false;update(s);feel(s.car)
+   }catch(e){
+    // The server's own rule: without a word for .3 s its driver has the car. What is held down stays held, so the wheel is yours again with the first answer.
+    if(race().key!==key||e.status===404||e.status===403)break
+    lost=++failed>2;show();await new Promise(r=>setTimeout(r,lost?250:15))
+   }
+   show()
+  }
+  running=false;c.release();show()
+ }
+ // A press does not wait for the round that is under way.
+ function hurry(){if(running&&performance.now()-sent>3)send().then(s=>{if(running)update(s)}).catch(()=>{})}
+ function give(why='give'){c.release();want=why;if(running)hurry()}
+ // The tab goes into the background: say so while there is time, the driver takes over at once.
+ function away(){
+  const {key,car}=race();if(!key||!car?.pilot||car.pilot.by!=='you')return
+  c.release();fetch('/arena',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'wheel',key,seq:++seq,do:'hidden'})}).catch(()=>{})
+ }
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)away()})
+ addEventListener('blur',()=>{if(c.held.size){c.release();if(running)give('hidden')}})
+ const typing=e=>/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.type!=='range'||e.metaKey||e.ctrlKey||e.altKey
+ addEventListener('keydown',e=>{
+  if(!on()||typing(e))return
+  if(e.code==='KeyT'){if(!e.repeat)toggle()}
+  else if(e.code==='KeyP'){if(!e.repeat)pause()}
+  else if(c.key(e.code,!0)){if(!e.repeat)hurry()}
+  else return
+  e.preventDefault();e.stopImmediatePropagation()         // the arrows would turn the head in the seats
+ },true)
+ addEventListener('keyup',e=>{if(KEYS[e.code]){c.key(e.code,false);hurry()}},true)
+ const toggle=()=>{if(race().car?.pilot?.by==='you')give();else{want='take';if(running)hurry()}}
+ /* ---------- gamepad ---------- */
+ function pads(){
+  let p=null;for(const g of navigator.getGamepads?.()||[])if(g?.connected&&g.mapping==='standard'){p=g;break}
+  const hit=c.pad(p);if(hit?.camera)camera();if(hit?.hand)toggle();if(hit?.pause)pause();return p
+ }
+ function feel(car){
+  const now=performance.now(),blow=(car.hits||[]).reduce((m,h)=>h.t>hits?Math.max(m,h.closing):m,0);hits=Math.max(hits,...(car.hits||[]).map(h=>h.t));if(car.time<hits-5)hits=0
+  if(car.pilot?.by!=='you'||now-shaken<50&&!blow)return
+  shaken=now;const s=shake(car);if(blow>1)s.strong=Math.max(s.strong,Math.min(1,blow/8))
+  if(s.strong+s.weak>.05){
+   const p=c.stick.on&&[...navigator.getGamepads?.()||[]].find(g=>g?.connected);p?.vibrationActuator?.playEffect?.('dual-rumble',{duration:blow>1?220:70,strongMagnitude:s.strong,weakMagnitude:s.weak}).catch?.(()=>{})
+   if(glass&&(blow>1||s.weak>.35))navigator.vibrate?.(blow>1?90:15)
+  }
+ }
+ /* ---------- thumbs ---------- */
+ const pads_=$('touch'),steer=$('tSteer'),knob=$('tKnob');let thumb=null
+ steer.addEventListener('pointerdown',e=>{e.preventDefault();steer.setPointerCapture(e.pointerId);thumb={id:e.pointerId,x:e.clientX};move(e)})
+ const move=e=>{
+  if(thumb?.id!==e.pointerId)return
+  // The middle is where the thumb came down, and follows it when it goes further than the glass has room for.
+  const reach=clamp(steer.clientWidth*.40,48,110);let x=(e.clientX-thumb.x)/reach;if(Math.abs(x)>1.15){thumb.x=e.clientX-Math.sign(x)*1.15*reach;x=Math.sign(x)}
+  c.touch({steer:clamp(x,-1,1),on:true});knob.style.transform='translateX('+(clamp(x,-1,1)*reach).toFixed(0)+'px)'
+ }
+ steer.addEventListener('pointermove',move)
+ for(const n of ['pointerup','pointercancel'])steer.addEventListener(n,e=>{if(thumb?.id!==e.pointerId)return;thumb=null;c.touch({steer:0,on:!!(c.thumb.gas||c.thumb.brake)});knob.style.transform=''})
+ for(const [id,k] of [['tGas','gas'],['tBrake','brake']]){
+  // Higher on the pedal is more. The upper third is all of it.
+  const b=$(id),fill=b.querySelector('i');let mine=null
+  const press=e=>{const r=b.getBoundingClientRect(),x=clamp((r.bottom-e.clientY)/r.height*1.35+.08,.15,1);c.touch({[k]:x,on:true});fill.style.transform='scaleY('+x.toFixed(2)+')'}
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);mine=e.pointerId;press(e);hurry()});b.addEventListener('pointermove',e=>{if(e.pointerId===mine)press(e)})
+  for(const n of ['pointerup','pointercancel'])b.addEventListener(n,e=>{if(e.pointerId!==mine)return;mine=null;c.touch({[k]:0});c.thumb.on=!!(thumb||c.thumb.gas||c.thumb.brake);fill.style.transform='scaleY(0)';hurry()})
+ }
+ for(const [id,n] of [['tUp',1],['tDown',-1]])$(id).addEventListener('pointerdown',e=>{e.preventDefault();c.shift+=n;hurry()})
+ /* ---------- tilt ---------- */
+ // Held like a wheel: the angle of gravity in the plane of the screen, whichever way up the phone is.
+ function lean(e){
+  const g=e.accelerationIncludingGravity;if(!g||g.x===null)return
+  const o=(screen.orientation?.angle??0)*Math.PI/180,x=g.x*Math.cos(o)+g.y*Math.sin(o),y=-g.x*Math.sin(o)+g.y*Math.cos(o);if(Math.hypot(x,y)<3)return
+  const a=Math.atan2(-x,Math.abs(y));flat=flat===null?a:flat+(a-flat)*.35;c.tilt(Math.abs(flat)<.03?0:flat)
+ }
+ async function tilt(yes){
+  removeEventListener('devicemotion',lean);c.tilt(null);flat=null;if(!yes)return true
+  const D=window.DeviceMotionEvent;if(!D)return false
+  if(D.requestPermission&&await D.requestPermission().catch(()=>'')!=='granted')return false
+  addEventListener('devicemotion',lean);return true
+ }
+ if(aids.tilt&&!window.DeviceMotionEvent?.requestPermission)tilt(true)
+ async function set(name,yes){
+  if(name==='tilt'&&!await tilt(yes)){note('This device does not tell the page how it is held');yes=false}
+  aids[name]=yes;c.manual=!aids.auto;localStorage.setItem('aids',JSON.stringify(aids));show();return yes
+ }
+ /* ---------- what the page says about it ---------- */
+ function show(){
+  const {car,menu}=race(),mine=!!car?.pilot&&!menu&&car.finish===null,now=!mine?'':lost?'lost':car.pilot.by==='you'?'you':'driver'
+  const thumbs=mine&&(glass||c.thumb.on);if(pads_.hidden===thumbs){pads_.hidden=!thumbs;document.body.classList.toggle('thumbs',thumbs)}
+  $('tUp').hidden=$('tDown').hidden=aids.auto;steer.hidden=aids.tilt&&c.lean!==null
+  const b=$('hand');b.hidden=!mine;const t=now==='you'?'Hand over':'Take the wheel';if(b.textContent!==t)b.textContent=t
+  const line=now==='lost'?'No connection. Your driver has the car':now==='driver'?({start:'Your driver holds the car',hidden:'You looked away. Your driver has the car',signal:'No signal from your controls. Your driver has the car',pit:'Your driver does the pit stop',asked:'Your driver has the car'}[car.pilot.why]||'Your driver has the car')+(glass?' · Touch the controls to drive':' · Press a driving key to drive'):''
+  if(line!==by){by=line;note(line)}
+ }
+ $('hand').onclick=()=>{toggle();$('hand').blur()}
+ return {controls:c,aids,set,run,show,away,give,stats,get running(){return running},
+  // How long a state waits before it is drawn: one tick, and what the last answers came late.
+  get delay(){const g=stats.gap.slice(-80);if(g.length<20)return .05;const s=[...g].sort((a,b)=>a-b);return clamp((s[Math.floor(s.length*.95)]-s[Math.floor(s.length*.5)])/1000,.004,.08)+.026}}
+}

@@ -342,7 +342,7 @@ export async function createView(canvas,course,progress=()=>{}){
  async function learn(name,look){look=full(look);await rooms.prepare(look);looks.set(name,look)}
  setQuality('Medium');setLight('Noon');scene.updateMatrixWorld()
  // box: where the followed car's own box is, as the server says.
- const api={box:null,head,frame,pace,restart,beginReplay,endReplay,setQuality,setLight,setWeather:rain.set,weather:rain.now,track,renderer,model:near.scene,kit:kits[0],rooms,book,looks,learn,eye:camera,effects,pits,cars,
+ const api={box:null,head,scene,frame,pace,restart,beginReplay,endReplay,setQuality,setLight,setWeather:rain.set,weather:rain.now,track,renderer,model:near.scene,kit:kits[0],rooms,book,looks,learn,eye:camera,effects,pits,cars,
   set calm(on){still=RaceCar.calm=on;sway.rest()},get calm(){return still},info:()=>({...renderer.info.render,scale,quality}),
   set camera(name){mode=name;snap=true},get camera(){return mode}}
  return api

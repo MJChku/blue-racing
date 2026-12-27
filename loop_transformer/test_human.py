@@ -1,0 +1,186 @@
+"""A person at the wheel, the figures of their drive, and the conversation with the mechanic."""
+import json,math,random,shutil,subprocess,tempfile,threading,time,unittest
+from pathlib import Path
+from arena import Arena,Journal,LENGTH,LINE,HEAD,Room,index,secret
+from driver import Driver
+from garage import Garage
+from human import CAREFUL,HOLD,Pilot
+from test_garage_agent import Case,OWNER,OTHER
+import garage_agent
+from talk import take_back
+HERE=Path(__file__).resolve().parent
+
+class Seat:
+    """A room without a clock of its own, in which each tick follows one message from the person."""
+    def __init__(self,alone=True,own='a'*40):
+        self.tmp=tempfile.TemporaryDirectory();home=Path(self.tmp.name);self.garage=Garage(home/'g');self.arena=Arena(Journal(home/'j.db'),self.garage);self.own=own
+        s=self.arena.request(dict(op='practice',owner=own,name='Me',person=True,alone=alone));self.key=s['manager'];self.room,self.a,_=self.arena.session(dict(key=self.key))
+        end=time.monotonic()+120
+        while not all(c.ready for c in self.room.cars):
+            if time.monotonic()>end:raise TimeoutError
+            time.sleep(.05)
+        self.room.run='racing';self.clock=time.monotonic();self.hands=Driver(self.a.driver.skill,1.);self.hands.seed=1.;self.told=[]
+    def close(self):self.arena.shutdown() if hasattr(self.arena,'shutdown') else None;self.tmp.cleanup()
+    def tick(self,silent=False,**d):
+        self.room.wall=self.clock;self.clock+=.025;self.a.last=self.clock
+        if not silent:self.a.pilot.hear(d,self.clock)
+        self.room.step();self.told+=self.a.events;self.a.events.clear()
+    def drive(self,seconds,until=None,pace=.9,**more):
+        """Hands that know the road."""
+        end=self.room.t+seconds
+        while self.room.t<end and self.a.finish is None and not (until and until()):
+            a,d=self.a,self.hands;j=index(a.s+a.v*.1);w,g,b=d.drive(a,d.goal(a)*pace,LINE[j],HEAD[j]);d.sense(a,.025)
+            self.tick(**{**dict(steer=w,throttle=g,brake=b,do='take' if not a.pilot.on else None),**more})
+
+class Wheel(unittest.TestCase):
+    def seat(self,**o):s=Seat(**o);self.addCleanup(s.close);return s
+    def test_hands_reach_the_road_wheels_as_fast_as_the_rack_allows(self):
+        s=self.seat();s.tick(do='take');s.drive(.5);before=s.a.steering
+        for n in range(1,9):s.tick(steer=before+.08,throttle=.3)
+        self.assertGreater(s.a.steering,before+.04);self.assertTrue(s.a.pilot.on)
+    def test_bad_messages_change_nothing(self):
+        p=Pilot()
+        for d in (dict(steer=float('nan')),dict(throttle=float('inf')),dict(gear=9),dict(gear=True),dict(help=1),dict(do='jump'),dict(seq=1.5)):
+            with self.assertRaises(ValueError):p.hear(d,0.)
+        self.assertEqual(p.hand,(0.,0.,0.,0));p.hear(dict(steer=9,throttle=-3,brake=7),0.);self.assertEqual(p.hand,(.7,0.,1.,0))
+    def test_an_overtaken_message_is_dropped(self):
+        p=Pilot();p.hear(dict(steer=.1,seq=5),1.);p.hear(dict(steer=.3,seq=4),1.1);self.assertEqual(p.hand[0],.1)
+    def test_the_driver_takes_over_when_nothing_comes_and_gives_back(self):
+        s=self.seat();s.drive(3)
+        self.assertTrue(s.a.pilot.on)
+        for _ in range(int(HOLD/.025)+3):s.tick(silent=True)
+        self.assertFalse(s.a.pilot.on);self.assertTrue(any(x.startswith('No signal') for x in s.told));self.assertEqual(s.a.pace,CAREFUL)
+        for _ in range(1200):s.tick(silent=True)
+        self.assertEqual(s.a.incidents,0,'the built-in driver must keep the car on the road');self.assertGreater(s.a.v,8)
+        s.drive(1);self.assertTrue(s.a.pilot.on);self.assertIn('You have the wheel',s.told)
+    def test_a_hidden_page_hands_over_at_once(self):
+        s=self.seat();s.drive(2);s.tick(do='hidden');self.assertFalse(s.a.pilot.on);self.assertEqual(s.a.pilot.why,'hidden')
+    def test_a_takeover_in_a_slide_is_left_to_the_physics(self):
+        """Nothing catches the car: the built-in driver gets it as it is."""
+        s=self.seat();s.drive(5)
+        for _ in range(12):s.tick(steer=.5,throttle=1.)
+        x=[s.a.many('position'),s.a.many('velocity')];s.a.pilot.give(s.a,'asked');self.assertEqual(x,[s.a.many('position'),s.a.many('velocity')])
+    def test_careless_hands_crash(self):
+        s=self.seat();s.drive(6)
+        for _ in range(400):
+            s.tick(steer=.3,throttle=1.,help=False,tc=False)
+            if s.a.wrecked:break
+        self.assertTrue(s.a.incidents);self.assertTrue(s.a.impacts)
+    def test_aids_only_take_away(self):
+        """Switched off, the car loses what it has; switched on, it gets no more than its own."""
+        from engine import SPEC
+        s=self.seat();s.drive(.5);own=s.a.spec
+        for name,k in (('tc','tc_on'),('abs','abs_on')):
+            s.drive(.1,**{name:False});self.assertEqual((s.a.free,s.a.bare),(name=='tc',name=='abs'));s.drive(.1);self.assertEqual((s.a.free,s.a.bare),(False,False));self.assertLessEqual(0.,own[SPEC[k]][0])
+    def test_steering_help_only_turns_the_wheel(self):
+        p=Pilot()
+        class Slide:ahead=v=speed=30.;beta=.3;rate=.4;driver=type('D',(),dict(skill=type('S',(),dict(peak=.1))()))()
+        self.assertGreater(p.feel(Slide,0.),.05);Slide.beta=.02;Slide.rate=0.;self.assertAlmostEqual(p.feel(Slide,.05),.05)
+    def test_reverse_and_manual_gears(self):
+        s=self.seat();s.drive(1)
+        while s.a.v>.2:s.tick(brake=1.)
+        s0=s.a.s
+        for _ in range(120):s.tick(gear=-1,throttle=.4)
+        self.assertLess(s.a.s,s0-1)
+
+class Drives(unittest.TestCase):
+    def test_a_test_drive_is_alone_and_its_figures_are_kept(self):
+        s=Seat();self.addCleanup(s.close);self.assertEqual(len(s.room.cars),1);self.assertGreater(s.a.s,LENGTH-2000)
+        s.drive(75);state=s.arena.request(dict(op='finish',key=s.key));self.assertIsNotNone(state['car']['finish'])
+        d=s.garage.request(dict(op='lastdrive',owner=OWNER))['drive']
+        self.assertEqual((d['by'],d['kind'],d['laps']),('owner','test drive',[]));self.assertGreater(d['by_hand'],.99);self.assertGreater(len(d['places']),3)
+        self.assertIsNone(s.garage.request(dict(op='lastdrive',owner=OTHER))['drive'])
+        for p in d['places']:self.assertLessEqual(p['slowest_kmh'],p['fastest_kmh'])
+    def test_a_drive_that_the_person_never_drove_is_not_theirs(self):
+        s=Seat();self.addCleanup(s.close)
+        for _ in range(1700):s.tick(silent=True)
+        s.arena.request(dict(op='finish',key=s.key));self.assertIsNone(s.garage.request(dict(op='lastdrive',owner=OWNER))['drive'])
+    def test_a_built_in_driver_has_no_wheel_for_others(self):
+        with tempfile.TemporaryDirectory() as t:
+            A=Arena(Journal(Path(t)/'j.db'),Garage(Path(t)/'g'));key=A.request(dict(op='practice',owner=OWNER,name='Me'))['manager']
+            for op in ('wheel','finish','crew'):
+                with self.assertRaises(ValueError):A.request(dict(op=op,key=key,message='box'))
+            s=A.request(dict(op='practice',owner=OTHER,name='You',external=True,person=True))
+            with self.assertRaises(ValueError):A.request(dict(op='wheel',key=s['agent']))
+
+DRIVE=dict(by='owner',kind='test drive',finished=True,laps=[520.1],distance_km=22.,weather='Dry',tyres='Medium',top_speed_kmh=270.,splits=[],balance_slow=1.2,balance_fast=3.1,full_throttle=.4,wheels_locked_s=2.,wheelspin_s=0.,bump_stops_s=0.,largest_slide=12.,slide_at='Fuchsröhre',slides=3,spins=0,
+    tyre_temp_max=[90]*4,tyre_temp_min=[60]*4,disc_temp_max=[600]*4,coolant_max=100,oil_max=120,tyre_wear=[.01]*4,fuel_used_l=11.,events=[],touched=[],damaged=[],loosened=[],by_hand=1.,aids=['ABS'],summary='Lap 8:40.1, dry, clean',
+    places=[dict(place='Fuchsröhre',slowest_kmh=120,fastest_kmh=240,pace=.8,balance=3.,largest_slide=12.,wheels_locked_s=.5,coasting_s=2.,off_the_road_s=0.)])
+class Words(Case):
+    def wire(self,path,data=None,timeout=60):
+        d=data or {}
+        if d.get('op')=='wait':return json.loads(json.dumps(self.garage.wait(d['owner'],dict(d,seconds=.3))))
+        return super().wire(path,data,timeout)
+    def owner(self,**d):return self.garage.request(dict(d,owner=OWNER))
+    def test_owner_and_agent_talk(self):
+        self.owner(op='write',text='it pushes in <b>fast</b> bends');said=self.do('wait_for_message');self.assertIn('<b>fast</b>',said);self.assertIn('not driven',said)
+        self.assertIn('No new message',self.do('wait_for_message'));self.do('reply',text='Where exactly?')
+        l=self.owner(op='talk')['messages'];self.assertEqual([m['who'] for m in l],['you','agent'])
+    def test_the_agent_gets_the_last_drive(self):
+        self.garage.driven(OWNER,DRIVE);self.owner(op='write',text='I am scared at Fuchsröhre');said=self.do('messages')
+        for x in ('8:40.10','pace 80%','Fuchsröhre','front slides 3.1 deg more'):self.assertIn(x,said)
+        self.assertIn('120 to 240',self.do('last_drive',place='fuchsroehre'));self.assertIn('No place',self.do('last_drive',place='Monza'))
+    def test_waiting_ends_with_a_message_and_shows_that_somebody_listens(self):
+        self.assertEqual(self.owner(op='since')['mechanic'],'away');got=[]
+        t=threading.Thread(target=lambda:got.append(self.garage.wait(self.key,dict(after=0,seconds=20))));t.start()
+        for _ in range(200):
+            if self.owner(op='since')['mechanic']=='listening':break
+            time.sleep(.01)
+        self.assertEqual(self.owner(op='since')['mechanic'],'listening');self.owner(op='write',text='hello');t.join(5);self.assertEqual(got[0]['messages'][0]['text'],'hello')
+        self.assertEqual(self.garage.presence(OTHER),'none')
+    def test_an_agent_sent_away_stops_waiting(self):
+        got=[]
+        def wait():
+            try:self.garage.wait(self.key,dict(after=0,seconds=30))
+            except ValueError as e:got.append(str(e))
+        t=threading.Thread(target=wait);t.start();time.sleep(.2);self.garage.revoke(OWNER);t.join(8);self.assertTrue(got and 'not valid' in got[0],got)
+    def test_messages_have_limits(self):
+        for x in ('',' \n ','x'*1001,None,5):
+            with self.assertRaises(ValueError):self.owner(op='write',text=x)
+        self.owner(op='write',text='a\x00b\x1bc');self.assertEqual(self.owner(op='talk')['messages'][-1]['text'],'abc')
+    def test_the_conversation_of_another_garage_stays_closed(self):
+        self.garage.request(dict(op='write',owner=OTHER,text='secret'));self.assertNotIn('secret',self.do('messages'))
+    def test_a_whole_job_can_be_undone(self):
+        self.owner(op='write',text='less push please');first=self.garage.car(OWNER).save()
+        self.do('adjust',id='wing_angle',value=5);self.do('adjust',id='arb_blade.f*',value=1);self.do('remove',id='gurney');job=self.owner(op='talk')['job'];self.assertEqual(len(job['changes']),3,job)
+        with self.assertRaises(ValueError):self.garage.request(dict(op='undo',owner=self.key))
+        self.owner(op='undo');now=self.garage.car(OWNER).save()
+        for k in ('parts','adjusters'):self.assertEqual(now[k],first[k])
+        for i,v in first['screws'].items():self.assertAlmostEqual(now['screws'][i][1],v[1],delta=1+.02*abs(v[1]))
+        with self.assertRaises(ValueError):self.owner(op='undo')
+        self.assertIn('undone the last job',self.do('messages'))
+    def test_undo_keeps_what_the_owner_did_since(self):
+        self.owner(op='write',text='go');self.do('adjust',id='wing_angle',value=5);self.do('adjust',id='arb_blade.fl',value=1)
+        car=self.garage.car(OWNER);car.set['wing_angle']=11;self.garage.save(OWNER,car)
+        self.owner(op='undo');car=self.garage.car(OWNER);self.assertEqual((car.set['wing_angle'],car.set['arb_blade.fl']),(11,4))
+    def test_each_message_starts_a_new_job(self):
+        self.owner(op='write',text='one');self.do('adjust',id='wing_angle',value=5);self.owner(op='write',text='two');self.do('adjust',id='arb_blade.fl',value=1)
+        self.owner(op='undo');car=self.garage.car(OWNER);self.assertEqual((car.set['wing_angle'],car.set['arb_blade.fl']),(5,4))
+    def test_taking_back(self):
+        a=dict(parts={},screws={},adjusters=dict(x=1,y=1));b=dict(parts=dict(p=1),screws={},adjusters=dict(x=2,y=1,z=3));self.assertEqual(take_back(a,b,dict(b,wear=5)),dict(parts={},screws={},adjusters=dict(x=1,y=1),wear=5))
+    def test_a_model_without_tools_is_told_apart(self):
+        class Answer:
+            def __init__(self,m):self.m=m
+            def __enter__(self):import io;return io.StringIO(json.dumps(dict(choices=[dict(message=self.m)])))
+            def __exit__(self,*_):return False
+        from unittest import mock
+        with mock.patch.object(garage_agent,'urlopen',lambda *a,**k:Answer(dict(role='assistant',content='The car is fine.'))),self.assertRaisesRegex(SystemExit,'does not make tool calls'):garage_agent.talk(self.agent,'http://127.0.0.1:9/v1','m')
+        self.assertIn('cannot work on the car',self.owner(op='talk')['messages'][-1]['text'])
+    def test_a_model_with_tools_answers_the_owner(self):
+        call=lambda name,**a:dict(role='assistant',content=None,tool_calls=[dict(id='1',function=dict(name=name,arguments=json.dumps(a)))]);say=lambda t:dict(role='assistant',content=t)
+        l=iter([call('look'),say('ready'),call('adjust',id='wing_angle',value=6),say('I turned the wing down by 2 degrees.')])
+        class Answer:
+            def __enter__(self):import io;return io.StringIO(json.dumps(dict(choices=[dict(message=next(l))])))
+            def __exit__(self,*_):return False
+        from unittest import mock
+        self.owner(op='write',text='too much drag')
+        with mock.patch.object(garage_agent,'urlopen',lambda *a,**k:Answer()):garage_agent.talk(self.agent,'http://127.0.0.1:9/v1','m',rounds=1)
+        self.assertEqual(self.owner(op='talk')['messages'][-1]['text'],'I turned the wing down by 2 degrees.');self.assertEqual(self.garage.car(OWNER).set['wing_angle'],6)
+
+class Page(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'),'needs Node.js')
+    def test_controls(self):
+        r=subprocess.run(['node','test_controls.mjs'],cwd=HERE,capture_output=True,text=True,timeout=60);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+    def test_words_never_become_markup(self):
+        for f in ('talk.js','human.js','hints.js','controls.js'):self.assertNotRegex((HERE/'race'/f).read_text(encoding='utf-8'),r'innerHTML|insertAdjacent|outerHTML|document\.write')
+if __name__=='__main__':unittest.main()
