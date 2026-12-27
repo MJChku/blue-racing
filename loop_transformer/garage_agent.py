@@ -349,8 +349,9 @@ class Garage:
     def figures(r):
         """What a drive says about the car, for the test driver's and the owner's."""
         four=lambda l:' / '.join(f'{x:g}' for x in l)
-        def feel(x):return 'not enough bends to say' if x is None else f"{'the front' if x>0 else 'the rear'} slides {abs(x):.1f} deg more ({'understeer, see `tips` for it' if x>2.2 else 'as it should be' if x>.4 else 'nervous: oversteer, see `tips` for it'})"
-        out=[f"Tyres {r['tyres']}. Top speed {r['top_speed_kmh']:.0f} km/h, full throttle {r['full_throttle']:.0%} of the time.",f"Slow bends: {feel(r['balance_slow'])}. Fast bends: {feel(r['balance_fast'])}.",
+        own=r.get('by')=='owner'         # the bands are those of the built-in driver, who goes to the limit
+        def feel(x):return 'not enough bends to say' if x is None else f"{'the front' if x>0 else 'the rear'} slides {abs(x):.1f} deg more ({'understeer, see `tips` for it' if x>2.2 else 'nervous: oversteer, see `tips` for it' if x<.4 and not own else 'as it should be' if not own else 'as measured'})"
+        out=[f"Tyres {r['tyres']}. Top speed {r['top_speed_kmh']:.0f} km/h, full throttle {r['full_throttle']:.0%} of the time.",f"Slow bends: {feel(r['balance_slow'])}. Fast bends: {feel(r['balance_fast'])}."+(' These depend on the pace: the standard car shows about 1.4 in slow and 1.1 in fast bends with the test driver, 0.9 and 0.7 with a person who drives calmly.' if own else ''),
             f"Wheels locked {r['wheels_locked_s']} s, wheelspin {r['wheelspin_s']} s, on the bump stops {r['bump_stops_s']} s.",f"Hottest tyres {four(r['tyre_temp_max'])} C, hottest discs {four(r['disc_temp_max'])} C, coolant {r['coolant_max']} C, oil {r['oil_max']} C.",
             f"Tyre wear {' / '.join(f'{100*x:.1f}' for x in r['tyre_wear'])} %, fuel used {r['fuel_used_l']} L in {r['distance_km']} km."]
         if 'largest_slide' in r:out.append(f"Largest slide {r['largest_slide']:.0f} deg"+(f" at {r['slide_at']}" if r['largest_slide']>=8 else '')+f", {r['slides']} over 8 deg, {r['spins']} spin{'s' if r['spins']!=1 else ''}.")

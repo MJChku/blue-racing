@@ -130,6 +130,7 @@ class Words(Case):
         l=self.owner(op='talk')['messages'];self.assertEqual([m['who'] for m in l],['you','agent'])
     def test_the_agent_gets_the_last_drive(self):
         self.garage.driven(OWNER,DRIVE);self.owner(op='write',text='I am scared at Fuchsröhre');said=self.do('messages')
+        self.assertNotIn('as it should be',said)          # how the front slides at a person's own pace has no such band
         for x in ('8:40.10','pace 80%','Fuchsröhre','front slides 3.1 deg more'):self.assertIn(x,said)
         self.assertIn('120 to 240',self.do('last_drive',place='fuchsroehre'));self.assertIn('No place',self.do('last_drive',place='Monza'))
     def test_waiting_ends_with_a_message_and_shows_that_somebody_listens(self):
