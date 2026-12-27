@@ -104,6 +104,11 @@ The fields of `spec.def` keep their names. Where a field is an empirical figure 
     int    car_joints(World*, int car, double *out);                     // per joint: peak load N, vibration (sum of slip), separated 0/1; reading clears peaks
     int    world_events(World*, double *out, int max);                   // contacts: car, other (-1 rail, -2 ground), closing speed, impulse, point xyz
     double world_ground(const World*, double x, double z);
+    int    car_tunnel(World*, int car, const double in[6], double dt, double *out);   // engine/tunnel.cpp, fields from tunnel.def
+    // Holds the car over a belt for dt and blows at it. in: air speed at the start and end, side wind from the left (m/s), 1 for blocks, ride height front and rear (m).
+    // Only in a world without a track. It calls the same step as a race: springs, joints and Car::aero are the same.
+    int    air_flow(const int size[3], const unsigned char *solid, double yaw, const double *wheel, int wheels, const int steps[3], int threads, float *out, double *force);
+    // engine/airflow.cpp: the air around cells (y, x, z; 0 air, 1 body, 2.. wheels) on physics/lattice.hpp. out: velocity (3), pressure coefficient, swing. For pictures only.
 
 `spec.def`, `state.def` and `joints.def` hold `X(name, count)` lines. C includes them. Python reads them with a regular expression, so there is one source of truth.
 `engine/__init__.py` exposes `World` with methods of the same names, `SPEC`, `STATE`, `JOINTS`, `pack(dict)->array`, `unpack(array)->dict`.
@@ -214,6 +219,10 @@ An owner can keep up to 20 builds of their own, stored beside the car in `<owner
 - `{op:'build', own:name}` rebuilds the car to an own build.
 
 `GET /parts` is sent with gzip and an ETag; the browser asks again on each visit and gets 304 while the program is the same.
+
+**Wind tunnel.** Both operations work on a copy in a process of their own, two at a time at most, and change nothing on the car.
+- `{op:'tunnel', speed, yaw, height, sweep}` takes km/h, degrees and mm; without `height` the car stands on its springs. `sweep` is `speed`, `yaw`, `height`, `all` or a list. The answer has `tunnel`: forces in N, `yaw_moment` in N m about the middle of the wheelbase, `cda` and `cla` in m², `parts`, `ride`, `lost`, `loosened` and `sweeps`.
+- `{op:'flow', size, solid, wheels, yaw, cell}` takes the shape as the page draws it, cells as gzip in base64, and returns velocity, pressure and swing as signed bytes with `scales`. `race/tunnel.js` turns parts into cells, follows the smoke lines and colours the skin.
 
 **Counts.** `Counted` in `garage.py` counts what is really done to a car: parts fitted and taken off, screws whose torque passes four fifths of the specified one, turns, measurements and settings, each for `you`, `agent` and `crew` (the steps inside a service or build). `strip` and `reset` start a new count. Answers carry it as `steps`. It is saved beside the car in the same file and is not part of `Assembly.save()`, because races compare saves.
 

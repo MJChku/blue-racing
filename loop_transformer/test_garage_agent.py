@@ -17,7 +17,7 @@ class Case(unittest.TestCase):
     def wire(self,path,data=None,timeout=60):
         """The same answers as over HTTP, through JSON."""
         if path=='/parts':return json.loads(self.garage.parts)
-        d=json.loads(json.dumps(data));return json.loads(json.dumps(self.garage.drive(d['owner'],d) if d.get('op')=='drive' else self.garage.request(d)))
+        d=json.loads(json.dumps(data));return json.loads(json.dumps(getattr(self.garage,d['op'])(d['owner'],d) if d.get('op') in ('drive','tunnel') else self.garage.request(d)))
     def do(self,name,bad=False,**args):
         text,failed=garage_agent.use(self.agent,name,args);self.assertEqual(failed,bad,text);return text
 

@@ -62,6 +62,16 @@ double world_ground(const World*,double x,double z);
 /* Installed clamp and sliding threshold are in N. {-1, -1} selects the four-column estimate. */
 int car_measure_installed(const double *spec,const double joints[][4],const double clamps[][2],double *out);
 int car_measure(const double *spec,const double joints[][4],double *out);
+/* The wind tunnel: holds the car over a moving belt for dt seconds and averages what tunnel.def names. in: speed along the car at the start
+   and at the end of dt, side wind (positive from the left), all m/s; 1 to stand on blocks instead of the springs; ride height front, rear in m.
+   Returns the number of doubles, or -1 for bad arguments or a world with a road, which the belt cannot replace. */
+int car_tunnel(World*,int car,const double in[6],double dt,double *out);
+/* The air around a shape on a grid, for the smoke. size: cells along x, y, z, all even; solid: (y*x_cells+x)*z_cells+z, 0 air, 1 body, 2.. the
+   wheels; yaw: rad, positive when the wind comes from the left; wheel: centre and radius in cells, one row of four each; steps on the coarse
+   grid, before reading and while reading; threads: 0 lets the machine decide. out: 5 fields of all cells: velocity over the speed of the
+   wind (3), pressure over the ram pressure, swing of the velocity over the wind. force: for body and wheels over ram pressure, in cells^2.
+   Returns 1, 0 when the flow blew up, -1 for bad arguments. */
+int air_flow(const int size[3],const unsigned char *solid,double yaw,const double *wheel,int wheels,const int steps[3],int threads,float *out,double *force);
 /* p: pitch m, pitch diameter m, thread friction, bearing friction radius m,
    bearing friction, axial stiffness N/m, proof load N, stripping load N.
    Loosen returns residual clamp N for sliding distance m per cycle. */

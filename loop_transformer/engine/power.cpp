@@ -237,7 +237,7 @@ void Car::aero(double h){
  auto& s=setup->s;int count=int(clip(s.aero_n[0],0,16));
  for(int i=0;i<count;i++)if(!alive(*this,J_aero+setup->panel_joint[i]))detach_panel(i);
  // All panels see the same incident body twist. Sum their simultaneous forces about the current mass centre.
- surface_basis=body.R;M local=transpose(body.R);V vel=local*body.v,omega=local*body.w,total{},moment{};
+ surface_basis=body.R;M local=transpose(body.R);V vel=local*(body.v-wind),omega=local*body.w,total{},moment{};
  for(int i=0;i<count;i++){
   if(!alive(*this,J_aero+setup->panel_joint[i]))continue;
   V arm=vec(s.aero_pos+3*i)-cg,relative{};
