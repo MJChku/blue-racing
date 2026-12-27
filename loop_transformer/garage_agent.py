@@ -6,7 +6,7 @@ Press "Let an agent in" on the garage page and copy the key. Then either
   SLIPSTREAM_KEY=garage-... python3 garage_agent.py chat http://127.0.0.1:8080/v1 MODEL         the same model stays and answers the owner in the garage
   SLIPSTREAM_KEY=garage-... python3 garage_agent.py look                                        one tool at a time, all below
 The key opens this one garage and nothing else. Standard library only.
-With SLIPSTREAM_BY_HAND=1 nothing is done for the agent: it gives every torque itself, there is no crew, and nobody mentions a forgotten screw.
+Everything is done by hand: the agent gives every torque itself, there is no crew for it, and nobody mentions a forgotten screw. The game's server sees to that.
 """
 import math,fnmatch,hashlib,json,os,re,sys,tempfile,time
 from urllib.error import HTTPError,URLError
@@ -15,10 +15,10 @@ from agent_client import local_url,urlopen
 
 GUIDE='''You are the mechanic of a racing car on the Nordschleife. The car is physical: every part is held by its screws, and the simulation computes how it drives from the parts, their settings and how tight the screws are. There are no hidden tuning numbers.
 How to work:
-1. `look` tells you what is missing, loose or wrong and which parts can be fitted now.
-2. `part` shows one part: its screws with their specified torque, its versions and its adjusters.
-3. `fit`, `tighten`, `loosen`, `remove` and `adjust` do the work. A part needs the parts below it first, and stays loose until its screws are tightened. To take a part off, first loosen its screws and remove what stands on it. Names accept patterns such as "rim.*" and lists.
-4. `look` again until it says the car is ready and lists no problem.
+1. `look` tells you which parts are missing, what is visibly broken and which parts can be fitted now.
+2. `part` shows one part: its versions, its screws as the eye sees them with their torque from the manual, its adjusters, and what stands on it.
+3. `fit`, `tighten`, `loosen`, `remove` and `adjust` do the work, and each does only what you say. `fit` puts a part in place with its screws hanging in their holes. `tighten` takes the torque that you give; one call can take many screws, each with its own torque. To take a part off, undo its screws and first remove what stands on it. Before you move an adjuster undo its lock, and tighten it afterwards. Names accept patterns such as "rim.*" and lists.
+4. Nobody checks your work. A forgotten or loose screw is not reported anywhere, because it cannot be seen: put the torque wrench on it, and it either clicks at once or still turns. What you forget comes loose on the road. "The car can move" does not mean that it is in order.
 5. `tips` says what to change for a purpose. `measure` gives the set-up sheet, `gauge` measures new parts inside the engine, `wind_tunnel` the forces of the air, `test_drive` a timed lap. To tune, change one thing, drive again and keep it only if it helped.
 Corners are fl, fr, rl, rr (front left ... rear right). Torques are in N m. Do the same on the left and the right. Use `say` now and then to tell the owner, who is watching, what you are doing and why.
 6. The owner may drive the car, too, and writes to you in plain language. `messages` shows what was written and what the last drive of the owner says about the car; `wait_for_message` waits for the next word. If a wish is not clear, ask back with `reply` and wait. Otherwise find the cause in the figures of that drive, change what cures it, and `reply` in plain words what you changed and why, and what the owner will feel. A person brakes earlier and drives less evenly than the test driver: a car that is a little slower but calmer can be the faster one for the owner. What you do after one message is one job, and the owner can undo it as a whole.
@@ -39,6 +39,7 @@ TIPS=[
  ('weight mass','battery fuel seats rim.* subframe_* ballast_*','Lighter versions, and only the fuel you need: about 11 L per lap at Push.'),
  ('gearing top speed','crown_wheel gear.*','Taller gearing if the engine reaches the limiter on the long straight, shorter if it never does.'),
  ('damper bumps kerbs','bump_slow.* bump_fast.* rebound_slow.* rebound_fast.* spring.*','Clicks: 0 is one end, 24 the other. Slow clickers hold the body in bends, fast ones work over kerbs.'),
+ ('head bolts gasket','head_bolts.*','All bolts of a head press on one gasket, and each one that is pulled lets its neighbours go a little. Go from the middle outwards in rounds, at 40, 70 and 100 % of the torque, and repeat the last round until the wrench clicks at once everywhere.'),
  ('rain wet','tyre.* spring.* wing_angle map_tc map_pedal25 perch.*','Wet tyres, softer springs, more wing, more ride height and a gentle throttle.'),
  ('shell body bodywork panels wide arch tail','arch.* fin front_clam rear_clam door.* roof skirt.* canard_*.* mirror.* rim.*','The shell is made of parts with versions: arches (wide), fin, louvred front, long tail, roof scoop, foot-plate skirts, large dive planes, camera mirrors, aluminium panels. The broad rim carries wider tyres and needs the wide arch on the same corner. `paint` gives it its colours.'),
  ('drift lock steering angle','rack rack_stop diff tyre.r*','The drift rack with rack_stop at 0 gives more steering lock, a locked differential turns both rear wheels together.')]
@@ -50,7 +51,7 @@ class Garage:
     def __init__(self,key,url='http://127.0.0.1:8081'):
         self.key,self.url=key.strip(),url.rstrip('/')
         if self.url.endswith(('/garage','/arena')):self.url=self.url.rsplit('/',1)[0]
-        self.book=self.last=self.sheet=self.wind=None;self.notes=None;self.seen=0;self.by_hand=os.environ.get('SLIPSTREAM_BY_HAND','') not in('','0')
+        self.book=self.last=self.sheet=self.wind=None;self.notes=None;self.seen=0
     def remember(self,file=None):
         """Keep the last sheet and drives in a private file, for a caller that starts this program anew for every tool."""
         self.notes=file or self.notes
@@ -121,21 +122,21 @@ class Garage:
         return min(fits,key=lambda t:t['maxTorque']) if reads else max(fits,key=lambda t:(t['id']=='gun' and t['maxTorque']>=1.3*s['torque'],t['maxTorque']))
     # ---------- words ----------
     def mood(self,i):
-        s=self.screws[i];turns,clamp,torque,good=self.now['screws'][i]
-        if good<0:return 'lost'
+        """A screw as the eye sees it."""
+        s=self.screws[i];turns,_,_,good=self.now['screws'][i]
+        if good<0:return 'missing'
         if good==0:return 'broken'
-        if turns<=0:return 'not in'
-        if good<.999:return f'stretched, {torque:.4g} N m'
-        r=torque/s['torque'];return ('tight' if .8<=r<=1.2 else 'loose' if r<.8 else 'too tight')+f', {torque:.4g} N m'
+        if turns<=0:return 'not turned in'
+        return 'in place' if turns>=s['turns'] else f"head stands off by {(s['turns']-turns)*s['pitch']:.0f} mm"
     def fitted(self,i):return self.now['parts'][i]['on']
     def ready_for(self):return [i for i,p in self.parts.items() if not self.fitted(i) and all(self.fitted(n) for n in p['needs']) and not any(self.fitted(u) for u in self.on_top.get(i,()))]
     def work(self,ops,done):
         """Send the steps. Returns what happened, in words, with the first refusal at the end."""
         if not ops:return done+' Nothing had to be done.'
-        notes=[];count=0
+        notes=[];count=0;self.pulls=[]
         for k in range(0,len(ops),500):
-            r=self.post(ops=ops[k:k+500]);count+=r['done']
-            if r.get('message') and r['message'] not in ('New screw','The screw is out'):notes.append(r['message'])
+            r=self.post(ops=ops[k:k+500]);count+=r['done'];self.pulls+=r.get('pulls',[])
+            if r.get('message') and not r.get('pulls') and r['message']!='New screw':notes.append(r['message'])
             if r.get('error'):
                 bad=ops[count]
                 if not count:raise ValueError(f"{r['error']}. Nothing was done.{self.hint(bad,r['error'])}")
@@ -145,23 +146,18 @@ class Garage:
         if 'Fit ' in error and 'first' in error or 'is not fitted' in error:
             i=op['id'];i=self.screws[i]['part'] if i in self.screws else self.knobs[i]['part'] if i in self.knobs else i;self.state();need=[n for n in self.parts.get(i,{}).get('needs',[]) if not self.fitted(n)]
             return f' Still missing below it: {few(need)}.' if need else f' Part {i} is off the car.'
-        if 'still in' in error:return ' Use `loosen` on that part first.'
+        if 'still in' in error:return ' Undo them with `loosen`.'
+        if error.startswith('Loosen '):return f" It is {self.knobs[op['id']]['lock']}: undo it, move the adjuster, tighten it again." if op['id'] in self.knobs else ''
         return ''
     # ---------- tools ----------
     def look(self):
-        """What is missing, loose or wrong, and what can be fitted now."""
-        s=self.state();off=[i for i in self.parts if not self.fitted(i)];out=[f"{len(self.parts)-len(off)} of {len(self.parts)} parts are fitted. "+('The car is ready to drive.' if self.report['ready'] else 'The car cannot drive yet.')]
+        """What the eye sees: missing parts, damage, whether the car can move, and what can be fitted now."""
+        self.state();off=[i for i in self.parts if not self.fitted(i)];out=[f"{len(self.parts)-len(off)} of {len(self.parts)} parts are fitted. "+('The car can move.' if self.report['ready'] else 'The car cannot move.')]
         if off:
             out.append('Missing by group: '+', '.join(f"{g} {n}" for g in self.groups if (n:=sum(self.parts[i]['group']==g for i in off))));out.append('Can be fitted now: '+few(self.ready_for(),60))
-        slack=[i for i in self.screws if self.fitted(self.screws[i]['part']) and not self.mood(i).startswith('tight')]
-        if self.by_hand:
-            if len(off)<len(self.parts):out.append('By hand: nobody has checked the screws for you. `part` shows each screw as it is and its torque in the manual.')
-        elif slack:
-            by={};[by.setdefault(self.screws[i]['part'],[]).append(i) for i in slack];out.append(f"{len(slack)} screws on fitted parts are not right: "+few([f"{p} ({len(l)}, {self.mood(l[0])})" for p,l in by.items()],40)+'. `tighten` with id "*" does them all')
-        other=[p for p in self.report['problems'] if not p.get('screws') and (not p.get('part') or self.fitted(p['part'])) and not (off and 'alternator' in p['text'] and any(not self.fitted(i) for i in ('alternator','drive_belt')))]
-        if other:out.append('To see to:\n'+'\n'.join(f"- {'STOPS THE CAR: ' if p['level']=='stop' else ''}{p['text']}"+(f" [{p['part']}]" if p.get('part') else '') for p in other[:25]))
-        if not off and not other and not (slack and not self.by_hand):out.append('No part is missing.' if self.by_hand else 'No problem found.')
-        return '\n'.join(out)
+        other=[p for p in self.report['problems'] if (not p.get('part') or self.fitted(p['part'])) and not (off and 'alternator' in p['text'] and any(not self.fitted(i) for i in ('alternator','drive_belt')))]
+        if other:out.append('Seen:\n'+'\n'.join(f"- {'STOPS THE CAR: ' if p['level']=='stop' else ''}{p['text']}"+(f" [{p['part']}]" if p.get('part') else '') for p in other[:25]))
+        return '\n'.join(out+['Looking does not tell how tight a screw is. The torque wrench does.'])
     def find(self,text='',group='',only='all'):
         """Search parts and adjusters by words."""
         self.state()
@@ -171,11 +167,21 @@ class Garage:
         ps=[i for i,p in self.parts.items() if match(i,p) and (not group or p['group']==group) and (only=='all' or self.fitted(i)==(only=='fitted'))]
         known=[t for t in TIPS if w and all(any(z.startswith(x) or x.startswith(z) and len(z)>2 for z in words(t[0])) for x in w)];also={i for t in known for pattern in t[1].split() for i in fnmatch.filter(self.knobs,pattern)}
         ks=[i for i,a in self.knobs.items() if (match(i,a) or i in also) and (not group or self.parts[a['part']]['group']==group)] if only!='missing' else []
-        out=[f"{i}: {self.parts[i]['name']}, {self.now['parts'][i]['variant'] if len(self.parts[i]['variants'])>1 else 'one version'}, {'fitted' if self.fitted(i) else 'off'}, {len(self.parts[i]['fasteners'])} screws" for i in ps[:80]]
+        out=[f"{i}: {self.parts[i]['name']}, {self.versions(i)}, {'fitted' if self.fitted(i) else 'off'}, {len(self.parts[i]['fasteners'])} screws" for i in ps[:80]]
         out+=[f"adjuster {i}: {self.knobs[i]['name']} = {self.now['adjusters'][i]:g} {self.knobs[i]['unit']}".rstrip() for i in ks[:60]]
         if len(ps)>80 or len(ks)>60:out.append(f'{len(ps)} parts and {len(ks)} adjusters match. Search more narrowly to see all.')
         out+=[f'Tip: {t[2]} (See {t[1]})' for t in known]
         return '\n'.join(out) or 'Nothing found. Groups: '+', '.join(self.groups)
+    def versions(self,i):
+        """All versions of a part, the present one first."""
+        now=self.now['parts'][i]['variant'];l=[v['id'] for v in self.parts[i]['variants']];return 'one version' if len(l)<2 else f"{now} (also {', '.join(x for x in l if x!=now)})"
+    def above(self,ids):
+        """All that stands on these parts, in the order in which it comes off."""
+        deep=set();todo=list(ids)
+        while todo:
+            for u in self.on_top.get(todo.pop(),()):
+                if self.fitted(u) and u not in deep and u not in ids:deep.add(u);todo.append(u)
+        return self.in_order(deep,True)
     def tips(self,topic=''):
         """Which parts and adjusters change what."""
         w=words(topic);l=[t for t in TIPS if not w or any(any(z.startswith(x[:5]) for z in words(t[0])) for x in w)] or TIPS
@@ -186,12 +192,13 @@ class Garage:
         for i in ids[:6]:
             p=self.parts[i];s=self.now['parts'][i];l=[f"{i}: {p['name']} ({self.groups[p['group']]}), {'fitted' if s['on'] else 'off the car'}"+(f", {s['wear']:.0%} worn" if s['wear']>.005 else '')+(f". {s['damage']['text']}" if s.get('damage') else '')]
             if p['needs']:l.append('  Sits on: '+few([n+('' if self.fitted(n) else ' (missing)') for n in p['needs']]))
-            if self.on_top.get(i):l.append('  Carries: '+few([n for n in self.on_top[i]],25))
+            if up:=self.above([i]):l.append('  Stands on it, in the order in which it comes off: '+', '.join(up))
+            elif self.on_top.get(i):l.append('  Carries: '+few([n for n in self.on_top[i]],25))
             for v in p['variants']:
                 if len(p['variants'])>1:l.append(f"  Version {v['id']}{' (now)' if v['id']==s['variant'] else ''}: {v['name']}, {v['mass']:g} kg"+(f". {v['note']}" if v['note'] else '')+self.differs(p,v))
             kinds={}
             for f in p['fasteners']:q=self.screws[f];kinds.setdefault((q['name'].rstrip(' 0123456789'),q['thread'],q['torque'],self.mood(f)),[]).append(f)
-            for (n,t,q,m),fs in kinds.items():l.append(f"  {len(fs)} × {n}, {t}, {q:g} N m specified, {m}: {few(fs,12)}")
+            for (n,t,q,m),fs in kinds.items():l.append(f"  {len(fs)} × {n}, {t}, {q:g} N m in the manual, {m}: {few(fs,24)}")
             for a in self.knobs.values():
                 if a['part']==i:l.append(f"  Adjuster {a['id']}: {a['name']} = {self.now['adjusters'][a['id']]:g} {a['unit']} (from {a['min']:g} to {a['max']:g} in steps of {a['step']:g}, as delivered {a['default']:g})"+(f", locked by {a['lock']}" if a['lock'] else ''))
             for g in self.book.get('gauges',[]):
@@ -209,93 +216,75 @@ class Garage:
             if i not in level:level[i]=1+max((deep(n) for n in self.parts[i]['needs']),default=0)
             return level[i]
         return sorted(ids,key=deep,reverse=down)
-    def fit(self,id,version=None,tighten=False,new=False):
-        """Put parts on the car, screws started but loose."""
-        if self.by_hand and tighten:raise ValueError('By hand: fit the part, then `tighten` its screws with the torque from the manual, which `part` shows')
-        self.state();ids=self.in_order(self.pick(id,self.parts,'part'));there=[i for i in ids if self.fitted(i)];ids=[i for i in ids if not self.fitted(i)]
-        slack=[f for i in there for f in self.parts[i]['fasteners'] if not self.mood(f).startswith('tight')] if tighten else []
-        if slack and not ids:return 'Already fitted. '+self.tighten(slack)
-        if not ids:raise ValueError('Already fitted.'+(' To change the version, `remove` it, which also undoes its screws, and `fit` it again with the new version.' if version or new else '')+(f" On top of it: {few(self.on_top[there[0]])}" if self.on_top.get(there[0]) else ''))
+    def fit(self,id,version=None,new=False):
+        """Put parts in place, or a new screw into its hole. Nothing is tightened."""
+        self.state();names=id if isinstance(id,list) else re.split(r'[,\s]+',str(id).strip());bolts=[x for x in names if x in self.screws]
+        if bolts:
+            if len(bolts)<len([x for x in names if x]):raise ValueError('Fit parts and single screws in separate calls')
+            return self.work([dict(op='fit',id=i) for i in bolts],f"New screw{'s' if len(bolts)>1 else ''} in the hole: {few(bolts,30)}.")
+        ids=self.in_order(self.pick(id,self.parts,'part'));there=[i for i in ids if self.fitted(i)];ids=[i for i in ids if not self.fitted(i)]
+        if not ids:raise ValueError('Already fitted.'+(' To change it, undo its screws, `remove` it and `fit` it again with the new version.' if version or new else '')+(f" On top of it, in the order in which it comes off: {', '.join(up)}" if (up:=self.above(there)) else ''))
         for i in ids:
             if version and version not in [v['id'] for v in self.parts[i]['variants']]:raise ValueError(f"{i} comes as: {', '.join(v['id'] for v in self.parts[i]['variants'])}")
         # Leave out what cannot go on yet, and stop after two hands full.
         go,wait=[],{}
         for i in ids:
-            need=[n for n in self.parts[i]['needs'] if not self.fitted(n) and n not in go];over=[u for u in self.on_top.get(i,()) if self.fitted(u)]
+            need=[n for n in self.parts[i]['needs'] if not self.fitted(n) and n not in go]
             if need:wait[i]='needs '+few(need,6)
-            elif over:wait[i]='goes under '+few(over,6)+', which must come off first'
+            elif over:=self.above([i]):wait[i]='goes under what must come off first: '+', '.join(over)
             else:go.append(i)
         rest=go[MOST:]+[i for i in wait if any(n in go[MOST:] for n in self.parts[i]['needs'])];wait={i:t for i,t in wait.items() if i not in rest};ids=go[:MOST]
         if not ids:raise ValueError('Nothing fitted. '+'; '.join(f'{i} {t}' for i,t in list(wait.items())[:12]))
         left=(f" {len(rest)} more of these are left, because one call fits at most {MOST} parts: repeat the call." if rest else '')+(' Cannot go on yet: '+'; '.join(f'{i} {t}' for i,t in list(wait.items())[:12])+(f' and {len(wait)-12} more' if len(wait)>12 else '')+'.' if wait else '')
-        ops=[]
-        for i in ids:
-            ops.append(dict(op='fit',id=i,**(dict(variant=version) if version else {}),**(dict(new=True) if new else {})))
-            if tighten:ops+=self.rounds([dict(op='torque',id=f,tool=self.tool(self.screws[f],self.screws[f]['torque'],True)['id'],target=self.screws[f]['torque']) for f in self.parts[i]['fasteners']])
-        n=sum(len(self.parts[i]['fasteners']) for i in ids)
-        if slack:left+=' On already but loose: '+self.tighten(slack)
         read={}
         for g in self.book.get('gauges',[]) if new else ():
             if g['part'] in ids:read.setdefault(g['id'].split('.')[0]+'.*',{}).update({n.split('.')[0]:1 for n in g['off']})
         if read:left+=' New parts differ a little in size. Read them with `gauge`: '+'; '.join(k+(f" before you fit {few(list(v),6)}" if v else '') for k,v in read.items())+'.'
-        return self.work(ops,f"Fitted {few(ids,30)}."+(f" {n} screws tightened to their specified torque." if tighten else f" {n} screws are started but loose: tighten them." if n else ' No screws of its own.')+(f' Already on: {few(there,10)}.' if there else '')+left)
-    def rounds(self,ops):
-        """Head bolts share one gasket and let each other go, so they are tightened in rounds from the middle outwards, until the last round moves none."""
-        head={o['id']:o for o in ops if o['op']=='torque' and self.screws[o['id']]['part'].startswith('head_bolts')}
-        if len(head)<2:return ops
-        z={f:self.screws[f]['pos'][2] for f in head};row=sorted(head,key=lambda f:(self.screws[f]['part'],round(abs(z[f]-(min(z.values())+max(z.values()))/2),3)))
-        return [o for o in ops if o['id'] not in head or o['op']!='torque']+[dict(head[f],target=round(head[f]['target']*k,3)) for k in (.4,.7,1,1,1,1) for f in row]
-    def tighten(self,id,torque=None,percent=100):
-        """Tighten screws with a torque wrench, to a torque in N m or a share of the specified one."""
-        if self.by_hand and torque is None:raise ValueError('By hand: give the torque in N m. `part` shows the one in the manual. One call can take all screws that get the same')
-        self.state();ids=self.fasteners(id);ops=[]
-        for i in ids:
-            s=self.screws[i];want=float(torque) if torque is not None else s['torque']*float(percent)/100;turns,_,now,good=self.now['screws'][i]
-            if not want>0:raise ValueError('Use `loosen` to undo a screw')
-            if good<=0 or good<.98:                      # broken, lost or stretched: a new one goes in
-                if good>0 and turns>0:ops.append(dict(op='turn',id=i,tool=self.tool(s)['id'],turns=-100))
-                ops.append(dict(op='fit',id=i))
-            elif now>want*1.005:ops.append(dict(op='turn',id=i,tool=self.tool(s)['id'],turns=-(turns-s['turns']+.1)))      # back it off first: a wrench only pulls one way
-            ops.append(dict(op='torque',id=i,tool=self.tool(s,want,True)['id'],target=round(want,3)))
+        ops=[dict(op='fit',id=i,**(dict(variant=version) if version else {}),**(dict(new=True) if new else {})) for i in ids]
+        return self.work(ops,f'In place: {few(ids,30)}.'+(f' Already on: {few(there,10)}.' if there else '')+left)
+    def felt(self):
+        """What the wrench said, screws that behaved alike together."""
         by={}
-        for o in ops:
-            if o['op']=='torque':by[round(o['target'],2)]=by.get(round(o['target'],2),0)+1
-        return self.work(self.rounds(ops),f"{len(ids)} screw{'s' if len(ids)>1 else ''} tightened: {few([f'{n} to {x:g} N m' for x,n in sorted(by.items())],10)}.")
+        for p in self.pulls:
+            if 'torque' in p and not p.get('message'):text=f"{p['torque']:g} N m: "+('clicked at once' if p['click'] and not p['turned'] else f"turned {'less than a tenth of a turn' if p['turned']<.1 else format(p['turned'],'.1f')+' turns'}, then clicked" if p['click'] else 'did not click')
+            else:text=(f"{p['torque']:g} N m: " if 'torque' in p else '')+p.get('message',f"turned {p['turned']:+.1f}")
+            by.setdefault(text,[]).append(p['id'])
+        return '\n'.join(f'- {t}: {few(l,24)}' for t,l in by.items())
+    def tighten(self,id=None,torque=None,torques=None):
+        """Pull screws with a torque wrench until it clicks, each at the torque that is given for it."""
+        self.state();jobs=[]
+        if torques is not None:
+            if id is not None or torque is not None or not isinstance(torques,dict):raise ValueError('Give either id and torque, or torques: an object with a torque in N m for each screw, pattern or part')
+            for x,n in torques.items():jobs+=[(i,float(n)) for i in self.fasteners(x)]
+        elif id is None or torque is None:raise ValueError('Give the torque in N m. `part` shows the one in the manual. All screws of a call get the same, or give `torques`')
+        else:jobs=[(i,float(torque)) for i in self.fasteners(id)]
+        for i,n in jobs:
+            if not 0<n<math.inf:raise ValueError('A torque is above 0 N m. Use `loosen` to undo a screw')
+        said=self.work([dict(op='torque',id=i,tool=self.tool(self.screws[i],n,True)['id'],target=round(n,3)) for i,n in jobs],'');return '\n'.join(filter(None,(said.strip(),self.felt())))
     def loosen(self,id,turns=None):
         """Undo screws, all the way out or by some turns."""
         self.state();ids=self.fasteners(id);ops=[dict(op='turn',id=i,tool=self.tool(self.screws[i])['id'],turns=-abs(float(turns)) if turns else -100) for i in ids if self.now['screws'][i][0]>0 and self.now['screws'][i][3]>0]
-        return self.work(ops,f"{len(ops)} screw{'s' if len(ops)!=1 else ''} {'backed off' if turns else 'taken out'}.")
-    def remove(self,id,loosen=True):
-        """Take parts off the car. Undoes their screws first unless told not to."""
+        none=[i for i in ids if i not in {o['id'] for o in ops}]
+        return self.work(ops,f"{len(ops)} screw{'s' if len(ops)!=1 else ''} {'backed off' if turns else 'taken out'}."+(f" There was none to undo at {few([f'{i} ({self.mood(i)})' for i in none],12)}." if none else ''))
+    def remove(self,id):
+        """Take parts off the car. Their screws have to be out."""
         self.state();ids=[i for i in self.in_order(self.pick(id,self.parts,'part'),True) if self.fitted(i)]
         if not ids:raise ValueError('Already off the car')
-        block=[u for i in ids for u in self.on_top.get(i,()) if self.fitted(u) and u not in ids]
-        if block:
-            deep=set(block);todo=list(block)
-            while todo:
-                for u in self.on_top.get(todo.pop(),()):
-                    if self.fitted(u) and u not in deep:deep.add(u);todo.append(u)
-            raise ValueError(f'These stand on it and come off first: {few(self.in_order(deep,True),40)}')
-        ops=[]
-        for i in ids:
-            if loosen:ops+=[dict(op='turn',id=f,tool=self.tool(self.screws[f])['id'],turns=-100) for f in self.parts[i]['fasteners'] if self.now['screws'][f][0]>0 and self.now['screws'][f][3]>0]
-            ops.append(dict(op='remove',id=i))
-        return self.work(ops,f'Took off {few(ids,30)}.')
+        block=self.above(ids)
+        if block:raise ValueError(f"These {len(block)} stand on it and come off first, in this order: {', '.join(block)}")
+        tight=[f for i in ids for f in self.parts[i]['fasteners'] if self.now['screws'][f][0]>0 and self.now['screws'][f][3]>0]
+        if tight:raise ValueError(f"These screws are still in, undo them first: {few(tight,40)}")
+        return self.work([dict(op='remove',id=i) for i in ids],f'Took off {few(ids,30)}.')
     def adjust(self,id,value):
-        """Set adjusters. Undoes the lock of each, moves it and tightens the lock again."""
+        """Move adjusters. A locked one does not move until its lock is undone."""
         self.state();ids=self.pick(id,self.knobs,'adjuster');ops=[];value=float(value);said=[]
         for i in ids:
             a=self.knobs[i]
             if not a['min']<=value<=a['max']:raise ValueError(f"{i} goes from {a['min']:g} to {a['max']:g} {a['unit']}".rstrip())
-            lock=a['lock'];s=self.screws.get(lock) if lock else None
-            if s:
-                turns,_,_,good=self.now['screws'][lock]
-                if good>0 and turns>s['turns']-.05:ops.append(dict(op='turn',id=lock,tool=self.tool(s)['id'],turns=-(turns-s['turns']+.05)))
             ops.append(dict(op='adjust',id=i,value=value))
-            if s:ops.append(dict(op='torque',id=lock,tool=self.tool(s,s['torque'],True)['id'],target=s['torque']))
             x=a['min']+round((value-a['min'])/a['step'])*a['step'];said.append(f"{i} from {self.now['adjusters'][i]:g} to {x:g} {a['unit']}".rstrip())
             if abs(x-value)>1e-6:said[-1]+=f" (it moves in steps of {a['step']:g}, so {value:g} is not possible)"
-        return self.work(ops,'Set '+few(said,12)+'.'+(' Locks tightened again.' if any(self.knobs[i]['lock'] for i in ids) else ''))
+        return self.work(ops,'Set '+few(said,12)+'.')
     def repair(self,id):
         """Straighten or patch a damaged part that is off the car."""
         self.state();return self.work([dict(op='repair',id=i) for i in self.pick(id,self.parts,'part')],'Repaired.')
@@ -357,7 +346,6 @@ class Garage:
         if 'largest_slide' in r:out.append(f"Largest slide {r['largest_slide']:.0f} deg"+(f" at {r['slide_at']}" if r['largest_slide']>=8 else '')+f", {r['slides']} over 8 deg, {r['spins']} spin{'s' if r['spins']!=1 else ''}.")
         if r['events']:out.append('Incidents: '+'; '.join(r['events'])+('' if r.get('by')=='owner' or not any('Off track' in e for e in r['events']) else '. Every test drive has the same driver, who misjudges the same places by a few per cent. One trip off the road can be the driver, not the car'))
         if r['damaged']:out.append('Damaged on the '+('' if r.get('by')=='owner' else 'test ')+'car: '+few(r['damaged'])+('. '+('The floor scraped the road at ' if all(x.get('road') for x in r['touched']) else 'It touched something at ')+', '.join(f"{x['place']} ({x['kmh']} km/h)" for x in r['touched']) if r.get('touched') else ''))
-        if r['loosened']:out.append('Screws that worked loose: '+few([f"{x['id']} ({x['clamp_left']:.0%} of its clamp left)" for x in r['loosened']]))
         return out
     # ---------- the owner ----------
     def drive_text(self,r,place=''):
@@ -398,8 +386,7 @@ class Garage:
             f"Cd*A {r['cda']:.3f} m2{was('cda',3)}, Cl*A {r['cla']:.3f} m2{was('cla',3)}, downforce / drag {'-' if r['ratio'] is None else format(r['ratio'],'.2f')}{was('ratio',2)}."]
         if r['yaw_deg']:out.append(f"Side force {r['side']:+,.0f} N{was('side')} (plus is to the left), yaw moment {r['yaw_moment']:+,.0f} N m{was('yaw_moment')} (plus turns the nose to the left).")
         a,b=r['ride'],r['standing'];out.append(f"Ride height front {a[0]:g} mm, rear {a[1]:g} mm"+('' if r['blocks'] else f" (without wind {b[0]:g} and {b[1]:g})")+('. The floor touches the belt: raise the car or stiffen the springs' if r['touches'] else '')+('. It rests on the bump stops' if r.get('bump_stops') else '')+'.')
-        if r['lost']:out.append('Came off in the wind: '+'; '.join(x['name']+(f" at {x['kmh']} km/h" if x['kmh'] else ' at once')+f" ({', '.join(x['parts'])})" for x in r['lost'])+'. Its screws did not hold it: fit and tighten them. The numbers are without it.')
-        if r['loosened']:out.append('Screws that worked loose: '+few([f"{x['id']} ({x['clamp_left']:.0%} of its clamp left)" for x in r['loosened']]))
+        if r['lost']:out.append('Came off in the wind: '+'; '.join(x['name']+(f" at {x['kmh']} km/h" if x['kmh'] else ' at once')+f" ({', '.join(x['parts'])})" for x in r['lost'])+'. The numbers are without it.')
         before={p['name']:p for p in old['parts']} if same else {};d=lambda p,k:f" ({p[k]-before[p['name']][k]:+,.0f})" if p['name'] in before and abs(p[k]-before[p['name']][k])>=.5 else ''
         out.append('Each part, N: downforce front | rear | drag (below zero: lift)');out+=[f"  {p['name']}: {p['front']:,.0f}{d(p,'front')} | {p['rear']:,.0f}{d(p,'rear')} | {p['drag']:,.0f}{d(p,'drag')}" for p in r['parts']]
         gone=[n for n in before if n not in {p['name'] for p in r['parts']}]
@@ -408,18 +395,10 @@ class Garage:
             out.append({'speed':'Over speed (km/h)','yaw':'Over yaw (deg)','height':'Over ride height in front, on blocks (mm)'}[name]+': front | rear | drag'+(' | side force' if name=='yaw' else ' | share in front'))
             out+=[f"  {x['at']:g}: {x['front']:,.0f} | {x['rear']:,.0f} | {x['drag']:,.0f} | "+(f"{x['side']:+,.0f}" if name=='yaw' else '-' if x['balance'] is None else f"{x['balance']:.1%}")+(f" (came off: {', '.join(x['lost'])})" if x.get('lost') else '')+(' (floor touches)' if x['touches'] else '') for x in l]
         return '\n'.join(out)+'\nThe same physics as on the track, over a flat belt: on the road the drag is the same, the downforce differs by a few percent, and slopes move its share in front by several points. The car in the garage is unchanged by the test. More downforce helps in bends and costs top speed: check with test_drive.'
-    def strip(self,keep=()):
-        """Take the whole car apart, down to the tub on the floor."""
-        r=self.post(op='strip',keep=list(keep) if isinstance(keep,(list,tuple)) else [keep] if keep else []);return r['message']+'. '+self.look()
-    def builds(self,save=None,load=None):
-        """List, save or load the owner's builds. Loading lets the crew do the work."""
+    def builds(self,save=None):
+        """List the workshop's orders and the owner's builds, or save this one."""
         self.state()
         if save:return 'Saved. Builds: '+', '.join(self.post(op='keep',name=save)['mine'])
-        if load:
-            if self.by_hand:raise ValueError('By hand: there is no crew. `part` shows the versions, `fit` puts them on')
-            own=next((n for n in self.mine if n.casefold()==load.casefold()),None);d=dict(own=own) if own else dict(id=load)
-            if not own and load not in [b['id'] for b in self.book['builds']]:raise ValueError(f"No build called {load!r}. Saved: {few(self.mine) or 'none'}. Workshop orders: {few([b['id'] for b in self.book['builds']])}")
-            r=self.post(op='build',**d);return f"The crew rebuilt the car as {load!r}: {len(r.get('work',()))} parts worked on."
         return f"Saved by the owner: {few(self.mine) or 'none'}.\nWorkshop orders:\n"+'\n'.join(f"- {b['id']}: {b['name']}. {b['note']}" for b in self.book['builds'])
     def paint(self,**coat):
         """Paint the body, rims and calipers."""
@@ -434,22 +413,21 @@ class Garage:
 S=dict(type='string');N=dict(type='number');B=dict(type='boolean');ID=dict(type=['string','array'],items=dict(type='string'))
 def spec(name,about,required=(),/,**props):return dict(name=name,description=about,inputSchema=dict(type='object',properties=props,required=list(required)))
 TOOLS=[
- spec('look','Check the car: what is missing, loose or broken, whether it can drive, and which parts can be fitted now. Start here, and finish here.'),
+ spec('look','Look at the car: which parts are missing, what is visibly broken or leaking, whether it can move, and which parts can be fitted now. How tight a screw is cannot be seen.'),
  spec('find','Search parts and adjusters by words, for example "front damper" or "camber". Groups: chassis, aero, body, cabin, fuel, electrics, wheels, brakes, front, rear, steering, engine, air, cooling, gearbox.',text=S,group=S,only=dict(type='string',enum=['all','missing','fitted'])),
- spec('part','Everything about a part: what it sits on, its versions, its screws with specified and actual torque, its adjusters.',['id'],id=dict(ID,description='A part id, a pattern such as "damper.*", or a list')),
- spec('fit',f'Put parts on the car, at most {MOST} per call, in the right order. Parts that cannot go on yet are left out and named. Screws are started but loose, unless tighten is true, which brings them to their specified torque.',['id'],id=dict(ID,description='Part ids, a pattern such as "rim.*", or a group such as "brakes"'),version=dict(S,description='Which version to fit; `part` lists them. Default: the one the part has'),tighten=B,new=dict(B,description='Fit a new part instead of the old, worn or damaged one')),
- spec('tighten','Tighten screws with a torque wrench, by default to the specified torque. Give a part id to do all of its screws. Broken and stretched screws are replaced.',['id'],id=dict(ID,description='Screw ids, patterns such as "wheel.fl*", or part ids'),torque=dict(N,description='N m, if not the specified torque'),percent=dict(N,description='Share of the specified torque, 100 by default')),
- spec('loosen','Undo screws, all the way out or by a number of turns.',['id'],id=ID,turns=N),
- spec('remove','Take parts off the car, undoing their screws. Parts that stand on them must come off first; the answer names them.',['id'],id=ID),
- spec('adjust','Set an adjuster (ride height, camber length, damper clicks, tyre pressure, wing angle, brake balance, engine map ...). Its lock is undone and tightened again. A pattern sets several to the same value: do both sides alike.',['id','value'],id=dict(ID,description='Adjuster id such as "wing_angle", or a pattern such as "pressure.f*"'),value=N),
+ spec('part','Everything about a part: what it sits on, all its versions, its screws as the eye sees them with their torque from the manual, its adjusters, and all that stands on it in the order in which it comes off.',['id'],id=dict(ID,description='A part id, a pattern such as "damper.*", or a list')),
+ spec('fit',f'Put parts in place, at most {MOST} per call, in the right order. Parts that cannot go on yet are left out and named. Nothing is tightened: the screws hang in their holes. A screw id puts a new screw in the place of a broken or missing one.',['id'],id=dict(ID,description='Part ids, a pattern such as "rim.*", a group such as "brakes", or screw ids'),version=dict(S,description='Which version to fit; `part` lists them. Without it the one that was on'),new=dict(B,description='A new part instead of the old, worn one')),
+ spec('tighten','Pull screws with a torque wrench until it clicks, and hear for each whether it clicked at once or still turned. Also the way to check a screw. Either `id` with one `torque` for all of them, or `torques` with many screws at their own torque in one call. The wrench only pulls tighter: `loosen` a screw that is too tight first.',id=dict(ID,description='Screw ids, patterns such as "rim.fl*", or part ids for all of their screws'),torque=dict(N,description='N m; `part` shows the torque in the manual'),torques=dict(type='object',additionalProperties=N,description='For example {"rim.fl": 136, "caliper.fl.s1": 88}, pulled in this order')),
+ spec('loosen','Undo screws, all the way out or by a number of turns. Half a turn is enough for the lock of an adjuster.',['id'],id=ID,turns=N),
+ spec('remove','Take parts off the car once their screws are out. Parts that stand on them must come off first; the answer names all of them in order.',['id'],id=ID),
+ spec('adjust','Set an adjuster (ride height, camber length, damper clicks, tyre pressure, wing angle, brake balance, engine map ...). One with a lock moves only after `loosen` on that lock, and creeps on the road until you `tighten` it again; `part` names the lock. A pattern sets several to the same value: do both sides alike.',['id','value'],id=dict(ID,description='Adjuster id such as "wing_angle", or a pattern such as "pressure.f*"'),value=N),
  spec('repair','Straighten or patch a bent or cracked part that is off the car. It stays weaker than a new one.',['id'],id=ID),
  spec('measure','The set-up sheet: weights, ride height, camber, toe, power, downforce, brake balance, gearing. Shows what changed since the last time.'),
  spec('gauge','Read clearances and sizes inside the engine: valve lash, spring load, cam position and so on. Without id it lists what can be read and what is in the way. For a reading out of range it names the shim or shell size to fit with `adjust`. New parts differ a little, so read them before you close the engine.',id=dict(ID,description='A gauge id such as "lash.1i1", or a pattern such as "lash.*"')),
- spec('test_drive','A driver takes a copy of the car round the Nordschleife (about 20 km) and reports lap and split times, balance, temperatures, wear and anything that came loose. Takes 10 to 60 seconds.',mode=dict(type='string',enum=['Balanced','Push','Save fuel','Protect tyres','Drift','Slow down']),weather=dict(type='string',enum=['Dry','Rain']),laps=dict(type='integer',enum=[1,2])),
- spec('wind_tunnel','Put a copy of the car on the balance of the wind tunnel, over a moving belt: drag, downforce front and rear and their balance, the share of every part, and the change against your last run. Shows badly fastened panels too: they fly off as on the road. A few seconds.',speed=dict(N,description='km/h, 30 to 350, usually 250'),yaw=dict(N,description='degrees, -20 to 20, plus for wind from the left'),height=dict(N,description='mm at the front, 15 to 120, to hold the car on blocks; leave it out to let it sink on its springs as on the road'),sweep=dict(type='string',enum=['speed','yaw','height','all'],description='also measure over a range')),
+ spec('test_drive','A driver takes a copy of the car round the Nordschleife (about 20 km) and reports lap and split times, balance, temperatures, wear and what broke or fell off. Takes 10 to 60 seconds.',mode=dict(type='string',enum=['Balanced','Push','Save fuel','Protect tyres','Drift','Slow down']),weather=dict(type='string',enum=['Dry','Rain']),laps=dict(type='integer',enum=[1,2])),
+ spec('wind_tunnel','Put a copy of the car on the balance of the wind tunnel, over a moving belt: drag, downforce front and rear and their balance, the share of every part, and the change against your last run. Badly fastened panels fly off as on the road. A few seconds.',speed=dict(N,description='km/h, 30 to 350, usually 250'),yaw=dict(N,description='degrees, -20 to 20, plus for wind from the left'),height=dict(N,description='mm at the front, 15 to 120, to hold the car on blocks; leave it out to let it sink on its springs as on the road'),sweep=dict(type='string',enum=['speed','yaw','height','all'],description='also measure over a range')),
  spec('tips','What to change for a purpose, with measured effects: camber, toe, ride height, downforce, brake balance, understeer, oversteer, grip, power, weight, gearing, dampers, rain, drift. Read it before tuning.',topic=S),
- spec('strip','Take the whole car apart, down to the bare tub, to build it up again. `keep` names groups or parts that stay on.',keep=dict(type='array',items=S)),
- spec('builds',"List, save or load builds. Saving keeps the versions and settings under a name. Loading lets the workshop crew rebuild the car, so don't use it when you were asked to do the work yourself.",save=S,load=S),
+ spec('builds',"List the workshop's orders and the builds of the owner, or save this car's versions and settings under a name.",save=S),
  spec('paint','Paint the car: body colour, second colour, finish, pattern, start number, a short name, rims and calipers. Only what you give changes. Without arguments it lists the choices. "standard" brings one back to the paint of delivery.',base=dict(S,description='#rrggbb'),second=dict(S,description='#rrggbb, for the pattern'),finish=dict(S,enum=['gloss','metallic','pearl','satin','matt','vinyl','carbon','standard']),pattern=dict(S,enum=['plain','stripes','offset','split','fade','flash','standard']),number=dict(type=['integer','string'],description='0 to 999'),name=dict(S,description='Up to 16 characters'),rims=dict(S,description='#rrggbb'),calipers=dict(S,description='#rrggbb')),
  spec('messages',"What the owner has written to you, your answers, and the figures of the owner's own last drive."),
  spec('wait_for_message',"Wait for the owner's next message, up to 50 seconds per call, and get it together with the owner's last drive. Call it again when nothing came. Use it to stay available as the mechanic."),

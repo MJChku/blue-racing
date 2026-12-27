@@ -11,7 +11,7 @@ from room_paths import data_path, host_engine
 host_engine()
 from engine import World, SPEC, STATE, JOINTS, FEEL, pack, size
 from parts import BOOK
-from assembly import Assembly, ADJUST, CORNERS, JOINED, PARTS, SCREWS
+from assembly import Assembly, ADJUST, CORNERS, JOINED, PARTS, SCREWS, VARIANT
 from damage import zone_point,FELT
 from garage import Garage
 from look import Look,KITS,fallen,fitted
@@ -53,9 +53,7 @@ def spot(joint):
     return at+k
 PLACES=('front left','front right','rear left','rear right')
 FLUIDS=dict(oil_lost=(('oil_level',),1.),gear_oil_lost=(('gear_oil',),1.),brake_fluid_lost=(('brake_fluid_front',)*2+('brake_fluid_rear',)*2,1000.),coolant_lost=(('coolant',),1.))      # state: settings, and their units in a litre
-def told(i):
-    """A part that came off, or a row of screws that fell out of a part that stays."""
-    return 'Lost the '+PARTS[i]['name'].lower() if i in PARTS else f"The {SCREWS[i]['name'].lower()} fell out of the {PARTS[SCREWS[i]['part']]['name'].lower()}"
+SEEN_KG=.5                               # smallest part that somebody beside the road sees fall (estimate)
 class Refused(ValueError):
     """A car that cannot start. `reason` tells a program what the message tells a person."""
     def __init__(self,name,faults,damaged):
@@ -511,8 +509,12 @@ class Room:
         if not car.slack() and not car.crept and a.noticed is None:car.noise={};return      # once something was slack, the engine has to hear of the last loss too
         if a.noticed is None:a.noticed=car.state_of_slack()          # the car was built like this
         off=car.fell+car.service(car.env,seconds);car.fell=[]
+        # The marshals see what lies on the road when it is big enough. Of a small part or a screw nobody hears.
+        off=[i for i in off if i in PARTS and VARIANT[i,car.variant[i]]['mass']>=SEEN_KG]
         for n,i in enumerate(off[:3]):
-            text=told(i)+(f' and {len(off)-2} more parts' if n==2 and len(off)>3 else '')+' · '+section(a.s);a.events.append(text);self.log(a,'incident',text)
+            text='Lost the '+PARTS[i]['name'].lower()
+            if any(e.startswith(text) for e in list(a.events)[-3:]):continue                  # its joint in the engine said so already
+            text+=(f' and {len(off)-2} more parts' if n==2 and len(off)>3 else '')+' · '+section(a.s);a.events.append(text);self.log(a,'incident',text)
         now=car.state_of_slack()
         if now!=a.noticed and self.t-a.adjusted>=1:
             a.noticed,a.adjusted=now,self.t;a.spec=pack(car.spec());self.world.car_adjust(a.car,a.spec)
@@ -1461,7 +1463,7 @@ class Arena:
                 do=d.get('do')
                 if not isinstance(do,(dict,list)):raise ValueError('Garage work is an operation or a list of operations')
                 work=dict(ops=do) if isinstance(do,list) else dict(do)
-                extra=dict(garage=self.garage.request(dict(work,owner=a.owner,inspect=bool(d.get('inspect',True)))))
+                extra=dict(garage=self.garage.request(dict(work,owner=a.owner,inspect=bool(d.get('inspect',True))),agent=True,crew=('service',)))      # between races a team may have its car repaired, as in a pit stop
             elif op!='observe':raise ValueError('Agent access only')
             return dict(room.snapshot(a),image=a.camera,messages=a.messages[-30:],memory=a.recent if room.live else self.journal.read(a.owner,12),**extra)
         if op=='restart':

@@ -326,10 +326,12 @@ class Assembly(Damage,Workshop,Internals,Slack):
                 bear=2*MATERIALS['steel'][3]*LUG*(.014 if i<2 else .012)*(1-.6*self.hurt(p));out.append(dict(kind='bracket',part=p,ids=(),stiff=1.,play=0.,bend=bear,strength=1.7*bear))
         return out or None
     def reach(self,name,part,ids):
-        """How much harder the air and the weight of a panel pull at the worst bolt that is left, against all of them. 1 while none is missing."""
+        """How much harder the load pulls at the worst screw that is left, against all of them. 1 while none is missing.
+        The air and the weight of a panel act in its middle. Any other joint hands its load on through the middle of its whole pattern."""
         held=[i for i in ids if self.holds(i)]
-        if len(held)==len(ids) or not held or not name.startswith('aero.'):return 1.
-        lever=lambda l:engine.lever([x for i in l for x in SCREWS[i]['pos']],BOOK.box[part][1],.65e-3*SCREWS[l[0]]['diameter'])
+        if len(held)==len(ids) or not held:return 1.
+        spots=[SCREWS[i]['pos'] for i in ids];at=BOOK.box[part][1] if name.startswith('aero.') else [sum(x)/len(ids) for x in zip(*spots)]
+        lever=lambda l:engine.lever([x for i in l for x in SCREWS[i]['pos']],at,.65e-3*SCREWS[l[0]]['diameter'])
         return max(1.,lever(held)/lever(ids))
     def joint(self,name):
         """Stiffness factor, free play (m), and the loads (N) at which the joint bends and parts: its members in series, so the weakest one decides."""
@@ -793,13 +795,13 @@ Assembly.spec=spec
 # ---------- inspection ----------
 CROOKED=6.                                # degrees of toe
 BORE=.086;COMPRESSION,FIRING_PRESSURE=12e5,100e5       # m; Pa over the piston when the starter turns the engine, and at full power (estimates)
-WAYS=((0,0),(1,0),(-1,0),(0,1),(0,-1))           # standing still, and 1 g to each side, forwards and backwards
 def unsupported(self,s,joints):
-    """Joints between the wheels, the engine, the steering and the tub that cannot carry their weight and 1 g."""
+    """Joints between the wheels, the engine, the steering and the tub that give way as soon as the car stands on its wheels. What holds until then may drive:
+    whether it lasts is for the road to say."""
     out=[];total=G*(s['mass'][0]+s['fuel'][0]+s['driver_mass'][0]+sum(s['upright_mass'])+sum(s['wheel_mass'])+sum(s['link_mass']))
     load=[total*x for x in (.21,.21,.29,.29)];patch=[[s['wheel_pos'][3*k],0.,s['wheel_pos'][3*k+2]] for k in range(4)]
-    push=lambda n,p:[([n*x,n,n*z],p) for x,z in WAYS]                   # from the road
-    hang=lambda m,p:[([m*G*x,-m*G,m*G*z],p) for x,z in WAYS]
+    push=lambda n,p:[([0.,n,0.],p)]                                    # from the floor
+    hang=lambda m,p:[([0.,-m*G,0.],p)]
     both=lambda *c:[list(x) for x in zip(*c)]
     centre=lambda i:BOOK.box[i][1];mass=lambda *ids:sum(VARIANT[i,self.variant[i]]['mass'] for i in ids if self.on[i])
     def refuse(part,text):out.append(dict(level='stop',part=part,text=text))
@@ -809,22 +811,19 @@ def unsupported(self,s,joints):
         if not self.on[part] or not self.on[first['onto']]:return
         held=[SCREWS[i] for i in ids if self.holds(i)]
         if statics.support([q['pos'] for q in held],[.6*q['yield']*min(1.,self.screws[q['id']][0]/(.6*q['turns'])) for q in held],[.65e-3*q['diameter'] for q in held],cases)>1:
-            refuse(part,f"{PARTS[part]['name']}: {len(held)} of {len(ids)} {first['name'].lower()}s hold, too few to carry {what}")
+            refuse(part,f"{PARTS[part]['name']} gives way under {what} when the car is let down")
     def through(name,cases,what):
         for ids,nut,_,_ in CLUSTERS[name]:
             if not nut:hold(ids,cases,what)
     for k,c in enumerate(CORNERS):
         road=both(push(load[k],patch[k]))
         through(f'wheel.{k}',road,'the wheel');through(f'hub.{k}',road,'the wheel')
-        grip=load[k]*s['tyre_radius'][k]/s['pad_radius'][k]
-        through(f'caliper.{k}',[[([0.,y*grip-mass('caliper.'+c)*G,0.],centre('caliper.'+c))] for y in (1,-1)],'the braking force')
         for i,l in enumerate(geo.LINK):
             for e in('in','out'):
-                # A lower link sees up to about twice the wheel load in braking.
-                if self.on[f'{l}.{c}'] and joints[f'link_{e}.{5*k+i}'][3]<2*load[k]:refuse(f'{l}.{c}',PARTS[f'{l}.{c}']['name']+(' is not attached' if joints[f'link_{e}.{5*k+i}'][3]<=0 else ' is held too weakly to carry the wheel'))
-            # The tie rod only steers; it carries about as much as the wheel's own load at the most.
-            if self.on[f'{l}.{c}'] and self.harm.get(f'{l}.{c}',{}).get('kind')!='broken' and self.tube(f'{l}.{c}')[0]<(1 if i==4 else 2)*load[k]:refuse(f'{l}.{c}',PARTS[f'{l}.{c}']['name']+' is bent too far to carry the wheel')
-        if self.on['damper.'+c] and min(joints[f'coil_{e}.{k}'][3] for e in('top','bottom'))<2*load[k]:refuse('damper.'+c,PARTS['damper.'+c]['name']+' is held too weakly to carry the car')
+                if self.on[f'{l}.{c}'] and joints[f'link_{e}.{5*k+i}'][3]<load[k]*(i<4):refuse(f'{l}.{c}',PARTS[f'{l}.{c}']['name']+(' is not attached' if joints[f'link_{e}.{5*k+i}'][3]<=0 else ' gives way when the car is let down'))
+                elif self.on[f'{l}.{c}'] and joints[f'link_{e}.{5*k+i}'][3]<=0:refuse(f'{l}.{c}',PARTS[f'{l}.{c}']['name']+' is not attached')
+            if self.on[f'{l}.{c}'] and self.harm.get(f'{l}.{c}',{}).get('kind')!='broken' and self.tube(f'{l}.{c}')[0]<load[k]:refuse(f'{l}.{c}',PARTS[f'{l}.{c}']['name']+' is bent too far to carry the wheel')
+        if self.on['damper.'+c] and min(joints[f'coil_{e}.{k}'][3] for e in('top','bottom'))<load[k]:refuse('damper.'+c,PARTS['damper.'+c]['name']+' gives way when the car is let down')
         if k>1 and self.on['drive_shaft.'+'lr'[k-2]] and min(joints[f'shaft.{k-2}'][3],joints[f'shaft.{k}'][3])<=0:refuse('drive_shaft.'+'lr'[k-2],PARTS['drive_shaft.'+'lr'[k-2]]['name']+' is not fastened')
     motor=s['engine_mass'][0];at=s['engine_pos']
     through('subframe.0',both(push(load[0],patch[0]),push(load[1],patch[1])),'the front of the car')
@@ -832,14 +831,12 @@ def unsupported(self,s,joints):
     mounts=[i for i in range(4) if self.on[f'engine_mount.{i+1}'] and joints[f'engine_mount.{i}'][3]>0]
     # Rubber mounts hold no moment, so at least three have to stand around the centre of the engine.
     if statics.support([PARTS[f'engine_mount.{i+1}']['pos'] for i in mounts],[.6*joints[f'engine_mount.{i}'][2] for i in mounts],[0.]*len(mounts),both(hang(motor,at)))>1:
-        refuse('block',f'The engine hangs on {len(mounts)} of 4 mounts, too few to carry it')
+        refuse('block','The engine tips out of its mounts when the car is let down')
     box=('gear_case','diff','input_shaft','output_shaft','shifter','diff_carrier','crown_wheel',*GEARS)
     through('gearbox.0',both(hang(mass(*box),centre('gear_case'))),'the gearbox');through('diff.0',both(hang(mass('diff','diff_carrier','crown_wheel','diff_plates'),centre('diff'))),'the differential')
-    # In a 1 g corner the tie rods pull with about a quarter of the front axle's load: trail over steering arm.
-    pull=.25*(load[0]+load[1]);through('rack.0',[[([x*pull,-mass('rack')*G,0.],centre('rack'))] for x in (1,-1)],'the steering force')
-    hold(SYSTEM['column'],[[([x*300.,y*300.-mass('steering_column','steering_wheel')*G,0.],centre('steering_wheel'))] for x,y in WAYS],"the driver's pull")
+    through('rack.0',[hang(mass('rack'),centre('rack'))],'its own weight');hold(SYSTEM['column'],[hang(mass('steering_column','steering_wheel'),centre('steering_wheel'))],'its own weight')
     for k,side in enumerate('lr'):
-        if self.on['head.'+side] and self.seal(k)<COMPRESSION*math.pi/4*BORE**2:refuse('head.'+side,PARTS['head.'+side]['name']+' is loose. The engine has no compression')
+        if self.on['head.'+side] and self.seal(k)<COMPRESSION*math.pi/4*BORE**2:refuse('head.'+side,'The engine turns but does not fire: no compression on the '+('left','right')[k])
     return out
 def seal(self,k):
     """Clamp in N of the four head bolts around the worst sealed cylinder of bank k."""

@@ -67,7 +67,7 @@ class Joints(unittest.TestCase):
         r=run(barely(car(),'wing',.15),speed=300.);self.assertEqual([x['name'] for x in r['lost']],['Rear wing']);self.assertIn('wing',r['lost'][0]['parts']);self.assertLess(r['lost'][0]['kmh'],300)
         self.assertLess(r['rear'],run(car(),speed=300.)['rear']-1000);self.assertIn('Came off: rear wing',r['summary'])
     def test_a_tight_car_stays_whole(self):
-        r=run(car(),speed=350.);self.assertEqual((r['lost'],r['loosened']),([],[]))
+        r=run(car(),speed=350.);self.assertEqual(r['lost'],[]);self.assertNotIn('loosened',r)
     def test_the_balance_does_not_touch_the_car(self):
         a=barely(car(),'wing',.15);was=json.dumps(a.save(),sort_keys=True,default=str);tunnel.balance(a.save(),speed=300.);self.assertEqual(json.dumps(a.save(),sort_keys=True,default=str),was)
     def test_the_same_car_gives_the_same_numbers(self):
@@ -124,7 +124,7 @@ except ImportError:Case=None
 class Agent(Case):
     def test_tool(self):
         text=self.do('wind_tunnel');self.assertRegex(text,r'Drag 2,0\d\d N\. Downforce 3,\d\d\d N: front \d+ N, rear 2,\d\d\d N');self.assertIn('Rear wing:',text);self.assertNotIn('change against',text)
-        self.do('adjust',id='wing_angle',value=12);text=self.do('wind_tunnel',sweep='speed');self.assertRegex(text,r'rear 2,\d\d\d N \(\+3\d\d\)');self.assertRegex(text,r'Rear wing: -\d+ \(-\d+\) \|');self.assertIn('Over speed',text)
+        self.put('wing_angle',12);text=self.do('wind_tunnel',sweep='speed');self.assertRegex(text,r'rear 2,\d\d\d N \(\+3\d\d\)');self.assertRegex(text,r'Rear wing: -\d+ \(-\d+\) \|');self.assertIn('Over speed',text)
         self.assertIn('no comparison',self.do('wind_tunnel',yaw=5));self.assertEqual(self.garage.car('a'*40).set['wing_angle'],12)
         self.assertIn('30 to 350',self.do('wind_tunnel',bad=True,speed=900))
 if __name__=='__main__':unittest.main()

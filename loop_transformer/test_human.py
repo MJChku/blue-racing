@@ -180,7 +180,7 @@ class Words(Case):
         self.garage.request(dict(op='write',owner=OTHER,text='secret'));self.assertNotIn('secret',self.do('messages'))
     def test_a_whole_job_can_be_undone(self):
         self.owner(op='write',text='less push please');first=self.garage.car(OWNER).save()
-        self.do('adjust',id='wing_angle',value=5);self.do('adjust',id='arb_blade.f*',value=1);self.do('remove',id='gurney');job=self.owner(op='talk')['job'];self.assertEqual(len(job['changes']),3,job)
+        self.put('wing_angle',5);self.put('arb_blade.fl',1);self.put('arb_blade.fr',1);self.off('gurney');job=self.owner(op='talk')['job'];self.assertEqual(len(job['changes']),3,job)
         with self.assertRaises(ValueError):self.garage.request(dict(op='undo',owner=self.key))
         self.owner(op='undo');now=self.garage.car(OWNER).save()
         for k in ('parts','adjusters'):self.assertEqual(now[k],first[k])
@@ -188,11 +188,11 @@ class Words(Case):
         with self.assertRaises(ValueError):self.owner(op='undo')
         self.assertIn('undone the last job',self.do('messages'))
     def test_undo_keeps_what_the_owner_did_since(self):
-        self.owner(op='write',text='go');self.do('adjust',id='wing_angle',value=5);self.do('adjust',id='arb_blade.fl',value=1)
+        self.owner(op='write',text='go');self.put('wing_angle',5);self.put('arb_blade.fl',1)
         car=self.garage.car(OWNER);car.set['wing_angle']=11;self.garage.save(OWNER,car)
         self.owner(op='undo');car=self.garage.car(OWNER);self.assertEqual((car.set['wing_angle'],car.set['arb_blade.fl']),(11,4))
     def test_each_message_starts_a_new_job(self):
-        self.owner(op='write',text='one');self.do('adjust',id='wing_angle',value=5);self.owner(op='write',text='two');self.do('adjust',id='arb_blade.fl',value=1)
+        self.owner(op='write',text='one');self.put('wing_angle',5);self.owner(op='write',text='two');self.put('arb_blade.fl',1)
         self.owner(op='undo');car=self.garage.car(OWNER);self.assertEqual((car.set['wing_angle'],car.set['arb_blade.fl']),(5,4))
     def test_taking_back(self):
         a=dict(parts={},screws={},adjusters=dict(x=1,y=1));b=dict(parts=dict(p=1),screws={},adjusters=dict(x=2,y=1,z=3));self.assertEqual(take_back(a,b,dict(b,wear=5)),dict(parts={},screws={},adjusters=dict(x=1,y=1),wear=5))
@@ -206,7 +206,7 @@ class Words(Case):
         self.assertIn('cannot work on the car',self.owner(op='talk')['messages'][-1]['text'])
     def test_a_model_with_tools_answers_the_owner(self):
         call=lambda name,**a:dict(role='assistant',content=None,tool_calls=[dict(id='1',function=dict(name=name,arguments=json.dumps(a)))]);say=lambda t:dict(role='assistant',content=t)
-        l=iter([call('look'),say('ready'),call('adjust',id='wing_angle',value=6),say('I turned the wing down by 2 degrees.')])
+        l=iter([call('look'),say('ready'),call('loosen',id='wing.l1',turns=.5),call('adjust',id='wing_angle',value=6),call('tighten',id='wing.l1',torque=20),say('I turned the wing down by 2 degrees.')])
         class Answer:
             def __enter__(self):import io;return io.StringIO(json.dumps(dict(choices=[dict(message=next(l))])))
             def __exit__(self,*_):return False

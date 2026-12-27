@@ -8,7 +8,7 @@ Reads JSON and answers with JSON. garage.py runs it in a process of its own.
 import base64,gzip,json,math,sys
 import numpy as np
 from engine import World,JOINTS,air_flow
-from assembly import Assembly,CLAMP,JOINED,PARTS,SCREWS
+from assembly import Assembly,CLAMP,JOINED,PARTS
 AIR=1.2                                   # kg/m3, as in Car::aero
 FASTEST,MOST_YAW=350.,20.                 # km/h and degrees
 HEIGHTS=(15.,120.)                        # mm, the reach of the blocks
@@ -64,10 +64,6 @@ class Stand:
             ride=[n(x*1e3) for x in r['ride_height']],standing=[n(x*1e3) for x in self.still['ride_height']],pitch_deg=n(math.degrees(r['pitch']),3),roll_deg=n(math.degrees(r['roll']),3),touches=r['floor_touch']>0)
         if not heights:out.update(wheel_load=[n(x,0) for x in r['wheel_load']],wheel_standing=[n(x,0) for x in self.still['wheel_load']],bump_stops=max(r['stop_load'])>50)
         return out
-    def loosened(self,begin):
-        """Screws that lost clamp since `begin`, the car as it came in."""
-        was=begin.screws;out=[(v[1]/was[i][1],i) for i,v in self.car.screws.items() if was[i][1]>0 and v[1]<.98*was[i][1] and self.car.on[SCREWS[i]['part']]]
-        return [dict(id=i,clamp_left=round(x,2)) for x,i in sorted(out)][:20]
 def number(d,k,low,high,default,what):
     x=d.get(k);x=default if x is None else x
     if isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or not low<=x<=high:raise ValueError(f'{what} goes from {low:g} to {high:g}')
@@ -93,8 +89,8 @@ def at(stand,front):
     f,r=stand.still['ride_height'];return (front/1e3,max(.005,front/1e3+r-f))
 def balance(car,**wish):
     """The car on the balance at one speed, yaw and height, and the sweeps that were asked for."""
-    w=wishes(wish);speed=w['speed']/3.6;stand=Stand(car);begin=Assembly(car);heights=None if w['height'] is None else at(stand,w['height']);fresh=stand.copy()
-    out=stand.measure(speed,w['yaw'],heights);out.update(height_mm=w['height'],lost=stand.gone,loosened=stand.loosened(begin),sweeps={n:rows(n,fresh,speed,w['yaw'],heights) for n in w['sweep']})
+    w=wishes(wish);speed=w['speed']/3.6;stand=Stand(car);heights=None if w['height'] is None else at(stand,w['height']);fresh=stand.copy()
+    out=stand.measure(speed,w['yaw'],heights);out.update(height_mm=w['height'],lost=stand.gone,sweeps={n:rows(n,fresh,speed,w['yaw'],heights) for n in w['sweep']})
     out['summary']=f"Wind tunnel, {w['speed']:.0f} km/h: drag {out['drag']:,.0f} N, downforce {out['downforce']:,.0f} N"+(f", {out['balance']:.0%} in front" if out['balance'] is not None else '')+(f". Came off: {', '.join(x['name'].lower() for x in out['lost'])}" if out['lost'] else '')
     return out
 GRID=(120,64,220);STEPS=(900,250,450)               # largest grid, and steps on the coarse grid, before reading and while reading

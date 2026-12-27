@@ -275,14 +275,23 @@ class Loads(unittest.TestCase):
             for share in (.01,.5,1.,.97*top/s['torque']):
                 car=A.Assembly();self.out(car,[f]);r=car.act(dict(op='torque',id=f,tool=tool,target=share*s['torque']));self.assertTrue(r['click']);self.assertAlmostEqual(car.screws[f][2]/(share*s['torque']),1.,delta=.02);self.assertGreaterEqual(car.screws[f][0],s['turns'])
     def test_ready(self):
-        """Enough fasteners for the weight and 1 g, or no start. Finger tight is a warning."""
+        """A car that stands on its wheels may drive, whatever has been forgotten. One that gives way when it is let down may not."""
         frame=self.screws('subframe.0','subframe_front');head=self.screws('head.1','head_bolts.r');nuts=self.screws('wheel.0','rim.fl')
-        for ids in (frame,frame[:7],head,self.screws('gearbox.0','gear_case'),self.screws('rack.0','rack'),nuts[:4],self.screws('hub.2','bearing.rl'),self.screws('caliper.1','caliper.fr'),['tie.fl.inner'],['damper.rr.upper'],
+        for ids in (frame,frame[:7],head,self.screws('gearbox.0','gear_case'),self.screws('rack.0','rack'),nuts,self.screws('hub.2','bearing.rl'),['tie.fl.inner'],['damper.rr.upper'],
                     [f'engine_mount.{i}.case' for i in (1,2,3,4)],['engine_mount.1.case','engine_mount.2.case'],['engine_mount.1.case','engine_mount.4.case']):
             ok,stop,_=self.why(ids);self.assertFalse(ok,ids);self.assertTrue(stop and all(stop),ids)
-        for ids,torque in ((frame,1.),(nuts,1.),(self.screws('rack.0','rack'),1.),(nuts[:1],0),(['engine_mount.1.case'],0),(frame[:2],0)):
+        for ids,torque in ((frame,1.),(nuts,1.),(self.screws('rack.0','rack'),1.),(nuts[:1],0),(nuts[:4],0),(self.screws('caliper.1','caliper.fr'),0),(['engine_mount.1.case'],0),(frame[:2],0)):
             ok,stop,warn=self.why(ids,torque);self.assertTrue(ok,(ids,stop));self.assertTrue(warn)
         self.assertFalse(self.why(head,1.)[0])                   # finger tight holds no compression
+    def test_lever(self):
+        """Fewer screws carry less than their share, because the load then acts beside them (Shigley's eccentric bolt group)."""
+        whole=A.Assembly().joint('wheel.0')[3];left=[]
+        for n in range(1,5):
+            car=A.Assembly();self.out(car,self.screws('wheel.0','rim.fl')[:n]);left.append(car.joint('wheel.0')[3]/whole)
+        self.assertTrue(all(x<(5-n)/5 for n,x in enumerate(left,1)),left);self.assertLess(left[3],.05)
+        door=A.Assembly();self.out(door,[f'door.l.s{i}' for i in (1,2,3,4)]);self.assertLess(door.joint('aero.13')[3],.03*A.Assembly().joint('aero.13')[3])
+        # Two bolts 100 mm apart, the load 300 mm beside their middle, no moment from friction: each gets half of the force and 300/100 of it from the moment.
+        self.assertAlmostEqual(A.engine.lever([-.05,0,0,.05,0,0],[.3,0,0],1e-6),7.,places=3)
     def test_direction_of_load(self):
         """A tensile load takes clamp off the faces and unwinds nothing while they touch; with it, less shear makes them slide."""
         name='wheel.0';C=sum(A.CLAMP[i] for i in self.screws(name,'rim.fl'));fresh=A.Assembly().save()

@@ -256,19 +256,20 @@ export async function createGarage(host,view,post,noise=null){
   for(const [id,s] of Object.entries(changed.screws||{})){const f=screws.get(id);if(!f)continue;const [turns,force,torque,good]=s,out=turns<=0||f.part&&!f.part.on
    if(out!==f.out){f.out=out;f.move=quick?1:0;f.from.copy(f.at);f.twist=0}
    if(!quick&&!many){if(good<=0&&f.good>0)hear('snap',f.def.diameter);else if(turns>=f.def.turns!==f.turns>=f.def.turns)hear('seat',f.def.diameter)}
-   f.turns=turns;f.clamp=force;f.torque=torque;f.good=good;if(quick||Math.abs(f.shown-turns)>30)f.shown=turns;f.dirty=true}
+   // The eye does not see how tight a screw is: null. The hand knows it of the screw it has just turned.
+   f.known=torque!=null;f.turns=turns;f.torque=torque??f.def.torque;f.clamp=force??f.torque;f.good=good;if(quick||Math.abs(f.shown-turns)>30)f.shown=turns;f.dirty=true}
   for(const [id,v] of Object.entries(changed.adjusters||{})){const a=knobs.get(id);if(a)a.value=v}
   if(changed.dents)dents={list:changed.dents.list||dents.list,mended:changed.dents.mended||{}}
   if(changed.paint){coat=Object.fromEntries(Object.entries(changed.paint).filter(([,v])=>v!=null));repaint()}
   restyle();if(tunnel?.stale())draw()
-  for(const f of screws.values()){const out=f.turns<=0||f.part&&!f.part.on;if(out!==f.out){f.out=out;f.move=quick?1:0;f.from.copy(f.at)}f.mark=mood(f)[0]}
+  for(const f of screws.values()){const out=f.turns<=0||f.part&&!f.part.on;if(out!==f.out){f.out=out;f.move=quick?1:0;f.from.copy(f.at)}f.mark=f.good<=0?'bad':!f.out&&f.known&&f.clamp<=0?'warn':'ok'}
   moving=dirty=true
  }
  const broken=f=>f.good<=0,locked=f=>!!f&&!broken(f)&&f.torque>=f.def.torque*.04   // a lock holds above a twenty-fifth of its torque
- function mood(f){
+ function mood(f){   // what is seen of a screw, or felt when it was turned last
   if(f.good<0)return ['bad','Lost'];if(broken(f))return ['bad','Broken'];if(f.out)return ['out','Out']
-  if(f.clamp<=0)return ['warn',f.turns<f.def.turns?num(Math.max(0,f.def.turns-f.turns))+' turns to seat':'Loose']
-  if(f.good<.999)return ['bad','Stretched'];const r=f.torque/f.def.torque
+  if(f.clamp<=0)return ['warn',f.turns<f.def.turns?'Stands off':'Loose']
+  if(!f.known)return ['ok','In place'];if(f.good<.999)return ['bad','Stretched'];const r=f.torque/f.def.torque
   return r<.8?['warn','Below target torque']:r>1.2?['warn','Above target torque']:['ok','Tight']
  }
 
@@ -532,7 +533,7 @@ export async function createGarage(host,view,post,noise=null){
  function above(p,seen=new Set()){for(const x of USERS.get(p))if(x.on&&!seen.has(x)){seen.add(x);above(x,seen)}return seen}
  const loosenAll=p=>p.screws.filter(f=>!f.out&&!broken(f))
  async function bulk(p,out){
-  const list=out?loosenAll(p):p.screws.filter(f=>mood(f)[0]!=='ok'&&!broken(f));if(!list.length)return note(out?'No screws are left in this part':'Every screw is at its torque')
+  const list=out?loosenAll(p):p.screws.filter(f=>!broken(f)&&!(f.known&&mood(f)[0]==='ok'));if(!list.length)return note(out?'No screws are left in this part':'You have just pulled every screw to its torque')
   await send(list.flatMap(out?outOps:tighten),{back:list.map(undoScrew)})
  }
  const order=(set,next)=>{const out=[],seen=new Set(),go=p=>{if(seen.has(p)||!set.has(p))return;seen.add(p);next(p).forEach(go);out.push(p)};set.forEach(go);return out}
@@ -554,17 +555,16 @@ export async function createGarage(host,view,post,noise=null){
  for(const p of parts.values())p.like=(p.def.sub||p.def.group)+'|'+p.id.split('.')[0]+'|'+JSON.stringify(p.def.mesh)
  const NUMBERED=/ (cylinder|gear|from gear|number|front|rear|left|right|and|of|for)$/i
  const called=ps=>{if(ps.length===1)return ps[0].def.name;const l=ps.map(p=>p.def.name.split(' ')),out=[];for(let i=0;i<l[0].length&&l.every(w=>w[i]===l[0][i]);i++)out.push(l[0][i]);let s=out.join(' ').split(',')[0].trim();while(NUMBERED.test(s))s=s.replace(NUMBERED,'');return s||ps[0].def.name.split(',')[0]}
- const needsWork=p=>p.screws.filter(f=>!broken(f)&&mood(f)[0]!=='ok'&&mood(f)[1]!=='Stretched')
- const canFit=p=>!p.on&&!p.kit&&needs(p).every(x=>x.on)&&!kids(p).length
+  const canFit=p=>!p.on&&!p.kit&&needs(p).every(x=>x.on)&&!kids(p).length
  const canRead=g=>(g.on||[]).every(i=>parts.get(i)?.on)&&(g.off||[]).every(i=>!parts.get(i)?.on)&&((g.off||[]).includes(g.part)||!!parts.get(g.part)?.on)
  function nextOf(scope){
   const all=new Map(),add=(kind,p,l)=>{const key=kind+'|'+p.like;if(!all.has(key))all.set(key,{key,kind,parts:[],screws:[],at:RANK.get(p)});const s=all.get(key);s.parts.push(p);s.screws.push(...l)}
-  for(const p of scope)if(p.on){const l=needsWork(p);if(l.length)add('screws',p,l)}else if(canFit(p))add('fit',p,[])
+  for(const p of scope)if(canFit(p))add('fit',p,[])
   return [...all.values()].sort((x,y)=>(x.kind==='fit')-(y.kind==='fit')||x.at-y.at)
  }
  const fitOp=p=>({op:'fit',id:p.id,...(ruined(p)?{variant:p.variant||p.def.default,new:true}:{})})
  // One operation for each piece, sent together. It stops at the first that is refused.
- async function fitSet(ps){inSight(ps);const r=await send(ps.map(fitOp),{back:ps.some(ruined)?null:ps.map(p=>({op:'remove',id:p.id}))});if(r&&!r.error){const n=ps.reduce((n,p)=>n+needsWork(p).length,0);note((ps.length>1?ps.length+' pieces fitted, one by one.':ps[0].def.name+' fitted.')+(n?' '+plural(n,'screw')+' to tighten':''))}}
+ async function fitSet(ps){inSight(ps);const r=await send(ps.map(fitOp),{back:ps.some(ruined)?null:ps.map(p=>({op:'remove',id:p.id}))});if(r&&!r.error)note(ps.length>1?ps.length+' pieces fitted, one by one.':ps[0].def.name+' fitted.')}
  async function tightenSet(l){inSight([...new Set(l.map(f=>f.part))]);const r=await send(l.flatMap(tighten),{back:l.map(undoScrew)});if(r&&!r.error)note(plural(l.length,'screw')+' tightened to the specified torque')}
  // Keep the view the owner has chosen as long as the work is in it.
  function inSight(ps){
@@ -589,7 +589,6 @@ export async function createGarage(host,view,post,noise=null){
  }
  // What is still to do on the whole car, in one step each.
  const ruined=p=>!!p.damage&&p.damage.kind!=='repaired'
- const slackOnes=()=>[...screws.values()].filter(f=>f.part?.on&&!broken(f)&&mood(f)[0]!=='ok'&&mood(f)[1]!=='Stretched')
  async function fitAll(){
   // After a crash a part can be missing while one that sits on it is still there. That one comes off first and goes back on.
   const gone=[...parts.values()].filter(p=>!p.on),over=order(new Set(gone.flatMap(p=>[...above(p)])),kids),list=order(new Set([...gone,...over]),needs),ops=[],again=[]
@@ -597,12 +596,11 @@ export async function createGarage(host,view,post,noise=null){
   for(const x of list)ops.push({op:'fit',id:x.id,...(ruined(x)?{variant:x.variant||x.def.default,new:true}:{})})
   for(const [f,torque] of again)if(torque>0)ops.push({op:'torque',id:f.id,tool:wrench(f).id,target:+torque.toFixed(2)})
   const r=await send(ops,{back:over.length||gone.some(ruined)?null:gone.length?list.map(x=>({op:'remove',id:x.id})):null})
-  if(r&&!r.error){const n=slackOnes().length;note(plural(gone.length,'part')+' fitted.'+(n?' '+plural(n,'screw')+' to torque':''))}
+  if(r&&!r.error)note(plural(gone.length,'part')+' fitted.')
  }
- async function torqueAll(){const list=slackOnes();const r=await send(list.flatMap(tighten),{back:list.map(undoScrew)});if(r&&!r.error)note(plural(list.length,'screw')+' tightened to the specified torque')}
  function todo(){
-  const off=[...parts.values()].filter(p=>!p.on).length,n=slackOnes().length,hurt=[...parts.values()].some(ruined)||[...screws.values()].some(broken)
-  return off||n||hurt?el('div',{class:'g-row'},hurt?button('Have the crew repair the car',()=>job({op:'service',scope:'all'}),{class:'g-main'}):null,off?button(off>1?'Fit all '+off+' missing parts':'Fit the missing part',fitAll):null,n?button('Torque '+plural(n,'screw'),torqueAll):null):null
+  const off=[...parts.values()].filter(p=>!p.on).length,hurt=[...parts.values()].some(ruined)||[...screws.values()].some(broken)
+  return off||hurt?el('div',{class:'g-row'},hurt?button('Have the crew repair the car',()=>job({op:'service',scope:'all'}),{class:'g-main'}):null,off?button(off>1?'Fit all '+off+' missing parts':'Fit the missing part',fitAll):null):null
  }
  // Another version on the car: off with everything in the way, in with the new one, and all back as it was.
  async function swap(one,variant){
@@ -753,18 +751,16 @@ export async function createGarage(host,view,post,noise=null){
   if(vs.length>1)out.push(el('h4',{text:'Versions'}),el('div',{class:'g-list'},...vs.map(v=>{const on=(p.variant||d.default)===v.id;return el('div',{class:'g-item'},el('div',{},el('b',{text:v.name}),el('small',{text:weigh(v.mass)+(v.note?' · '+v.note:'')})),p.on?on?chip(['ok','Fitted']):button('Change',()=>swap(p,v.id),{'aria-label':'Change to '+v.name}):button(missing.length?'Blocked':'Fit',()=>putOn(p,v.id),{disabled:missing.length>0}))})),
    p.on&&over.length?el('p',{class:'g-soft',text:'A change takes off '+(over.length>1?'the '+over.length+' parts':'the part')+' in the way and puts '+(over.length>1?'them':'it')+' back at the same torque.'}):null,wanted(p)?el('p',{class:'g-block',text:'The order asks for '+nameOf(p,wanted(p))+'.'}):null)
   if(p.knobs.length)out.push(el('h4',{text:'Adjust'}),...p.knobs.map(knobRow),measured(p))
-  if(screw?.part===p){const f=screw,m=mood(f),joint=inspect?.sheet?.joint_forces?.[f.def.joint];out.push(el('div',{class:'g-screw'},el('div',{class:'g-item'},el('b',{text:f.def.name}),chip(m)),el('p',{class:'g-soft',text:`${f.def.thread}, grade ${f.def.grade}, ${f.def.length} mm. Specified torque ${num(f.def.torque)} N·m.`+(f.def.lock&&f.def.lock!=='none'?' Lock: '+say(f.def.lock).toLowerCase()+'.':' No thread lock.')+(joint?' Joint clamp '+num(joint[0]/1000,1)+' kN. The faces start to slide at '+num(joint[1]/1000,1)+' kN of sideways force.':'')}),effect(f)?el('p',{class:'g-block',text:effect(f)}):null,
-   el('div',{class:'g-row'},broken(f)?button('Fit a new one',()=>send([{op:'fit',id:f.id}])):null,!broken(f)&&!f.out?button('Take out',()=>send(outOps(f),{back:[undoScrew(f)]})):null,!broken(f)&&p.on?button('Torque to spec',()=>send(tighten(f),{back:[undoScrew(f)]}),{disabled:m[0]==='ok'}):null)))}
+  if(screw?.part===p){const f=screw,m=mood(f),joint=inspect?.sheet?.joint_forces?.[f.def.joint];out.push(el('div',{class:'g-screw'},el('div',{class:'g-item'},el('b',{text:f.def.name}),chip(m)),el('p',{class:'g-soft',text:`${f.def.thread}, grade ${f.def.grade}, ${f.def.length} mm. Specified torque ${num(f.def.torque)} N·m.`+(f.def.lock&&f.def.lock!=='none'?' Lock: '+say(f.def.lock).toLowerCase()+'.':' No thread lock.')+(joint?' Joint clamp '+num(joint[0]/1000,1)+' kN. The faces start to slide at '+num(joint[1]/1000,1)+' kN of sideways force.':'')}),
+   el('div',{class:'g-row'},broken(f)?button('Fit a new one',()=>send([{op:'fit',id:f.id}])):null,!broken(f)&&!f.out?button('Take out',()=>send(outOps(f),{back:[undoScrew(f)]})):null,!broken(f)&&p.on?button('Torque to spec',()=>send(tighten(f),{back:[undoScrew(f)]}),{disabled:f.known&&m[0]==='ok'}):null)))}
   if(p.screws.length){
    const dead=p.screws.filter(broken);if(dead.length&&p.on)out.push(button(`Replace ${dead.length} broken or lost screw${dead.length>1?'s':''}`,()=>send(dead.map(f=>({op:'fit',id:f.id})))))
    out.push(el('h4',{text:'Screws'}),el('div',{class:'g-row'},button('Take all out',()=>bulk(p,true),{disabled:!left}),button('Torque all to spec',()=>bulk(p,false),{disabled:!p.on})),
-    el('div',{class:'g-list'},...p.screws.map(f=>el('button',{class:'g-item'+(f===screw?' on':''),'data-screw':f.id,onclick:()=>selectScrew(f)},el('div',{},el('b',{text:f.def.name}),el('small',{text:f.def.thread+' · '+bit(f)+' · '+(f.clamp>0?num(f.torque)+' of ':'')+num(f.def.torque)+' N·m'})),chip(mood(f))))))
+    el('div',{class:'g-list'},...p.screws.map(f=>el('button',{class:'g-item'+(f===screw?' on':''),'data-screw':f.id,onclick:()=>selectScrew(f)},el('div',{},el('b',{text:f.def.name}),el('small',{text:f.def.thread+' · '+bit(f)+' · '+(f.known&&f.clamp>0?num(f.torque)+' of ':'')+num(f.def.torque)+' N·m'})),chip(mood(f))))))
   }
   if(d.sub){const s=nextOf(bench?ENGINE:parts.values())[0];if(s&&!s.parts.includes(p))out.push(el('h4',{text:'What goes on next'}),nextCard(s))}
   return out
  }
- // What this screw does to the car as it is now, in the words of the last inspection.
- const effect=f=>inspect?.problems.find(x=>x.effect&&x.screws?.includes(f.id))?.effect
  const bit=f=>f.kind==='torx'?'T'+f.def.size:f.kind==='cross'?'PH'+f.def.size:f.def.size+' mm '+(f.kind==='socket'?'hex key':f.kind)
  const harm=p=>{const d=p.damage;return !d?null:d.kind==='repaired'?['warn','Repaired']:['bad',say(d.kind)]}
  // Damage from the last race, and what can be done about it.
@@ -790,11 +786,11 @@ export async function createGarage(host,view,post,noise=null){
   return el('div',{class:'g-knob'+(a===knob?' on':'')},el('div',{class:'g-item'},el('button',{class:'g-link',text:d.name,onclick:()=>selectKnob(a)}),val),
    el('div',{class:'g-turn'},button('–',()=>step(-1),{disabled:frozen||a.value<=d.min,'aria-label':'Less: '+d.name}),range,button('+',()=>step(1),{disabled:frozen||a.value>=d.max,'aria-label':'More: '+d.name})),
    over?el('div',{class:'g-row'},wanted_!=null?button('Fit '+show(wanted_)+': '+plural(over,'part')+' off and on again',()=>{regradeTo=null;regrade(a,wanted_)}):el('span',{class:'g-soft',text:'To change it, '+(over>1?over+' parts':'one part')+' above must come off.'})):null,
-   lock&&!off?el('p',{class:tight?'g-lock':'g-lock free'},el('button',{class:'g-link',text:lock.def.name,onclick:()=>selectScrew(lock)}),tight?' is tight. ':a.def.kind==='thread'?' is loose. This setting creeps while you drive. ':' is loose. ',button(tight?'Loosen it':'Tighten it',()=>send(tight?[{op:'turn',id:lock.id,tool:pickTool(lock,lock.torque).id,turns:-Math.max(.5,lock.turns-lock.def.turns+.35)}]:inOps(lock),{back:[undoScrew(lock)]}))):null,off&&!frozen?el('p',{class:'g-soft',text:'Off the car'}):null,task?.set.has(a.id)&&Math.abs(task.set.get(a.id)-a.value)>1e-6?el('p',{class:'g-lock'},'The order asks for '+show(task.set.get(a.id))+'. ',button('Set it',()=>send(unlocked(a,task.set.get(a.id)),{back:unlocked(a,a.value)}))):null)
+   lock&&!off?el('p',{class:tight?'g-lock':'g-lock free'},el('button',{class:'g-link',text:lock.def.name,onclick:()=>selectScrew(lock)}),tight?' locks it. ':' is undone. ',button(tight?'Loosen it':'Tighten it',()=>send(tight?[{op:'turn',id:lock.id,tool:pickTool(lock,lock.torque).id,turns:-Math.max(.5,lock.turns-lock.def.turns+.35)}]:inOps(lock),{back:[undoScrew(lock)]}))):null,off&&!frozen?el('p',{class:'g-soft',text:'Off the car'}):null,task?.set.has(a.id)&&Math.abs(task.set.get(a.id)-a.value)>1e-6?el('p',{class:'g-lock'},'The order asks for '+show(task.set.get(a.id))+'. ',button('Set it',()=>send(unlocked(a,task.set.get(a.id)),{back:unlocked(a,a.value)}))):null)
  }
  function problems(max=99){
   const list=inspect?.problems||[];if(!inspect)return []
-  return [el('h4',{text:list.length?'Problems':'No problems found'}),todo(),el('ul',{class:'g-problems'},...list.filter((x,i)=>list.findIndex(y=>y.text===x.text&&y.part===x.part)===i).slice(0,max).map(x=>{const t=typeof x==='string'?x:x.text||x.message||JSON.stringify(x),id=x.part||x.screw||x.id,p=parts.get(id),f=screws.get(id);return el('li',{},p||f?el('button',{class:'g-link',text:t,onclick:()=>f?selectScrew(f):select(p,{go:true})}):t,x.effect?el('small',{text:x.effect}):null)})),
+  return [el('h4',{text:list.length?'Seen on the car':'Nothing to be seen on the car'}),todo(),el('ul',{class:'g-problems'},...list.filter((x,i)=>list.findIndex(y=>y.text===x.text&&y.part===x.part)===i).slice(0,max).map(x=>{const t=typeof x==='string'?x:x.text||x.message||JSON.stringify(x),id=x.part||x.screw||x.id,p=parts.get(id),f=screws.get(id);return el('li',{},p||f?el('button',{class:'g-link',text:t,onclick:()=>f?selectScrew(f):select(p,{go:true})}):t,null)})),
    list.length>max?button('All '+list.length+' problems',()=>{tab='car';draw()}):null]
  }
  const CORNERS=[['corner_weight','Weight','kg'],['camber','Camber','°',1,2],['toe','Toe-in','°',1,2],['caster','Caster','°',1,1]]
@@ -935,16 +931,16 @@ export async function createGarage(host,view,post,noise=null){
   const o=task,line=(ok,name,text,why,go)=>el('li',{class:ok?'done':''},el('button',{class:'g-link',text:(ok?'✓ ':'')+name,onclick:go}),el('span',{text}),!ok&&why?el('small',{text:why}):null)
   const ps=o.plan.parts.map(x=>{const left=x.ids.filter(i=>{const p=parts.get(i);return !p.on||(p.variant||p.def.default)!==x.variant});return {left:left.length,n:x.ids.length,el:line(!left.length,every(x.name,x.ids.length),x.new+(left.length&&left.length<x.ids.length?' · '+left.length+' to go':''),x.why,()=>select(parts.get(left[0]||x.ids[0]),{go:true}))}})
   const ks=o.plan.adjusters.map(x=>{const left=x.ids.filter(i=>Math.abs(knobs.get(i).value-x.new)>1e-6);return {left:left.length,n:x.ids.length,el:line(!left.length,every(x.name,x.ids.length),reading(x.new,x.unit)+(left.length&&left.length<x.ids.length?' · '+left.length+' to go':''),x.why,()=>{const k=knobs.get(left[0]||x.ids[0]);select(k.part,{go:true});selectKnob(k)})}})
-  const sum=l=>l.reduce((a,x)=>[a[0]+x.n-x.left,a[1]+x.n],[0,0]),[a,A]=sum(ps),[b_,B]=sum(ks),slack=[...screws.values()].filter(f=>f.part?.on&&mood(f)[0]!=='ok'),off=[...parts.values()].filter(p=>!p.on),dry=!o.plan.paint||same(o.plan.paint[1]),all=dry&&a===A&&b_===B&&!slack.length&&!off.length
-  return [el('h3',{text:'Order: '+o.name}),el('p',{class:'g-soft',text:all?'Finished. Every part, setting and torque matches the order.':`${a} of ${A} parts, ${b_} of ${B} settings. ${slack.length?plural(slack.length,'screw')+' not at the specified torque.':'Every fitted screw is at its torque.'}`}),
+  const sum=l=>l.reduce((a,x)=>[a[0]+x.n-x.left,a[1]+x.n],[0,0]),[a,A]=sum(ps),[b_,B]=sum(ks),off=[...parts.values()].filter(p=>!p.on),dry=!o.plan.paint||same(o.plan.paint[1]),all=dry&&a===A&&b_===B&&!off.length
+  return [el('h3',{text:'Order: '+o.name}),el('p',{class:'g-soft',text:all?'Every part and setting matches the order.':`${a} of ${A} parts, ${b_} of ${B} settings.`}),
    all?button('Close the order',endOrder,{class:'g-main'}):el('div',{class:'g-row'},sure('The crew finishes it','Change the car?',()=>crew(o)),sure('Drop the order','Drop it? The car stays as it is',endOrder)),all?null:todo(),
    dry?null:el('ul',{class:'g-changes'},line(false,'Paint',paintText(o.plan.paint[1]),'',()=>paintIt(o.plan.paint[1]))),
    ps.length?el('h4',{text:'Parts'}):null,ps.length?el('ul',{class:'g-changes'},...ps.sort((x,y)=>!x.left-!y.left).map(x=>x.el)):null,ks.length?el('h4',{text:'Settings'}):null,ks.length?el('ul',{class:'g-changes'},...ks.sort((x,y)=>!x.left-!y.left).map(x=>x.el)):null,
-   off.length||slack.length?el('h4',{text:'To finish'}):null,el('ul',{class:'g-changes'},...off.slice(0,12).map(p=>line(false,p.def.name,'Off the car','',()=>select(p,{go:true}))),...[...new Set(slack.map(f=>f.part))].slice(0,12).map(p=>line(false,p.def.name,plural(p.screws.filter(f=>mood(f)[0]!=='ok').length,'screw')+' to torque','',()=>select(p,{go:true}))))].filter(Boolean)
+   off.length?el('h4',{text:'To finish'}):null,el('ul',{class:'g-changes'},...off.slice(0,12).map(p=>line(false,p.def.name,'Off the car','',()=>select(p,{go:true}))))].filter(Boolean)
  }
  function groupRow(g){
-  const list=[...parts.values()].filter(p=>p.def.group===g.id),bad=list.reduce((n,p)=>n+p.screws.filter(f=>p.on&&mood(f)[0]!=='ok').length,0),off=list.filter(p=>!p.on).length
-  return el('div',{class:'g-item'},el('button',{class:'g-link',text:g.name,onclick:()=>{query='';shownGroup=g.id;tab='parts';open_();draw()}}),el('small',{text:off&&list.some(p=>p.def.sub)?(list.length-off)+' of '+list.length:off?off+' off':bad?bad+' loose':list.length+' parts'}),button('Isolate',()=>{isolateTo(new Set(list));const b=new T.Box3();for(const p of list)if(p.on)b.expandByPoint(p.at);if(!b.isEmpty())focus(out(b.getCenter(V())),Math.max(.9,b.getSize(V()).length()*1.7))}))
+  const list=[...parts.values()].filter(p=>p.def.group===g.id),off=list.filter(p=>!p.on).length
+  return el('div',{class:'g-item'},el('button',{class:'g-link',text:g.name,onclick:()=>{query='';shownGroup=g.id;tab='parts';open_();draw()}}),el('small',{text:off&&list.some(p=>p.def.sub)?(list.length-off)+' of '+list.length:off?off+' off':list.length+' parts'}),button('Isolate',()=>{isolateTo(new Set(list));const b=new T.Box3();for(const p of list)if(p.on)b.expandByPoint(p.at);if(!b.isEmpty())focus(out(b.getCenter(V())),Math.max(.9,b.getSize(V()).length()*1.7))}))
  }
  // ---------- the engine on its stand ----------
  const outside=set=>{const l=new Set();for(const p of set)if(p.on)for(const x of above(p))if(!ENGINE.has(x))l.add(x);return [...l]}
@@ -1025,8 +1021,8 @@ export async function createGarage(host,view,post,noise=null){
  function stages(list){
   const by=new Map();for(const p of list){const k=p.def.sub||'Other parts';by.set(k,[...(by.get(k)||[]),p])}
   const first=[...by].find(([,l])=>l.some(p=>!p.on))?.[0]
-  const rows=()=>[...by].flatMap(([name,l])=>{const on=l.filter(p=>p.on).length,loose=l.filter(p=>p.on&&needsWork(p).length).length,open=folded.get(name)??name===first
-   return [()=>{const e=el('button',{class:'g-item g-fold','aria-expanded':String(open),onclick:()=>{folded.set(name,!open);const i=e.dataset.row;box.set(rows());box.live.get(+i)?.focus({preventScroll:true})}},el('b',{text:name}),loose?chip(['warn',loose+' to tighten']):null,el('span',{class:'g-count',text:on+' of '+l.length}));e.style.setProperty('--x',(on/l.length*100).toFixed(1)+'%');return e},...(open?l.map(p=>()=>partRow(p)):[])]})
+  const rows=()=>[...by].flatMap(([name,l])=>{const on=l.filter(p=>p.on).length,open=folded.get(name)??name===first
+   return [()=>{const e=el('button',{class:'g-item g-fold','aria-expanded':String(open),onclick:()=>{folded.set(name,!open);const i=e.dataset.row;box.set(rows());box.live.get(+i)?.focus({preventScroll:true})}},el('b',{text:name}),el('span',{class:'g-count',text:on+' of '+l.length}));e.style.setProperty('--x',(on/l.length*100).toFixed(1)+'%');return e},...(open?l.map(p=>()=>partRow(p)):[])]})
   const box=long(rows());return box
  }
  let shownGroup=null
@@ -1082,7 +1078,7 @@ export async function createGarage(host,view,post,noise=null){
   else if(mark>=0&&was===at)[...ui.body.querySelectorAll('button,input')][mark]?.focus({preventScroll:true})
   else if(mark>=0)ui.body.focus({preventScroll:true})
   ui.tab_order.hidden=!task;for(const t of ['part','talk','parts','body','car','order'])ui['tab_'+t].setAttribute('aria-selected',tab===t)
-  const n=inspect?.problems?.length||0;ui.ready.textContent=!inspect?'Checking':inspect.ready===false?'Repairs needed to start':n?n+(n>1?' warnings':' warning'):'Ready to race';ui.ready.dataset.k=!inspect?'':inspect.ready===false?'bad':n?'warn':'ok'
+  const n=inspect?.problems?.length||0;ui.ready.textContent=!inspect?'Checking':inspect.ready===false?'The car cannot move':n?plural(n,'thing')+' to look at':'The car can move';ui.ready.dataset.k=!inspect?'':inspect.ready===false?'bad':n?'warn':'ok'
   ui.undo.disabled=!undo.length;drawDial();if(coach)drawCoach()
  }
  const arc=(r,from,to)=>{const p=t=>[Math.sin(t)*r,-Math.cos(t)*r].map(x=>x.toFixed(2)).join(' ');to=Math.min(to,from+TAU-.001);return to-from<.002?'':`M${p(from)}A${r} ${r} 0 ${to-from>Math.PI?1:0} 1 ${p(to)}`}
@@ -1091,8 +1087,8 @@ export async function createGarage(host,view,post,noise=null){
   const f=screw,a=knob;ui.dial.hidden=!f&&!a;if(ui.dial.hidden)return
   if(f){
    const top=Math.max(f.def.torque*1.6,setting*1.1,f.torque*1.05),at=x=>BASE+FULL*clamp(x/top,0,1),m=mood(f)
-   ui.arc.setAttribute('d',arc(64,BASE,at(f.torque)));ui.spec.setAttribute('d',arc(64,at(f.def.torque*.92),at(f.def.torque*1.08)));ui.mark.setAttribute('d',drivers[tool.id]==='torque'?arc(64,at(setting)-.02,at(setting)+.02):'')
-   ui.big.textContent=broken(f)?m[1]:f.out?'Out':f.clamp>0?num(f.torque)+' N·m':num(Math.max(0,f.def.turns-f.turns))+' turns';ui.small.textContent=f.clamp>0?m[1]:broken(f)?'fit a new one':f.out?lying(f)?'fit the part first':'turn it in':'to seat';ui.dial.dataset.k=m[0]
+   ui.arc.setAttribute('d',arc(64,BASE,at(f.known?f.torque:0)));ui.spec.setAttribute('d',arc(64,at(f.def.torque*.92),at(f.def.torque*1.08)));ui.mark.setAttribute('d',drivers[tool.id]==='torque'?arc(64,at(setting)-.02,at(setting)+.02):'')
+   ui.big.textContent=broken(f)?m[1]:f.out?'Out':!f.known?'–':f.clamp>0?num(f.torque)+' N·m':num(Math.max(0,f.def.turns-f.turns))+' turns';ui.small.textContent=!f.known||f.clamp>0?m[1]:broken(f)?'fit a new one':f.out?lying(f)?'fit the part first':'turn it in':'to seat';ui.dial.dataset.k=m[0]
    ui.dial.setAttribute('aria-valuemax',Math.round(top));ui.dial.setAttribute('aria-valuenow',Math.round(f.torque));ui.dial.setAttribute('aria-valuetext',f.def.name+', '+ui.big.textContent+', '+ui.small.textContent);ui.dial.setAttribute('aria-label','Turn the screw. Arrow keys turn it an eighth, Shift a full turn, Enter tightens to the specified torque.')
   }else{
    const d=a.def,t=(a.value-d.min)/((d.max-d.min)||1);ui.arc.setAttribute('d',arc(64,BASE,BASE+FULL*t));ui.spec.setAttribute('d','');ui.mark.setAttribute('d','');ui.big.textContent=num(a.value,2).replace('-','−')+units(d,a.value);ui.small.textContent=locked(screws.get(a.lock))?'Locked':d.name;ui.dial.dataset.k='ok'
@@ -1191,7 +1187,7 @@ export async function createGarage(host,view,post,noise=null){
  function close(){
   if(windy)toTunnel(false)
   active=false;host.hidden=true;document.body.classList.remove('in-garage');canvas.style.cursor=canvas.style.touchAction='';renderer.shadowMap.autoUpdate=true;view.setQuality(view.info().quality)
-  const n=inspect?.problems?.length||0;exit?.(inspect?.ready===false?'Repairs needed to start':n?n+(n>1?' warnings':' warning')+' to look at':'Ready to race',{ready:inspect?.ready!==false,damaged:[...parts.values()].some(p=>p.damage&&p.damage.kind!=='repaired')})
+  const n=inspect?.problems?.length||0;exit?.(inspect?.ready===false?'The car cannot move':n?plural(n,'thing')+' to look at':'The car can move',{ready:inspect?.ready!==false,damaged:[...parts.values()].some(p=>p.damage&&p.damage.kind!=='repaired')})
  }
  return {open,close,frame,next:()=>nextOf(bench?ENGINE:parts.values()).map(s=>({kind:s.kind,name:called(s.parts),parts:s.parts.map(p=>p.id),screws:s.screws.length})),stand:toStand,wind:toTunnel,get tunnel(){return tunnel},readings,get steps(){return steps},get active(){return active},parts,screws,knobs,book,
   // Handles for tests and for the console.

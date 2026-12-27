@@ -4,16 +4,18 @@ from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
-from assembly import Assembly, PARTS, SCREWS, catalogue
+from assembly import Assembly, PARTS, SCREWS, catalogue, short
 from room_paths import data_path
 from look import look, stance, held
 from builds import plan, target
 from talk import Talk
+import sight
 
 HOME=Path(__file__).resolve().parents[1]/'.cache'/'garage'
 MOST_BUILDS=20
 OPS={'turn','torque','remove','fit','adjust','measure','service','repair','build','reset','strip','paint'}
 MOST_KEYS=5                              # agents one owner can let in at the same time
+CREW={'service','build','reset','strip'}    # whole jobs that the workshop's crew does for the owner, never for an agent
 KEY='garage-'                            # how an agent's key starts; it opens one garage and nothing else
 
 @lru_cache(1)
@@ -153,11 +155,11 @@ class Garage(Talk):
         """News after `mark`, as the page last saw it. Too old a mark gets the whole car."""
         n=self.news.get(self.file(owner).name,dict(rev=0,log=()));now=f"{self.epoch}.{n['rev']}";epoch,_,rev=str(mark or '').partition('.')
         car=self.file(owner).name;out=dict(mark=now,agents=sum(v['car']==car for v in self.keys().values()))
-        if epoch!=self.epoch or not rev.isdigit() or int(rev)>n['rev']:return out if not mark else dict(out,state=self.car(owner).state())
+        if epoch!=self.epoch or not rev.isdigit() or int(rev)>n['rev']:return out if not mark else dict(out,state=sight.state(self.car(owner)))
         log=[x for x in n['log'] if x['rev']>int(rev)]
-        if len(log)<n['rev']-int(rev):return dict(out,state=self.car(owner).state())
+        if len(log)<n['rev']-int(rev):return dict(out,state=sight.state(self.car(owner)))
         # A change too big for the log is not in it, so the page gets the whole car.
-        if any(not {'changed','say','talk','drive'}&x.keys() for x in log):return dict(out,state=self.car(owner).state(),steps=self.steps(owner))
+        if any(not {'changed','say','talk','drive'}&x.keys() for x in log):return dict(out,state=sight.state(self.car(owner)),steps=self.steps(owner))
         return dict(out,news=log)
     def steps(self,owner):
         """What was done to this car since it was last delivered or taken apart, by who did it."""
@@ -229,14 +231,14 @@ class Garage(Talk):
         b=next((b for b in self.mine(owner) if b['name']==d['own']),None)
         if not b:raise ValueError('No saved build has this name')
         return dict(variants=b['variants'],adjusters=b['adjusters'],**({'paint':b['paint']} if 'paint' in b else {}))      # builds from before there was paint leave it alone
-    def request(self,d):
-        """One operation in `op`, or a list in `ops` that stops at the first refusal."""
+    def request(self,d,agent=False,crew=()):
+        """One operation in `op`, or a list in `ops` that stops at the first refusal. `agent` says that a program asks, also without a garage key; `crew` has the whole jobs that it may still order."""
         with self.lock:
             owner=d.get('owner');car=self.car(owner);op=d.get('op');out={}
-            if op=='state':return dict(state=car.state(),steps=self.steps(owner),inspect=car.inspect(),mine=[b['name'] for b in self.mine(owner)])
+            if op=='state':return dict(state=sight.state(car),steps=self.steps(owner),inspect=sight.report(car),mine=[b['name'] for b in self.mine(owner)])
             if op=='since':return dict(self.since(owner,d.get('mark')),mechanic=self.presence(owner))
-            agent=str(owner).startswith(KEY)
-            if agent:self.heard[self.file(owner).name]=time.monotonic()
+            key=str(owner).startswith(KEY);agent=agent or key
+            if key:self.heard[self.file(owner).name]=time.monotonic()
             if op=='talk':return self.talk(owner,d)
             if op=='write':return dict(message=self.post(owner,'agent' if agent else 'you',d.get('text')))
             if op=='lastdrive':return dict(drive=self.read(owner,'drive',None))
@@ -246,7 +248,7 @@ class Garage(Talk):
             if op=='say':
                 self.file(owner);self.tell(owner,say=' '.join(str(d.get('text','')).split())[:240]);return dict(said=True)
             if op=='look':name,d=look(car);return dict(name=name,look=d,stance=stance(car))
-            if op=='inspect':return dict(inspect=car.inspect())
+            if op=='inspect':return dict(inspect=sight.report(car))
             if op=='keep':return self.keep(owner,d.get('name'),car)
             if op=='drop':return self.keep(owner,d.get('name'))
             if op=='plan':return dict(plan=plan(car,self.order(owner,d)))
@@ -254,14 +256,17 @@ class Garage(Talk):
             many='ops' in d;ops=d['ops'] if many else [{k:v for k,v in d.items() if k not in ('owner','inspect')}]
             if not isinstance(ops,list) or not 0<len(ops)<=2000:raise ValueError('Choose between 1 and 2,000 garage jobs')
             tally=self.tallies.get(self.file(owner).name);who='agent' if agent else 'you';before=car.save();car=Counted(before,car.seed,tally,who);measured=[]
-            changed={'parts':{},'screws':{},'adjusters':{}};done=0
+            changed={'parts':{},'screws':{},'adjusters':{}};done=0;pulls,felt=[],{}
             for x in ops:
                 try:
                     if not isinstance(x,dict) or x.get('op') not in OPS:raise ValueError('Unknown garage operation')
+                    if agent and x['op'] in CREW-set(crew):raise ValueError('Only the owner can call the crew. Do it by hand')
                     # Service and builds perform several workshop operations. A
                     # later adjustment may fail after a part has been replaced.
                     candidate=Counted(car.save(),car.seed,car.tally,who) if x['op'] in ('service','build') else car
+                    turned=x['op'] in ('turn','torque') and x.get('id') in SCREWS;was=tuple(car.screws[x['id']]) if turned else None
                     result=candidate.act(x)
+                    if turned:seen,felt[x['id']]=sight.pull(x,was,short(candidate.screws[x['id']]),result);pulls.append(seen)
                     if 'measured' in result:measured.append(result.pop('measured'))
                     car=candidate
                 except (KeyError,TypeError,ValueError) as e:
@@ -269,13 +274,13 @@ class Garage(Talk):
                     out['error']=str(e);break
                 for k,v in result.pop('changed',{}).items():changed.setdefault(k,{}).update(v)
                 out.update(result);done+=1
-            more=dict(measured=measured) if measured else {}
+            changed=sight.changed(changed,felt);more=dict(measured=measured) if measured else {}
             if done:
                 name=self.file(owner).name;old=self.tallies.get(name);self.tallies[name]=car.tally
                 try:self.save(owner,car)
                 except BaseException:self.tallies[name]=old or {};raise
                 if agent and car.save()!=before:self.worked(owner,before,car.save())
                 more['steps']=self.steps(owner);self.tell(owner,changed if len(json.dumps(changed))<200000 else None,**more)
-            out.update(changed=changed,done=done,**more)
-            if d.get('inspect'):out['inspect']=car.inspect()
+            out.update(changed=changed,done=done,**(dict(pulls=pulls) if pulls else {}),**more)
+            if d.get('inspect'):out['inspect']=sight.report(car)
             return out

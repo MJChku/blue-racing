@@ -3,7 +3,8 @@
 `Log` watches one car tick by tick. testdrive.py reads it after a lap by the built-in driver, human.py after a person has driven.
 """
 import math
-from assembly import CLAMP,CORNERS,PARTS,SCREWS
+from assembly import CORNERS,PARTS
+from sight import covered
 from circuit import LENGTH,section
 PLACES=dict(zip(CORNERS,('front left','front right','rear left','rear right')))
 SPLITS=5                                      # parts of the lap that are timed separately
@@ -42,14 +43,8 @@ class Log:
         if done>=(len(self.times)+1)*LENGTH:self.times.append(round(t-self.last,2));self.last=t
     def events(self,a):
         for e in a.events:
-            if e.startswith(('Off','Hit','Heavy','Lost','Car f','The ')):self.off.append(f'{section(a.s)}: {e}')
+            if e.startswith(('Off','Hit','Heavy','Lost','Car f')):self.off.append(f'{section(a.s)}: {e}')
         a.events.clear()
-    def loosened(self,after):
-        loose=[];begin=self.begin
-        for i,v in after.screws.items():
-            was=begin['screws'].get(i) if isinstance(begin.get('screws'),dict) else None;was=was[1] if was else CLAMP[i]
-            if after.on[SCREWS[i]['part']] and was>0 and v[1]<.98*was:loose.append((v[1]/was,i))
-        return [dict(id=i,clamp_left=round(x,2)) for x,i in sorted(loose)]
     def result(self,a,t,used,**about):
         """The figures of the whole drive, once the assembly has heard of it. `used` is the fuel in litres."""
         after=a.assembly;n=max(1,self.n);km=(a.s-self.start)/1000;share=lambda x:round(x*t/n,1);begin=self.begin
@@ -60,4 +55,4 @@ class Log:
             largest_slide=round(self.slide,1),slide_at=self.where,slides=self.slides,spins=self.spins,
             tyre_temp_max=[round(x) for x in self.peak['tyre']],tyre_temp_min=[round(x) for x in self.low] if km>LENGTH/3000 else None,disc_temp_max=[round(x) for x in self.peak['disc']],coolant_max=round(self.peak['coolant']),oil_max=round(self.peak['oil']),
             tyre_wear=[round(after.worn['tyre.'+c]-w,4) for c,w in zip(CORNERS,self.life)],fuel_used_l=round(used,1),events=self.off[:12],touched=[dict(place=p,kmh=v,road=r) for p,v,r in self.touched[:12]],
-            damaged=[PARTS[i]['name'] for i,h in after.harm.items() if i not in begin.get('harm',{})][:20],loosened=self.loosened(after)[:20])
+            damaged=[PARTS[i]['name'] for i,h in after.harm.items() if i not in begin.get('harm',{}) and not covered(after,i)][:20])

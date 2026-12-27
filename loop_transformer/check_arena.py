@@ -40,10 +40,12 @@ def main(tcp=True):
         assert not done.get('error'),done['error']
         why=refused('start',h['manager']);assert 'cannot start' in why,why
         reason=refused('start',h['manager'],True);assert 'steering_wheel' in reason['parts'] and not reason['damaged'],reason
-        req('garage',b['agent'],do=dict(op='reset'))
+        assert 'Only the owner' in refused('garage',b['agent'],do=dict(op='reset'))
+        wrench=lambda f:min((x for x in book['tools'] if x['reads'] and f['head'] in x['heads'] and f['size'] in x['sizes'] and x['maxTorque']>=f['torque']),key=lambda x:x['maxTorque'])['id']
+        done=req('garage',b['agent'],do=[dict(op='fit',id=part['id'])]+[dict(op='torque',id=n,tool=wrench(nut[n]),target=nut[n]['torque']) for n in part['fasteners']])['garage'];assert not done.get('error'),done
         refused('garage',b['agent'],do=dict(op='nonsense'))
         req('start',h['manager'])
-        assert 'closed' in refused('garage',b['agent'],do=dict(op='reset'))
+        assert 'closed' in refused('garage',b['agent'],do=dict(op='fit',id='tub'))
         req('action',h['agent'],mode='Save fuel',reply='Understood',line=-2,pace=.65)
         req('action',b['agent'],mode='Push',line=2,pace=1)
         heard=[]                                # each answer hands over its radio messages once
