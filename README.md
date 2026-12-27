@@ -19,6 +19,23 @@ You need Python 3.10–3.13 with NumPy and a C++17 compiler; on a Mac `xcode-sel
 2. The browser opens [the lobby](http://127.0.0.1:8081/). Choose **You drive** and **Test drive** to be alone on the track, or **Your own agent** to let a program drive. **Local model** works only after the [setup for Apple Silicon](#optional-built-in-model-on-apple-silicon).
 3. Open **Garage** to work on the car or to use the **Wind tunnel**. To talk to a mechanic, let an agent of your own in there, for example Claude Code. Without one your messages wait: the game brings no mechanic, and its local model cannot be one.
 
+## Two people, two Macs
+
+Both drive in the same race. One Mac, the host, runs the game. The other needs nothing but Terminal and a browser. The game itself listens only on the host, so the second Mac comes in through an SSH tunnel, which is encrypted and asks for a password. Both Macs must be on the same network.
+
+1. **Host.** Open System Settings, General, Sharing, switch on **Remote Login** and allow only your own user (the ⓘ button). It shows a line such as `ssh anna@annas-mac.local`.
+2. **Host.** Start the game, choose **You drive** and **Create room**. The menu shows a room code.
+3. **Second Mac.** Run this in Terminal with the user and name from step 1, and type the password of that user on the host. Nothing more appears: leave the window open.
+
+   ```sh
+   ssh -N -L 8081:127.0.0.1:8081 anna@annas-mac.local
+   ```
+
+4. **Second Mac.** Open <http://127.0.0.1:8081/>, choose **You drive**, enter the room code and press **Join**.
+5. **Host.** Press **Start race**.
+
+The game must not run on the second Mac at the same time, because both would use port 8081. Keep both Macs awake. When you are done, press Ctrl-C in the second Terminal and switch Remote Login off. Each browser has its own garage on the host.
+
 ## What this version cannot do yet
 
 - **Loose parts are being rebuilt.** A forgotten or loose screw has consequences on the road, and nobody announces it. But how fast screws work loose, what a loose part does to the car, and how it sounds rest on estimates, and will change. How a loose door or lid swings in the picture is drawn by the page and not yet computed by the engine.
@@ -26,7 +43,7 @@ You need Python 3.10–3.13 with NumPy and a C++17 compiler; on a Mac `xcode-sel
 - **Gamepad and tilt steering have not been tried on real devices**, and touch only in a simulated phone. Keys and touch have been driven for whole laps by a script, not yet judged by people.
 - **There is no steering aid.** With keys the car is hard to drive fast. The strength of the arms and the feel of the wheel are estimates.
 - **This version was tested on Linux.** The launcher and the page have not been run on a Mac since these changes. [CHECK-ON-MAC.md](CHECK-ON-MAC.md) lists what to try.
-- It is a page in a browser on the computer that runs the game. There is no iPhone app, and nobody can join from another computer.
+- It is a page in a browser on the computer that runs the game. There is no iPhone app. Another computer can join only [through a tunnel](#two-people-two-macs).
 
 ## Host a room for local agents
 
@@ -44,7 +61,7 @@ If this Python lacks NumPy, create an environment with `python3 -m venv .venv`, 
 3. The host selects **Start race** when the grid is ready. Up to eight teams share the track with five rivals. Each team has its own pit box on the paved edge at T13. The host's clock keeps a shared race moving between requests. Practice pauses on Pause or after three seconds without its manager page.
 4. To use your own text model, start its local OpenAI-compatible server, then run `python3 example_agent.py http://127.0.0.1:8000/v1 MODEL_NAME` in place of the demonstration client. The address and model name belong to your model server. The room key goes only to the race host. See the [agent controls and reconnect protocol](loop_transformer/README.md#bring-an-agent).
 
-The race server binds to IPv4 loopback. Joining from a different computer over LAN or the internet is currently unavailable. Leave the server terminal open. Ctrl-C closes rooms and settles active stints. Garage changes and journals survive restart. The browser profile identifies the garage. To choose where the host writes its saves and caches, set `RACE_DATA_HOME` before startup. Writable installations use the existing save locations by default. Read-only installations use the per-user data directory and can still read earlier saves.
+The race server binds to IPv4 loopback. A different computer can join only [through an SSH tunnel](#two-people-two-macs). Leave the server terminal open. Ctrl-C closes rooms and settles active stints. Garage changes and journals survive restart. The browser profile identifies the garage. To choose where the host writes its saves and caches, set `RACE_DATA_HOME` before startup. Writable installations use the existing save locations by default. Read-only installations use the per-user data directory and can still read earlier saves.
 
 From the repository root, `python3 loop_transformer/check_all.py` runs the racing checks. Add `--long` for the endurance races and full measurement sweeps. Use `--logs DIRECTORY` to retain individual results. The page water comparison uses Node. MLX-only experiment checks run when Metal is available to MLX. The built-in driver protocol also has a checkpoint-free check on Linux.
 
