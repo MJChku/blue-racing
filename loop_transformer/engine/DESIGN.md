@@ -170,11 +170,12 @@ As built: `joints()` keys look like `link_in.4`, and `joint_array()` gives the e
 - Shapes marked `extra` in a group are drawn but do not count towards the part's size and balance.
 - `piston_area` is one bank of a caliper. Line pressure on it presses each of the two pads, and the disc has two rubbing faces, so the brake torque is `2 mu p A r`.
   The engine does the doubling; the assembly must not.
-- `ready` needs a load path: every joint from the wheels, the engine and the steering to the tub must carry its weight and 1 g in each direction with the fasteners that hold
+- `ready` says only that the car can move: every joint from the wheels, the engine and the steering to the tub must carry the standing car with the fasteners that hold
   (`unsupported()`, forces shared by least squares). Rubber engine mounts take no moment, so at least three must hold. A head that does not hold cranking compression refuses too. Finger tight only warns.
 - `wear()` takes 3 or 6 numbers per joint: peak N, slip m, separated, then lowest axial, highest axial (positive pulls the faces apart) and highest shear in N.
   Clamp on the faces falls by 80 % of the axial load; shear beyond their friction slides them and unwinds the screws. The bolt feels the other 20 %, or everything once the faces part;
   that swing uses up fatigue life (VDI 2230 limit, Miner sum) at an assumed 4 cycles per second. `state().fatigue` lists the share used per screw; `inspect` and `service` replace from half, and at 1 the screw breaks.
+  With screws missing the load acts beside those that are left, and `engine_lever()` says how much harder it pulls at the worst of them (Shigley's eccentric bolt group).
 - `mount_rate` is the mean of the four engine mounts while the field has one place. With `X(mount_rate,4)` the assembly sends front left, front right, rear left, rear right, and `X(mount_pos,12)` where they stand.
 - Gear teeth pit in about 60 h; a magnesium case or thin oil shortens that. `battery_minutes` in the sheet is how long the car runs without its alternator.
 

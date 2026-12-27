@@ -721,6 +721,14 @@ Joints of the engine that hold at a tenth: caliper bolts, wing and wing posts, d
 
 `car_adjust` hands the changed car to the engine while it drives: engine map, clutch, cooling, brakes, seals, rod lengths and air forces. Position, speed, temperatures and wear stay as they are. Masses change at the next stop.
 
+## Hands and feel
+
+**Hands (`hands.cpp`).** `car_hands(car, {push, throttle, brake})` puts a person at the controls. `push` goes from -1 to 1 and is the share of what two arms can do. The arms have 20 N·m at the rim. Their force falls with the speed at which they shorten and rises to 1.3 times when the wheel pulls them (Hill's law, 20 rad/s without load), they damp the wheel with 1 N·m·s/rad, and muscles need 0.06 s. Steering wheel and arms have 0.10 kg m², the column 0.35 N·m of friction. A key or full stick is an all-or-nothing push that grows with 1.2 per second, faster while the arms are already working, and fades in 0.2 s. Against them stands the steering torque that the tyres and the pinion give, less the help of the steering motor (`steer_assist`), which ends where the motor's rack speed ends. A foot goes down in 1/6 to 1/7 s. All of these are estimates from the ranges in ergonomics tables, not measurements of one person. The law sees no road, no line and no slip angle.
+
+**Feel (`feel.cpp`, `feel.def`).** `car_feel(car)` gives what a person in the car notices: torque and force at the wheel, how the rim and the seat shake (m/s² or N·m, and Hz), and for every joint with play the power of its blows in W and their rate in Hz. `engine_blows(mass, slide, room)` gives the same for loose parts that no joint knows (`slack.py`). Sound, gamepad and picture only read these numbers. The page gets them as `car.feel`; other loose things belong into the list `knocks` there, `[left, up, ahead, W, Hz, kg]`, built in `Car.feel_data` of `arena.py`.
+
+**Levers (`levers.cpp`).** `engine_lever()` is the elastic method for eccentric bolt groups. Of six door bolts the two at the striker carry the door 0.8 m beside them, so they hold 1.5 % of what all six hold. The law takes the part as rigid and all screws of a group as equal.
+
 ## Wind tunnel
 
 **Balance.** `tunnel.cpp` holds the car over a belt; struts fix its place and heading and leave heave, pitch and roll to the springs. A moving car in still air and a held car in moving air meet the same `Car::aero`. The standard car at 250 km/h gives 2,047 N of drag, 925 N of downforce in front and 2,307 N at the rear; driving at that speed over a flat plate it gives 2,047, 925 and 2,306 N. The engine turns nothing here, the belt drives the wheels.
