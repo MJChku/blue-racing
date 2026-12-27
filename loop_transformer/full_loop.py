@@ -32,6 +32,7 @@ class PackedKV(QuantizedKVCache):
 
 
 class FullLoop:
+    cacheless = False
     version = "qwen35-full-loop-v1"
     id = "loop-qwen35-2b"
 
@@ -64,6 +65,9 @@ class FullLoop:
         return ids, None
 
     def make_cache(self, passes=2):
+        if self.cacheless:
+            if passes!=2:raise ValueError("Live inference always runs two passes")
+            return [None,None]
         return [[PackedKV() if isinstance(entry, KVCache) else entry
                  for entry in self.network.language_model.make_cache()] for _ in range(passes)]
 
@@ -71,6 +75,7 @@ class FullLoop:
     def memory(cache):
         kv = recurrent = 0
         for visit in cache:
+            if visit is None:continue
             for item in visit:
                 if isinstance(item, PackedKV):
                     kv += item.nbytes
@@ -92,6 +97,7 @@ class FullLoop:
                 residual = mx.fast.rms_norm(hidden, None, 1e-6)
                 x = base + (self.feedback * rms * residual).astype(base.dtype)
             hidden = self.stack(tokens, cache=visit, input_embeddings=x)
+        if self.cacheless:return hidden
         used, _ = self.memory(cache)
         length = cache[0][self.stack.fa_idx].offset
         if used > length * BUDGET:
@@ -107,14 +113,14 @@ class FullLoop:
         rng = np.random.default_rng(seed)
         for _ in range(limit):
             scores = self.logits(ids, cache, visual)
-            visual = None
+            if not self.cacheless:visual = None
             if temperature:
                 scores = scores + temperature * mx.array(rng.gumbel(size=scores.shape), mx.float32)
             token = int(mx.argmax(scores).item())
             if token in self.stop:
                 return
             yield token
-            ids = [token]
+            ids = ids+[token] if self.cacheless else [token]
 
     def see(self, image, prompt, limit=64, passes=2):
         from camera_encoder import Camera

@@ -63,3 +63,15 @@ Run these commands from loop_transformer after [setup](../README.md). Use a quie
 [fast7.json](fast7.json) contains warmed, isolated strategy calls. The baseline [seven.json](seven.json) includes reading the instruction tokens every time and computing the whole vocabulary. Prefix reuse, a smaller head and revised instructions all changed. These are development results and should not be attributed solely to the new weights. The steering readout in [camera7.json](camera7.json) was tuned on those 24 views.
 
 For a separate HTTP test, start Race.command, then run `.venv/bin/python ../loop_benchmark/live7.py .cache/calibration`. It uses a temporary practice team with its own saved events. [live7.json](live7.json) includes cold start, 12 subsequent images and four radio requests. [live7-pressure.json](live7-pressure.json) is an earlier run under severe memory pressure. It illustrates why the median is not a latency guarantee. Model decisions take effect before a complete reply arrives.
+
+## Fixed two-pass online updates
+
+The current 8081 implementation removes attention KV storage. Historical cached timings above and the old audit JSON predate the change. Run the tests below from loop_transformer. The offline replay uses an isolated temporary database and observes 48 chronological samples 20 m apart. It compares frozen predictions and online predictions on the same camera features. Direction is the sign of the closest curvature class. Only passed points can supply training targets.
+
+```sh
+.venv/bin/python -B -m unittest test_private_weights
+NODE_PATH="$PWD/.cache/calibration/node_modules" node ../loop_benchmark/private_frames.mjs .cache/private_frames
+.venv/bin/python ../loop_benchmark/private_driver.py .cache/private_frames
+```
+
+For the [live check](private_live.json), start the simulator and run `.venv/bin/python ../loop_benchmark/private_live.py .cache/private_frames`. The script creates a new test driver. The [offline replay](private_driver.json) measures direction accuracy and mean absolute curvature error in inverse metres. Its repeated samples are correlated and cover less than a kilometre of the course. The scripts never export private weights.

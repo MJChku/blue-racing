@@ -18,7 +18,8 @@ from arena import Arena
 from driver_policy import traffic
 from camera7 import Racing7
 import radio_model
-from circuit import circuit
+from circuit import circuit,bend as circuit_bend,index as circuit_index
+from private_weights import PrivateStore,BYTES
 from road_head import direction, BENDS
 
 WEB = Path(__file__).resolve().parent / "race"
@@ -59,7 +60,7 @@ class Driver(FullLoop):
 
     direction = direction
 
-    def decide(self, data, apply_strategy=None, apply_turn=None):
+    def decide(self, data, apply_strategy=None, apply_turn=None, learning=None):
         result=dict(driver='loop7-radio',vision_blocks=48,language_blocks=56)
         message=str(data.get('message','')).strip()[:320]
         mode=MODES.index(data['mode'])
@@ -82,7 +83,11 @@ class Driver(FullLoop):
             if frame.size != (320,192):
                 raise ValueError("Camera must be 320 by 192")
             visual=self.camera(frame)
-        road=self.racer.road(visual)
+        step=self.personal.begin(*learning) if learning else None
+        road=self.racer.road(visual,step)
+        if step is not None:
+            step.finish(road,lambda past:int(np.argmin(abs(BENDS-circuit_bend[circuit_index(past)]))))
+            result.update(weight_updates=step.w.version,private_bytes=BYTES,kv_bytes=0)
         result.update(camera_ms=round((time.monotonic()-camera_start)*1000,1),
                       road=road.tolist(),curvature=float(road@BENDS))
         if apply_turn:apply_turn(result['curvature'])
@@ -109,9 +114,12 @@ class Driver(FullLoop):
 
 
 class LiveDriver(Driver):
-    def __init__(self):
+    cacheless=True
+    version='fixed2-private-v1'
+    def __init__(self,store=None):
         super().__init__()
         self.racer=Racing7()
+        self.personal=store or PrivateStore()
 
     def strategy(self,message,passes=2):
         return self.racer.strategy(message)
@@ -127,7 +135,8 @@ class Console(Handler):
             if self.local():
                 self.reply(200,dict(steering="loop7-radio",strategy="loop7-radio",
                     vision="qwen35-2b",speech=self.server.model.id,vision_visits=2,language_visits=2,
-                    vision_layers=24,language_layers=28,prefix_bytes=self.server.model.racer.prefix_bytes))
+                    vision_layers=24,language_layers=28,private_weight_bytes=BYTES,
+                    attention_cache=False,online_update="delayed-delta-v1",prefix_bytes=self.server.model.racer.prefix_bytes))
             return
         if path=="/circuit":
             if self.local():self.reply(200,circuit())
@@ -174,6 +183,8 @@ class Console(Handler):
                 msg=str(data.get('message','')).strip()[:320]
                 if msg: room.log(a,'manager',msg)
                 data['mode']=a.mode
+                learning=(a.owner,room.race,a.s,room.t) if (
+                    not a.pause and a.finish is None and room.run=='racing') else None
                 data['telemetry']=dict(speed=a.v*3.6,fuel=a.fuel,remaining=2-a.s/20832,life=a.life,
                     temp=a.temp,stress=a.stress,lap=1+int(a.s//20832),laps=2,grip=1,
                     tyreLaps=max(0,(a.life-20)/a.loss),range=a.fuel/a.use)
@@ -189,7 +200,7 @@ class Console(Handler):
                     a.turn=bend
                     a.last=time.monotonic()
             with self.server.inference:
-                result=self.server.model.decide(data,apply_strategy,apply_turn)
+                result=self.server.model.decide(data,apply_strategy,apply_turn,learning)
             with arena.lock:
                 if result.get('reply'):room.log(a,'driver',result['reply'])
             result['ms']=round((time.monotonic()-start)*1000)

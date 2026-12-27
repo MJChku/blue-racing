@@ -13,7 +13,7 @@ def complete(model,text,limit=24):
     if len(ids)+limit>2048:raise ValueError('Input too long')
     generated=[]
     for _ in range(limit):
-        h=model.hidden(ids,[None,None])
+        h=model.hidden(ids)
         scores=mx.quantized_matmul(h,*(out['lm_head.'+k] for k in ('weight','scales','biases')),
                                   transpose=True,group_size=64,bits=4)
         tok=int(mx.argmax(scores).item())

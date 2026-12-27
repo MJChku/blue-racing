@@ -9,7 +9,7 @@ from camera_encoder import Camera
 from loop7 import ROOT, TARGET, RadioLoop7
 from road_head import normalize, BENDS
 
-def features(model,visual):
+def features(model,visual,step=None):
     # Keep the horizon and tarmac. Average neighboring columns into eight
     # visual tokens, then zero-extend each 2048-vector to the 7B width.
     x=visual.reshape(6,10,-1)[2:4,1:9].reshape(2,4,2,2048).mean(2).reshape(1,8,2048)
@@ -18,6 +18,9 @@ def features(model,visual):
     ids=mx.zeros((1,8),mx.int32)
     h=model.stack(ids,input_embeddings=base)
     feedback=mx.fast.rms_norm(h,model.gate,1e-6)
+    if step is not None:
+        update=step.feedback(np.asarray(h.astype(mx.float32)))
+        feedback=feedback+mx.array(update,feedback.dtype)
     h=model.stack(ids,input_embeddings=base+.02*feedback)
     return np.asarray(mx.concatenate([x.reshape(-1),h.reshape(-1)]).astype(mx.float32))
 
@@ -40,9 +43,11 @@ class Racing7(RadioLoop7):
         with np.load(TARGET/'camera.npz') as head:
             self.center=head['center']
             self.projection=head['projection']
-    def road(self,visual):
-        scores=self.projection@combined(features(self,visual)-self.center)
-        probs=np.exp(28*(scores-scores.max()))
+    def road(self,visual,step=None):
+        scores=self.projection@combined(features(self,visual,step)-self.center)
+        logits=28*scores
+        if step is not None:logits=logits+step.w.logits(step.x)
+        probs=np.exp(logits-logits.max())
         return probs/probs.sum()
 
 if __name__=='__main__':

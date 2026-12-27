@@ -38,3 +38,7 @@ Older model and media experiments are included as source. Their generated files,
 ## Data and third-party code
 
 [Track coordinates](loop_transformer/race/nordschleife.json) © OpenStreetMap contributors, distributed under [ODbL 1.0](https://www.openstreetmap.org/copyright). The [Wan code](loop_transformer/vendor/wan/) comes from Apple's MLX examples under its included MIT license and is separate from the driving model. The checkpoint is available from [MLX Community](https://huggingface.co/mlx-community/Qwen3.5-2B-4bit).
+
+## Private driver state
+
+The local 8081 driver now runs two fixed passes without retaining attention KV. It learns two small, profile-specific weight matrices from consecutive camera observations and bends already passed. Keep .cache and weights local. See [the update rule](loop_transformer/private_weights.py) and [replay procedure](loop_benchmark/README.md).

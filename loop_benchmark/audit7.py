@@ -36,7 +36,7 @@ def verify(model):
         return call(layer,x,*args,**kwargs)
     tokens=model.encode("Report current tyre condition before the next corner.")
     with patch.object(cls,'__call__',trace):
-        logits=model.forward(tokens,[None,None])
+        logits=model.forward(tokens)
         mx.eval(logits)
     assert visits==list(range(28))*2
     x,y=[np.asarray(a.astype(mx.float32)) for a in inputs]
@@ -46,7 +46,7 @@ def verify(model):
     saved=model.gate
     try:
         model.gate=mx.zeros_like(saved)
-        ablated=model.forward(tokens,[None,None])
+        ablated=model.forward(tokens)
         diff=float(mx.max(mx.abs(logits-ablated)).item())
     finally:
         model.gate=saved

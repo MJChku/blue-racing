@@ -1,0 +1,26 @@
+{
+  "warm_median": 296.6,
+  "camera_ms": [
+    2732.8,
+    391.5,
+    300.5,
+    281.1,
+    275.9,
+    298.5,
+    296.6,
+    291.1
+  ],
+  "updates": 6,
+  "Save fuel": {
+    "mode": "Save fuel",
+    "strategy_ms": 1217.0,
+    "total_ms": 4324,
+    "reply": "\"Switching to fuel-saving mode now.\""
+  },
+  "Stress check": {
+    "mode": "Save fuel",
+    "strategy_ms": 2011.4,
+    "total_ms": 5355,
+    "reply": "My stress level is moderate at 54%."
+  }
+}
