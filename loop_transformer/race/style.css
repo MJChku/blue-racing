@@ -78,3 +78,5 @@ body:has(#result:not([hidden])) :is(#alert,#notes,.cluster,.timing,.where){displ
 .thumbs #bar button{padding:7px 9px;font-size:12.5px}.thumbs .where{left:50%}
 @media(max-height:480px){.thumbs .timing{left:auto;right:var(--edge);top:calc(var(--edge) + 42px);transform:none;gap:18px}.thumbs .timing strong{font-size:17px}.thumbs .where{top:var(--edge);left:34%}.thumbs .place strong{font-size:34px}.thumbs #map{top:calc(var(--edge) + 48px)}}
 @media(max-width:720px){.person .timing{left:var(--edge);gap:12px}.person .where{left:50%}.thumbs .place{display:none}#hand{order:-1}}
+@media(max-width:480px){.thumbs #more{display:none}.thumbs #bar button{white-space:nowrap;padding:7px 8px;font-size:12px}}
+#test b{white-space:nowrap}
