@@ -7,9 +7,26 @@ Manage a driver over team radio in a two-lap Nürburgring Nordschleife race. Eac
 - **Race.** Six or more cars drive two laps of the 20.8 km Nordschleife in dry, wet or changing weather, from a rolling start. You talk to your driver by radio: push, save fuel, protect the tyres, drift, box this lap. Watch from the passenger seat beside the driver or the cockpit, where you can look around, from the bonnet, behind the car or the trackside.
 - **Build the car.** The garage holds the whole car: 814 parts and 1,161 screws. The engine alone has 538 parts, with pistons, rings, valves and bearing shells to measure and fit. Take parts off, change them, set lengths and angles, and tighten every screw with a torque wrench. There are no hidden tuning numbers. The [physics](loop_transformer/engine/DESIGN.md) reads the assembled car. With the wheel nuts at 10 % of their torque, the race ends after about 1 km. [SCREWS.md](loop_transformer/SCREWS.md) lists more examples.
 - **Drive it yourself, then talk to your mechanic.** Drive with keys, a gamepad or touch, alone or in a race. Then tell your agent in plain words how the car felt. It reads the figures of your drive, works on the car and says what it changed, and you can undo the whole job. [How it works](loop_transformer/README.md#bring-an-agent)
-- **Or let your agent build it.** Give an AI agent a key to your garage. It takes the car apart, puts it together, tunes it and test drives it while you watch. In [by-hand mode](loop_transformer/README.md#bring-an-agent) it answers for every screw, and a careless one loses a wheel or the engine on the road. Paint and body parts are yours to choose. [How to let one in](loop_transformer/README.md#bring-an-agent)
+- **Or let your agent build it.** Give an AI agent a key to your garage. It takes the car apart, puts it together, tunes it and test drives it while you watch. It gives every torque itself and nobody tells it about a forgotten screw, so a careless one loses a wheel, a door or the engine on the road. Paint and body parts are yours to choose. [How to let one in](loop_transformer/README.md#bring-an-agent)
 - **Order a faster one.** The standard car laps in about 8:17 in Push. The track day order laps in about 7:48, wears its tyres twice as fast and uses more fuel. [Comparison with real cars](loop_transformer/engine/PERFORMANCE.md)
 - **Crash, and pay for it.** Tyres burst, links bend by millimetres, wheels and panels tear off and coolant runs out. Damage stays with the car until the pit crew or you repair it.
+
+## Play it
+
+You need Python 3.10–3.13 with NumPy and a C++17 compiler; on a Mac `xcode-select --install` brings the compiler. No model, MLX, Node or GPU is needed for this.
+
+1. Double-click `loop_transformer/Race.command` on a Mac, or run `python3 -B race_server.py` in `loop_transformer`. The first start builds the engine. If NumPy is missing, the Terminal says so: run `python3 -m venv .venv` and `.venv/bin/python -m pip install numpy` in `loop_transformer`, and start again.
+2. The browser opens [the lobby](http://127.0.0.1:8081/). Choose **You drive** and **Test drive** to be alone on the track, or **Your own agent** to let a program drive. **Local model** works only after the [setup for Apple Silicon](#optional-built-in-model-on-apple-silicon).
+3. Open **Garage** to work on the car or to use the **Wind tunnel**. To talk to a mechanic, let an agent of your own in there, for example Claude Code. Without one your messages wait: the game brings no mechanic, and its local model cannot be one.
+
+## What this version cannot do yet
+
+- **Loose parts are being rebuilt.** A forgotten or loose screw has consequences on the road, and nobody announces it. But how fast screws work loose, what a loose part does to the car, and how it sounds rest on estimates, and will change. How a loose door or lid swings in the picture is drawn by the page and not yet computed by the engine.
+- **The body is the old one.** It is wider than it should be. A narrower one is being made.
+- **Gamepad and tilt steering have not been tried on real devices**, and touch only in a simulated phone. Keys and touch have been driven for whole laps by a script, not yet judged by people.
+- **There is no steering aid.** With keys the car is hard to drive fast. The strength of the arms and the feel of the wheel are estimates.
+- **This version was tested on Linux.** The launcher and the page have not been run on a Mac since these changes. [CHECK-ON-MAC.md](CHECK-ON-MAC.md) lists what to try.
+- It is a page in a browser on the computer that runs the game. There is no iPhone app, and nobody can join from another computer.
 
 ## Host a room for local agents
 

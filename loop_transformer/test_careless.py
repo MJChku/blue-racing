@@ -88,6 +88,25 @@ class Runs(unittest.TestCase):
         w,i=world(A.Assembly());a=drive(w,i,2.);s=A.Assembly().spec();s['clutch_torque']=[0.];s['mass']=[900.];w.car_adjust(i,s);b=w.car_state(i)
         for k in ('position','velocity','angular_velocity','quaternion','rpm','coolant_temp'):self.assertEqual(a[k],b[k],k)
         c=drive(w,i,1.);self.assertGreater(c['rpm'],b['rpm'])                 # the engine spins up, nothing drives
+class Heard(unittest.TestCase):
+    """What a person notices of loose parts comes from the engine, and a whole car sends nothing."""
+    def felt(self,out,seconds=6.):
+        import tempfile;from pathlib import Path;from arena import Room,Journal
+        car=A.Assembly()
+        for i in out:car.screws[i][:]=[0.,0.,0.,1.]
+        with tempfile.TemporaryDirectory() as t:
+            room=Room(True,Journal(Path(t)/'t.db'),'Dry');a=room.join('T','a'*40,False,assembly=car);room.place(a);room.laps=2;room.run='racing'
+            while room.t<seconds:room.step()
+            return a.feel_data()['feel'],list(a.events)
+    def test_a_pad_without_its_pin_rattles(self):
+        f,said=self.felt(['pad_inner.fl.pin']);self.assertEqual(said,[]);self.assertEqual(len(f['knocks']),1)
+        left,up,ahead,watts,rate,kg=f['knocks'][0];self.assertGreater(left,.5);self.assertGreater(ahead,1.);self.assertGreater(watts,1e-3);self.assertGreater(rate,1.);self.assertLess(kg,1.)
+    def test_a_whole_car_is_quiet(self):
+        f,_=self.felt([]);self.assertEqual(f['knocks'],[]);self.assertTrue(all(0<x<8 for x in f['seat']),f)
+    def test_blows(self):
+        """1 kg that slides 0.1 m/s between stops 1 mm apart: 100 blows a second at .2 m/s, .75 of .02 J each."""
+        self.assertAlmostEqual(E.blows(1.,.1,.001)[1],100.,places=6);self.assertAlmostEqual(E.blows(1.,.1,.001)[0],1.5,places=6)
+
 class Links(unittest.TestCase):
     def test_a_loose_tube_unscrews(self):
         car=car_with(lambda s:s['part']=='upper_front.fl' and 'lock' in s['id'],.01);row={j:[0.,0.,0.,0.,0.,0.] for j in A.JOINTS};row['link_in.2']=[3000.,.05,0.,0.,0.,3000.];was=car.set['length_upper_front.fl'];n=0
