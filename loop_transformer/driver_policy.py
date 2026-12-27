@@ -5,6 +5,7 @@ def predict(room,driver,pace,steps=52):
     future=copy(room)
     future.cars=[]
     future.journal=None
+    future.fine=False
     future.log=lambda *args: None
     for other in room.cars:
         if other.finish is not None or abs(other.s-driver.s)>135:continue

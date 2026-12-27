@@ -1,6 +1,7 @@
 """Authoritative local race rooms. No browser can submit a position or elapsed time."""
 import math, secrets, time, threading
-from circuit import LENGTH, bend, index, section, np
+from circuit import LENGTH, STEP, bend, slope, crest, index, section, np
+from vehicle import Chassis, GRIP, DOWN, MASS, G, FATAL, LENGTH_CAR, collide, lateral_limit, steer_for, warmth
 from long_memory import Journal
 
 LAPS=2
@@ -9,12 +10,18 @@ COLORS=['#cefa49','#fd6253','#51b8ff','#ffbd42','#ae8aff','#3ae7b2','#fe84cf','#
 def clip(v,a,b):return min(max(v,a),b)
 def secret():return secrets.token_hex(20)
 # Brake envelope in m/s, including an approach to the next bend.
-limit=np.sqrt(19.0/np.maximum(abs(bend),.0001)).clip(18,92)
-for _ in range(95):
-    limit=np.minimum(limit,np.sqrt(np.roll(limit,-1)**2+2*14*4))
+CORNER=.84*GRIP
+limit=np.sqrt(CORNER*G/np.maximum(abs(bend)-CORNER*DOWN/MASS,.0012)).clip(12,92)
+for _ in range(12):
+    load=(1+limit**2*crest/G).clip(.55,1.2)
+    limit=np.minimum(limit,np.sqrt(CORNER*G*load/np.maximum(abs(bend)-CORNER*DOWN/MASS,.0012))).clip(12,92)
+for _ in range(140):
+    slowing=(.50*GRIP*G+G*slope).clip(4)
+    limit=np.minimum(limit,np.sqrt(np.roll(limit,-1)**2+2*slowing*STEP))
 limit=limit.tolist()
+BEND,SLOPE,CREST=bend.tolist(),slope.tolist(),crest.tolist()
 
-class Car:
+class Car(Chassis):
     def __init__(self,name,slot,owner=None,external=False):
         self.name,self.owner,self.external=name,owner,external
         self.id=secret()[:10]
@@ -32,7 +39,7 @@ class Car:
         self.s=115.-self.slot*10
         self.y=1.65*(-1)**self.slot
         self.yaw=self.steering=self.gas=self.brake=self.turn=self.line=0.
-        self.v=41.
+        self.reset_chassis(41.)
         self.mode='Balanced'
         self.temp,self.life,self.fuel,self.stress=82.,100.,39.,22.
         self.use,self.loss=17.,31.
@@ -40,6 +47,7 @@ class Car:
         self.lapstart=0.
         self.best=None
         self.incidents=0
+        self.strayed=False   # report each excursion once
         self.cool=-10
         self.pause=False
         self.note=''
@@ -48,15 +56,19 @@ class Car:
         self.events.clear()
         self.messages.clear()
     def public(self):
-        return dict(id=self.id,name=self.name,s=self.s,y=self.y,v=self.v,color=self.color,brake=self.brake,
+        return dict(id=self.id,name=self.name,s=self.s,y=self.y,v=self.v,yaw=self.yaw,steering=self.steering,gear=self.gear,
+                    roll=self.roll,pitch=self.pitch,body=self.body,wrecked=self.wrecked,offroad=self.offroad,color=self.color,brake=self.brake,
                     human=bool(self.owner),finish=self.finish,incidents=self.incidents)
     def data(self):
-        return dict(self.public(),yaw=self.yaw,steering=self.steering,gas=self.gas,mode=self.mode,
+        return dict(self.public(),gas=self.gas,rpm=self.rpm,slope=self.slope,
+                    ax=self.ax,ay=self.ay,
+                    loads=self.loads,temps=self.temps,engine=self.engine,suspension=self.suspension,impact=self.impact,mode=self.mode,
                     fuel=self.fuel,life=self.life,temp=self.temp,stress=self.stress,turn=self.turn,
                     lapStart=self.lapstart,best=self.best,usage=self.use,wear=self.loss,section=section(self.s),
                     memory=sorted(self.caution),line=self.line,external=self.external,note=self.note)
 
 class Room:
+    fine=True   # forecasts switch to the coarse step
     def __init__(self,solo,journal):
         self.code=secrets.token_hex(3).upper()
         self.solo,self.journal=solo,journal
@@ -86,16 +98,20 @@ class Room:
             if a.finish is None:return (1,-a.s)
             return (0,a.finish) if a.s>=LAPS*LENGTH else (2,-a.s)
         return sorted(self.cars,key=rank)
-    def incident(self,a,what):
-        if self.t-a.cool<3:return
+    def incident(self,a,what,closing=0.):
+        """Log an incident. The collision model has already applied its forces and damage."""
+        if self.t-a.cool<3 and closing<4:return
         a.incidents+=1
         a.cool=self.t
-        a.stress=min(100,a.stress+21)
-        a.v*=.78
-        a.life=max(0,a.life-1.1)
+        a.stress=min(100,a.stress+10+4*closing)
         a.note=what+' · '+section(a.s)
-        a.events.append(a.note)
-        self.log(a,'incident',a.note+' at '+str(round(a.v*3.6/.78))+' km/h')
+        text=a.note
+        if closing>1.2:
+            text+=f' · {closing*3.6:.0f} km/h impact'
+            if a.engine>.15:text+=f' · engine {100-round(75*a.engine)}%'
+            if a.suspension>.15:text+=f' · suspension {100-round(100*a.suspension)}%'
+        a.events.append(text)
+        self.log(a,'incident',a.note+' at '+str(round(a.v*3.6))+' km/h')
     def tick(self,now):
         elapsed=clip(now-self.last,0,.75)
         self.last=now
@@ -110,15 +126,17 @@ class Room:
         if all(a.finish is not None for a in self.cars if a.owner):self.run='finished'
     def step(self,a,dt,now):
         i=index(a.s)
-        k=float(bend[i])
+        k=BEND[i]
         top,effort=MODES[a.mode]
-        grip=clip(1.04-.0025*abs(a.temp-92)-.002*(100-a.life),.64,1.04)
-        safe=limit[i]*math.sqrt(grip*effort)
+        worn=1-.0016*(100-a.life)
+        grip=worn*sum(map(warmth,a.temps))/4*(1-.35*a.suspension)
+        safe=min(limit[i],limit[index(a.s+a.v*.22)])*math.sqrt(grip*effort)
         predicted=abs(a.turn)
-        goal=min(top,safe,math.sqrt(26*effort/max(.001,predicted)))*a.skill*a.pace
+        goal=min(top,safe,math.sqrt(15*effort/max(.001,predicted)))*a.skill*a.pace*(1-.2*a.engine)
         if a.caution and section(a.s) in a.caution:goal*=.93
         if now-a.last>3 or a.fuel<=0 or a.life<=0:goal=0.
         target=a.line if a.external else clip(-.9*math.tanh(90*k)+a.turn*140,-2.7,2.7)
+        before=math.floor(a.s/LENGTH)
         near=min((b for b in self.cars if b is not a and b.finish is None and 0<b.s-a.s<60),
                  key=lambda b:b.s,default=None)
         if near:
@@ -127,47 +145,45 @@ class Room:
                 target=-2.5 if near.y>=0 else 2.5
             if abs(a.y-near.y)<2.15 and gap<17:
                 goal=min(goal,max(0,near.v+(gap-9)*1.6))
-        # Lateral tyre force is shared between following the arc and changing lanes.
-        side=clip(5*(target-a.y)-3.8*a.v*math.sin(a.yaw),-7,7)
-        maxg=(16+.0028*a.v*a.v)*grip
         manual=a.direct if now-a.last<1 else None
         if a.direct is not None and manual is None:goal=0.
-        demand=a.v*a.v*math.tan(manual[0])/2.9 if manual else a.v*a.v*k+side
-        lateral=clip(demand,-maxg,maxg)
-        a.steering=math.atan(2.9*lateral/max(16,a.v*a.v))
-        a.gas=clip((goal-a.v)*.24+.18,0,effort) if goal>0 else 0
-        a.brake=clip((a.v-goal)*.16,0,1)
         if manual:
-            a.gas,a.brake=manual[1:]
-        accel=min(11,530/max(25,a.v))*a.gas-18*a.brake-.00084*a.v*a.v-.22
-        a.v=clip(a.v+accel*dt,0,93)
-        a.yaw=clip(a.yaw+(lateral/max(a.v,3)-k*a.v)*dt,-.32,.32)
-        a.y+=a.v*math.sin(a.yaw)*dt
-        if abs(a.y)>5.05:
+            steer,a.gas,a.brake=manual
+        else:
+            steer=steer_for(a,k,BEND[index(a.s+a.v*.12)],target)
+            a.gas=clip((goal-a.v)*.30+.22,0,min(1,.35+.65*effort)) if goal>0 else 0
+            a.brake=clip((a.v-goal-.2)*.40,0,1)
+            # Trail braking: pedals use only the grip the corner leaves over.
+            spare=math.sqrt(max(.03,1-min(1,max(abs(a.ay),a.v*a.v*abs(k))/(.98*lateral_limit(a.v,grip)*min(1,a.load)))**2))
+            a.brake=min(a.brake,.80*spare);a.gas=min(a.gas,.12+spare)
+        a.drive(dt,steer,a.gas,a.brake,k,SLOPE[i],CREST[i],worn,self.fine)
+        struck=a.rail(k)
+        if struck>.4:self.incident(a,'Hit the barrier',struck)
+        elif a.offroad>=2 and not a.strayed:
+            a.strayed=True
             self.incident(a,'Off track')
-            a.y=math.copysign(4.95,a.y)
-            a.yaw=-math.copysign(.055,a.y)
-        if near and gap<4.5 and abs(a.y-near.y)<1.95:
-            self.incident(a,'Contact with '+near.name)
-            a.s=near.s-4.6
-            a.v=min(a.v,near.v)
-        before=math.floor(a.s/LENGTH)
-        a.s+=a.v*math.cos(a.yaw)*dt
-        work=(lateral/maxg)**2+.68*a.brake+.26*a.gas
+        if a.offroad==0:a.strayed=False
+        for b in self.cars:
+            if b is a or b.finish is not None or abs(b.s-a.s)>=LENGTH_CAR:continue
+            struck=collide(a,b)
+            if struck>.4:
+                self.incident(a,'Contact with '+b.name,struck)
+                self.incident(b,'Contact with '+a.name,struck)
+        work=min(1.2,abs(a.ay)/lateral_limit(a.v,grip))**2+.68*a.brake+.26*a.gas
         burn=.002+.052*a.gas+.016*(a.v/65)**2
-        wear=.014+.123*work+.006*max(0,a.temp-112)
+        wear=.012+.098*work+.006*max(0,a.temp-112)
         a.fuel=max(0,a.fuel-dt*burn)
         a.life=max(0,a.life-dt*wear)
-        a.temp+=(69+51*work-a.temp)*dt*.15
+        a.temp=sum(a.temps)/4
         a.stress=clip(a.stress+(13+65*work+8*a.gas+(10 if near else 0)-a.stress)*dt*.36,0,100)
         a.use+=(burn*LENGTH/max(15,a.v)-a.use)*dt/46
         a.loss+=(wear*LENGTH/max(15,a.v)-a.loss)*dt/46
         if math.floor(a.s/LENGTH)>max(0,before):
             a.best=min(a.best or math.inf,self.t-a.lapstart)
             a.lapstart=self.t
-        if a.s>=LAPS*LENGTH or a.fuel<=0 or a.life<=0:
+        if a.s>=LAPS*LENGTH or a.fuel<=0 or a.life<=0 or a.wrecked:
             a.finish=self.t
-            a.note='Chequered flag' if a.s>=LAPS*LENGTH else 'Retired'
+            a.note='Chequered flag' if a.s>=LAPS*LENGTH else 'Retired · heavy crash' if a.wrecked else 'Retired'
             self.log(a,'result',f'{a.note} · {self.t:.1f}s · {a.incidents} incidents · {a.mode}')
     def snapshot(self,a):
         return dict(room=self.code,solo=self.solo,host=self.cars[0] is a,race=self.race,state=self.run,

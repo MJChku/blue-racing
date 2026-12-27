@@ -17,12 +17,19 @@ def smooth(x,n):
     return sum(np.roll(x,k,axis=0) for k in range(-n,n+1))/(2*n+1)
 delta=np.roll(px,-2,axis=0)-np.roll(px,2,axis=0)
 heading=np.arctan2(delta[:,1],delta[:,0])
+center=smooth(smooth(px,2),2)
 bend=np.angle(np.exp(1j*(np.roll(heading,-1)-np.roll(heading,1))))/(2*STEP)
 bend=smooth(smooth(bend,2),2).clip(-.046,.046)
+# Height above sea level every 4 m; see tools/build_terrain.py.
+_profile=Path(__file__).with_name('race')/'elevation.json'
+height=np.array(json.loads(_profile.read_text())['height']) if _profile.exists() else np.zeros(len(s))
+slope=(np.roll(height,-1)-np.roll(height,1))/(2*STEP)
+crest=smooth((np.roll(slope,-2)-np.roll(slope,2))/(4*STEP),3)
 sections=[(round(dist[i]),name) for name,i in raw['sections'].items()]
 def section(position):
     return next((name for d,name in reversed(sections) if d<=position%LENGTH),'T13')
 def index(position):
     return int(position%LENGTH//STEP)%len(bend)
 def circuit():
-    return dict(length=LENGTH,path=px[::5].round(1).tolist(),curve=bend.round(6).tolist(),sections=sections)
+    return dict(length=LENGTH,path=px[::5].round(1).tolist(),curve=bend.round(6).tolist(),sections=sections,
+                center=center.round(2).tolist(),height=height.round(2).tolist())

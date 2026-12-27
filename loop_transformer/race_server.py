@@ -25,7 +25,13 @@ from road_head import direction, BENDS
 WEB = Path(__file__).resolve().parent / "race"
 FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/style.css":("style.css","text/css"),"/race.js":("race.js","text/javascript"),
-         "/scene.js":("scene.js","text/javascript")}
+         "/scene.js":("scene.js","text/javascript"),
+         "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript")}
+MIME = {".js":"text/javascript",".jpg":"image/jpeg",".webp":"image/webp",".woff2":"font/woff2",
+        ".glb":"model/gltf-binary",".json":"application/json"}
+# Only files present at startup are served, so a request path never reaches the file system.
+FILES.update({"/assets/"+f.name:("assets/"+f.name,MIME.get(f.suffix,"application/octet-stream"))
+              for f in sorted((WEB/"assets").iterdir()) if f.is_file() and not f.name.startswith(".")})
 MODES = ["Balanced", "Push", "Save fuel", "Slow down", "Protect tyres"]
 FIELDS = ("speed","fuel","remaining","life","temp","stress","lap","laps","range","grip","tyreLaps")
 
@@ -148,10 +154,11 @@ class Console(Handler):
         name,mime=FILES[path]
         body=(WEB/name).read_bytes()
         self.send_response(200)
-        self.send_header("Content-Type",mime+"; charset=utf-8")
+        text=mime.startswith("text/")
+        self.send_header("Content-Type",mime+("; charset=utf-8" if text else ""))
         self.send_header("Content-Length",str(len(body)))
-        self.send_header("Cache-Control","no-store")
-        self.send_header("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
+        self.send_header("Cache-Control","max-age=3600" if path.startswith("/assets/") else "no-store")
+        self.send_header("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:")
         self.end_headers()
         self.wfile.write(body)
 

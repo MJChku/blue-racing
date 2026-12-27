@@ -25,8 +25,8 @@ Open [race control](http://127.0.0.1:8081/) or [chat](http://127.0.0.1:8081/v1).
 
 | Area | Files |
 | --- | --- |
-| Browser controls and rendering | [race/](loop_transformer/race) |
-| Physics, server state and standings | [arena.py](loop_transformer/arena.py) and [circuit.py](loop_transformer/circuit.py) |
+| Browser controls and rendering | [race/](loop_transformer/race), with [asset sources](loop_transformer/race/assets/SOURCES.md) |
+| Physics, server state and standings | [arena.py](loop_transformer/arena.py), [vehicle.py](loop_transformer/vehicle.py) and [circuit.py](loop_transformer/circuit.py) |
 | Model and memory | [full_loop.py](loop_transformer/full_loop.py), [camera_encoder.py](loop_transformer/camera_encoder.py), [road_head.py](loop_transformer/road_head.py) and [long_memory.py](loop_transformer/long_memory.py) |
 | API and driver inference | [race_server.py](loop_transformer/race_server.py) |
 | Benchmarks | [loop_benchmark/](loop_benchmark/) and [check_arena.py](loop_transformer/check_arena.py) |
