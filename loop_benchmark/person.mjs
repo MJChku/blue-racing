@@ -6,6 +6,7 @@
 // A key and a thumb are forces on the wheel, so the script feels the pull of the tyres (pilot.wheel_pull) and pushes against it.
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
+globalThis.crypto??=(await import('node:crypto')).webcrypto      // Node 18 has it only as a module
 const [url,task='lap',how='keys',pace='.7',where]=process.argv.slice(2),race=new URL('../loop_transformer/race/',import.meta.url),sleep=ms=>new Promise(r=>setTimeout(r,ms)),LIMIT=900e3
 const {Controls,force}=await import('data:text/javascript,'+encodeURIComponent(readFileSync(new URL('controls.js',race),'utf8')))
 const median=(l,f=.5)=>{const s=[...l].sort((a,b)=>a-b);return +s[Math.floor((s.length-1)*f)].toFixed(1)}
