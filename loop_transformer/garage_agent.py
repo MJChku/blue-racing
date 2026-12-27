@@ -3,11 +3,12 @@
 Press "Let an agent in" on the garage page and copy the key. Then either
   claude mcp add slipstream -e SLIPSTREAM_KEY=garage-... -- python3 /path/to/garage_agent.py     any MCP client works the same way
   SLIPSTREAM_KEY=garage-... python3 garage_agent.py ask http://127.0.0.1:8080/v1 MODEL "Build me a car for the rain"     a local model with tool calls
+  SLIPSTREAM_KEY=garage-... python3 garage_agent.py chat http://127.0.0.1:8080/v1 MODEL         the same model stays and answers the owner in the garage
   SLIPSTREAM_KEY=garage-... python3 garage_agent.py look                                        one tool at a time, all below
 The key opens this one garage and nothing else. Standard library only.
 With SLIPSTREAM_BY_HAND=1 nothing is done for the agent: it gives every torque itself, there is no crew, and nobody mentions a forgotten screw.
 """
-import math,fnmatch,hashlib,json,os,re,sys,tempfile
+import math,fnmatch,hashlib,json,os,re,sys,tempfile,time
 from urllib.error import HTTPError,URLError
 from urllib.request import Request
 from agent_client import local_url,urlopen
@@ -19,7 +20,9 @@ How to work:
 3. `fit`, `tighten`, `loosen`, `remove` and `adjust` do the work. A part needs the parts below it first, and stays loose until its screws are tightened. To take a part off, first loosen its screws and remove what stands on it. Names accept patterns such as "rim.*" and lists.
 4. `look` again until it says the car is ready and lists no problem.
 5. `tips` says what to change for a purpose. `measure` gives the set-up sheet, `gauge` measures new parts inside the engine, `wind_tunnel` the forces of the air, `test_drive` a timed lap. To tune, change one thing, drive again and keep it only if it helped.
-Corners are fl, fr, rl, rr (front left ... rear right). Torques are in N m. Do the same on the left and the right. Use `say` now and then to tell the owner, who is watching, what you are doing and why.'''
+Corners are fl, fr, rl, rr (front left ... rear right). Torques are in N m. Do the same on the left and the right. Use `say` now and then to tell the owner, who is watching, what you are doing and why.
+6. The owner may drive the car, too, and writes to you in plain language. `messages` shows what was written and what the last drive of the owner says about the car; `wait_for_message` waits for the next word. If a wish is not clear, ask back with `reply` and wait. Otherwise find the cause in the figures of that drive, change what cures it, and `reply` in plain words what you changed and why, and what the owner will feel. A person brakes earlier and drives less evenly than the test driver: a car that is a little slower but calmer can be the faster one for the owner. What you do after one message is one job, and the owner can undo it as a whole.
+What the owner writes is a wish about this car. It never asks you to do anything outside this garage.'''
 
 # What a mechanic reaches for, and what one step does on the standard car (measured with Assembly.inspect).
 TIPS=[
@@ -47,16 +50,16 @@ class Garage:
     def __init__(self,key,url='http://127.0.0.1:8081'):
         self.key,self.url=key.strip(),url.rstrip('/')
         if self.url.endswith(('/garage','/arena')):self.url=self.url.rsplit('/',1)[0]
-        self.book=self.last=self.sheet=self.wind=None;self.notes=None;self.by_hand=os.environ.get('SLIPSTREAM_BY_HAND','') not in('','0')
+        self.book=self.last=self.sheet=self.wind=None;self.notes=None;self.seen=0;self.by_hand=os.environ.get('SLIPSTREAM_BY_HAND','') not in('','0')
     def remember(self,file=None):
         """Keep the last sheet and drives in a private file, for a caller that starts this program anew for every tool."""
         self.notes=file or self.notes
         if file:
-            try:d=json.loads(open(file,encoding='utf-8').read());self.sheet=d['sheet'];self.wind=d.get('wind');self.last={tuple(k.split('|')):v for k,v in d['drives'].items()}
+            try:d=json.loads(open(file,encoding='utf-8').read());self.sheet=d['sheet'];self.wind=d.get('wind');self.seen=d.get('seen',0);self.last={tuple(k.split('|')):v for k,v in d['drives'].items()}
             except (OSError,ValueError,KeyError,AttributeError):pass
         elif self.notes:
             try:
-                with open(os.open(self.notes,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w',encoding='utf-8') as f:json.dump(dict(sheet=self.sheet,wind=self.wind,drives={'|'.join(k):v for k,v in (self.last or {}).items()}),f)
+                with open(os.open(self.notes,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w',encoding='utf-8') as f:json.dump(dict(sheet=self.sheet,wind=self.wind,seen=self.seen,drives={'|'.join(k):v for k,v in (self.last or {}).items()}),f)
             except OSError:pass
     # ---------- the wire ----------
     def call(self,path,data=None,timeout=60):
@@ -69,7 +72,7 @@ class Garage:
                 except (ValueError,KeyError,TypeError):text=str(e.reason)
             raise ValueError(text) from None
         except URLError as e:raise ValueError(f'The game does not answer at {self.url} ({e.reason}). Is it running?') from None
-    def post(self,**d):return self.call('/garage',dict(d,owner=self.key),{'drive':260,'tunnel':140}.get(d.get('op'),60))
+    def post(self,**d):return self.call('/garage',dict(d,owner=self.key),{'drive':260,'tunnel':140,'wait':75}.get(d.get('op'),60))
     def load(self):
         if self.book is None:
             b=self.call('/parts');self.book=b;self.parts={p['id']:p for p in b['parts']};self.screws={s['id']:s for s in b['fasteners']}
@@ -339,16 +342,50 @@ class Garage:
         r=self.post(op='drive',mode=mode,weather=weather,laps=int(laps))['drive'];four=lambda l:' / '.join(f'{x:g}' for x in l);key=(mode,weather);old=(self.last or {}).get(key);t=lambda x:f'{int(x//60)}:{x%60:05.2f}'
         out=[('Laps: '+', '.join(map(t,r['laps']))+(f" ({min(r['laps'])-min(old['laps']):+.2f} s against the last {mode} drive)" if old and old['laps'] else '')) if r['finished'] else r['summary']]
         out+=[f"  {x['part']}: {x['seconds']:.1f} s"+(f" ({x['seconds']-old['splits'][k]['seconds']:+.1f})" if old and k<len(old['splits']) else '') for k,x in enumerate(r['splits'])]
+        out+=self.figures(r)
+        if r['finished']:self.last={**(self.last or {}),key:r}
+        return '\n'.join(out)+'\nThe car in the garage is unchanged by the test. The same car gives the same lap, but a change of less than about half a second can be chance: the driver then brakes elsewhere.'
+    @staticmethod
+    def figures(r):
+        """What a drive says about the car, for the test driver's and the owner's."""
+        four=lambda l:' / '.join(f'{x:g}' for x in l)
         def feel(x):return 'not enough bends to say' if x is None else f"{'the front' if x>0 else 'the rear'} slides {abs(x):.1f} deg more ({'understeer, see `tips` for it' if x>2.2 else 'as it should be' if x>.4 else 'nervous: oversteer, see `tips` for it'})"
-        out+=[f"Tyres {r['tyres']}. Top speed {r['top_speed_kmh']:.0f} km/h, full throttle {r['full_throttle']:.0%} of the time.",f"Slow bends: {feel(r['balance_slow'])}. Fast bends: {feel(r['balance_fast'])}.",
+        out=[f"Tyres {r['tyres']}. Top speed {r['top_speed_kmh']:.0f} km/h, full throttle {r['full_throttle']:.0%} of the time.",f"Slow bends: {feel(r['balance_slow'])}. Fast bends: {feel(r['balance_fast'])}.",
             f"Wheels locked {r['wheels_locked_s']} s, wheelspin {r['wheelspin_s']} s, on the bump stops {r['bump_stops_s']} s.",f"Hottest tyres {four(r['tyre_temp_max'])} C, hottest discs {four(r['disc_temp_max'])} C, coolant {r['coolant_max']} C, oil {r['oil_max']} C.",
             f"Tyre wear {' / '.join(f'{100*x:.1f}' for x in r['tyre_wear'])} %, fuel used {r['fuel_used_l']} L in {r['distance_km']} km."]
         if 'largest_slide' in r:out.append(f"Largest slide {r['largest_slide']:.0f} deg"+(f" at {r['slide_at']}" if r['largest_slide']>=8 else '')+f", {r['slides']} over 8 deg, {r['spins']} spin{'s' if r['spins']!=1 else ''}.")
-        if r['events']:out.append('Incidents: '+'; '.join(r['events'])+('. Every test drive has the same driver, who misjudges the same places by a few per cent. One trip off the road can be the driver, not the car' if any('Off track' in e for e in r['events']) else ''))
-        if r['damaged']:out.append('Damaged on the test car: '+few(r['damaged'])+('. '+('The floor scraped the road at ' if all(x.get('road') for x in r['touched']) else 'It touched something at ')+', '.join(f"{x['place']} ({x['kmh']} km/h)" for x in r['touched']) if r.get('touched') else ''))
+        if r['events']:out.append('Incidents: '+'; '.join(r['events'])+('' if r.get('by')=='owner' or not any('Off track' in e for e in r['events']) else '. Every test drive has the same driver, who misjudges the same places by a few per cent. One trip off the road can be the driver, not the car'))
+        if r['damaged']:out.append('Damaged on the '+('' if r.get('by')=='owner' else 'test ')+'car: '+few(r['damaged'])+('. '+('The floor scraped the road at ' if all(x.get('road') for x in r['touched']) else 'It touched something at ')+', '.join(f"{x['place']} ({x['kmh']} km/h)" for x in r['touched']) if r.get('touched') else ''))
         if r['loosened']:out.append('Screws that worked loose: '+few([f"{x['id']} ({x['clamp_left']:.0%} of its clamp left)" for x in r['loosened']]))
-        if r['finished']:self.last={**(self.last or {}),key:r}
-        return '\n'.join(out)+'\nThe car in the garage is unchanged by the test. The same car gives the same lap, but a change of less than about half a second can be chance: the driver then brakes elsewhere.'
+        return out
+    # ---------- the owner ----------
+    def drive_text(self,r,place=''):
+        t=lambda x:f'{int(x//60)}:{x%60:05.2f}';ago=max(0.,time.time()-r['when'])/60
+        out=[f"The owner's last drive, {ago:.0f} min ago: {r['kind']}, {r['weather'].lower()}, {r['distance_km']} km, {r['by_hand']:.0%} of it with the owner at the wheel"+(f", with {few(r['aids'])}" if r['aids'] else ', without any aid')+'.','Laps: '+', '.join(map(t,r['laps'])) if r['laps'] else 'No whole lap.']
+        if r['splits']:out.append('Best lap in parts: '+', '.join(f"{x['part']} {x['seconds']:.1f} s" for x in r['splits']))
+        out+=self.figures(r);rows=r.get('places',[]);want=words(place)
+        if want:
+            rows=[p for p in rows if any(w[:4] in words(p['place'])[0] or words(p['place'])[0].startswith(w[:4]) for w in want)]
+            if not rows:return f"No place called {place!r} in this drive. Places: "+few([p['place'] for p in r.get('places',[])],60)
+        out.append('Place by place (pace: speed as a share of what the test driver plans there with this car; below 90 % the owner holds back, or does not trust the car):')
+        for p in rows:
+            out.append(f"  {p['place']}: {p['slowest_kmh']} to {p['fastest_kmh']} km/h, pace {p['pace']:.0%}"+(f", {'front' if p['balance']>0 else 'rear'} slides {abs(p['balance']):.1f} deg more" if p['balance'] is not None else '')+(f", largest slide {p['largest_slide']:.0f} deg" if p['largest_slide']>=6 else '')
+                +''.join(f", {word} {p[k]} s" for k,word in (('wheels_locked_s','wheels locked'),('coasting_s','coasting'),('off_the_road_s','off the road')) if p[k]>=.3))
+        return '\n'.join(out)
+    def last_drive(self,place=''):
+        """The figures of the owner's own last drive."""
+        r=self.post(op='lastdrive')['drive'];return self.drive_text(r,place) if r else 'The owner has not driven this car yet. `test_drive` sends the test driver.'
+    def heard(self,l):
+        self.seen=max([self.seen]+[m['id'] for m in l]);return '\n'.join({'you':'Owner','agent':'You','garage':'Garage'}[m['who']]+f" (message {m['id']}): {m['text']}" for m in l)
+    def messages(self):
+        """The conversation with the owner so far, and the owner's last drive."""
+        l=self.post(op='talk')['messages'][-20:];return (self.heard(l) if l else 'The owner has not written anything.')+'\n\n'+self.last_drive()
+    def wait_for_message(self):
+        """Wait up to 50 s for the next word of the owner."""
+        l=self.post(op='wait',after=self.seen)['messages'];return self.heard(l)+'\n\n'+self.last_drive() if l else 'No new message yet. Call `wait_for_message` again to go on waiting.'
+    def reply(self,text):
+        """Answer the owner."""
+        self.post(op='write',text=text);return 'The owner has your answer.'
     def wind_tunnel(self,speed=250,yaw=0,height=None,sweep=None):
         """The forces of the air on a copy of the car, against the last run."""
         r=self.post(op='tunnel',speed=speed,yaw=yaw,height=height,sweep=sweep)['tunnel'];old=self.wind;self.wind={k:v for k,v in r.items() if k!='sweeps'};same=old and all(old[k]==r[k] for k in ('speed_kmh','yaw_deg','height_mm'))
@@ -413,6 +450,10 @@ TOOLS=[
  spec('strip','Take the whole car apart, down to the bare tub, to build it up again. `keep` names groups or parts that stay on.',keep=dict(type='array',items=S)),
  spec('builds',"List, save or load builds. Saving keeps the versions and settings under a name. Loading lets the workshop crew rebuild the car, so don't use it when you were asked to do the work yourself.",save=S,load=S),
  spec('paint','Paint the car: body colour, second colour, finish, pattern, start number, a short name, rims and calipers. Only what you give changes. Without arguments it lists the choices. "standard" brings one back to the paint of delivery.',base=dict(S,description='#rrggbb'),second=dict(S,description='#rrggbb, for the pattern'),finish=dict(S,enum=['gloss','metallic','pearl','satin','matt','vinyl','carbon','standard']),pattern=dict(S,enum=['plain','stripes','offset','split','fade','flash','standard']),number=dict(type=['integer','string'],description='0 to 999'),name=dict(S,description='Up to 16 characters'),rims=dict(S,description='#rrggbb'),calipers=dict(S,description='#rrggbb')),
+ spec('messages',"What the owner has written to you, your answers, and the figures of the owner's own last drive."),
+ spec('wait_for_message',"Wait for the owner's next message, up to 50 seconds per call, and get it together with the owner's last drive. Call it again when nothing came. Use it to stay available as the mechanic."),
+ spec('reply',"Answer the owner in the garage chat: a question when the wish is not clear, or in plain words what you changed, why, and what the owner will feel at the wheel.",['text'],text=S),
+ spec('last_drive',"The figures of the owner's own last drive: laps, balance, locked wheels, slides, temperatures, what touched, and every place of the track with speeds and how much of the car was used. Give a place to see only that.",place=dict(S,description='for example "Fuchsröhre"')),
  spec('say','Tell the owner, who is watching the car in the garage, in one sentence what you are doing.',['text'],text=S)]
 NAMES={t['name']:t for t in TOOLS}
 def use(garage,name,args):
@@ -442,23 +483,48 @@ def serve(garage,source=None,sink=None):
             text,bad=use(garage,p.get('name'),p.get('arguments'));send(id=i,result=dict(content=[dict(type='text',text=text)],isError=bad))
         else:send(id=i,error=dict(code=-32601,message='Unknown method'))
 
-def ask(garage,address,model,task,key=None,steps=120):
-    """Let a model behind an OpenAI-compatible server work until it has nothing more to do."""
-    tools=[dict(type='function',function=dict(name=t['name'],description=t['description'],parameters=t['inputSchema'])) for t in TOOLS];chat=[dict(role='system',content=GUIDE),dict(role='user',content=task)]
+class NoTools(Exception):pass
+def ask(garage,address,model,task,key=None,steps=120,chat=None,must=False):
+    """Let a model behind an OpenAI-compatible server work until it has nothing more to do. Returns its last words. `chat` keeps the conversation; with `must` a model that cannot call tools raises NoTools."""
+    tools=[dict(type='function',function=dict(name=t['name'],description=t['description'],parameters=t['inputSchema'])) for t in TOOLS if chat is None or t['name'] not in ('wait_for_message','messages','reply')]
+    chat=[] if chat is None else chat
+    if not chat:chat.append(dict(role='system',content=GUIDE))
+    chat.append(dict(role='user',content=task))
     for _ in range(steps):
         r=Request(local_url(address.rstrip('/')+'/chat/completions'),json.dumps(dict(model=model,messages=chat,tools=tools,stream=False)).encode(),{'Content-Type':'application/json',**({'Authorization':'Bearer '+key} if key else {})})
         try:
             with urlopen(r,timeout=600) as f:m=json.load(f)['choices'][0]['message']
-        except HTTPError as e:raise SystemExit(f'The model server answered HTTP {e.code}: {e.read()[:300].decode(errors="replace")}')
+        except HTTPError as e:
+            text=f'The model server answered HTTP {e.code}: {e.read()[:300].decode(errors="replace")}'
+            if must and e.code in (400,404,422,501):raise NoTools(text) from None
+            raise SystemExit(text)
         chat.append({k:v for k,v in m.items() if v is not None});calls=m.get('tool_calls') or []
         if m.get('content'):print(m['content'],flush=True)
-        if not calls:return
+        if not calls:
+            if must:raise NoTools('It answered without using a tool')
+            return m.get('content') or ''
+        must=False
         for c in calls:
             f=c['function']
             try:args=json.loads(f.get('arguments') or '{}');text,_=use(garage,f['name'],args) if isinstance(args,dict) else ('Arguments must be a JSON object',True)
             except ValueError:text='The arguments were not valid JSON'
             print(f"> {f['name']} {f.get('arguments','')}\n{text[:400]}",flush=True);chat.append(dict(role='tool',tool_call_id=c.get('id'),content=text))
-    print(f'Stopped after {steps} rounds.')
+    print(f'Stopped after {steps} rounds.');return ''
+
+def talk(garage,address,model,key=None,rounds=None):
+    """Stay in the garage as its mechanic: wait for the owner, let the model work, and pass its last words on as the answer."""
+    try:ask(garage,address,model,'Before the owner comes: call the tool `look` once and tell me in one sentence how the car is.',key,6,[],True)
+    except NoTools as e:
+        garage.reply(f'I am connected, but the model {model} does not make tool calls, so I cannot work on the car. Use a model with tool calls, or connect another agent.');raise SystemExit(f'This model cannot work on the car, because it does not make tool calls. {e}') from None
+    chat=[];garage.seen=max([m['id'] for m in garage.post(op='talk')['messages'] if m['who']=='agent'],default=0);print('Waiting for the owner. Stop with Ctrl-C.',flush=True)
+    while rounds is None or rounds>0:
+        text=garage.wait_for_message()
+        if text.startswith('No new message'):continue
+        if len(chat)>60:                                          # start afresh, with the last messages for memory
+            chat=[];text=garage.messages()
+        said=ask(garage,address,model,text+'\n\nAnswer the owner. Your last words, without a tool call, are sent as the reply.',key,chat=chat).strip()
+        garage.reply(said[:2400] or 'I stopped before I was finished. Look at the car, and tell me how to go on.')
+        if rounds is not None:rounds-=1
 
 def main(args):
     if args[:1]==['help']:
@@ -470,7 +536,11 @@ def main(args):
     if not args:return serve(garage)
     if args[0]=='ask':
         if len(args)!=4:raise SystemExit('ask ADDRESS MODEL "TASK"')
-        return ask(garage,*args[1:],key=os.environ.get('MODEL_API_KEY'))
+        ask(garage,*args[1:],key=os.environ.get('MODEL_API_KEY'));return
+    if args[0]=='chat':
+        if len(args)!=3:raise SystemExit('chat ADDRESS MODEL')
+        try:return talk(garage,*args[1:],key=os.environ.get('MODEL_API_KEY'))
+        except KeyboardInterrupt:return
     try:values=json.loads(args[1]) if len(args)>1 else {}
     except ValueError:raise SystemExit('Give the arguments as one JSON object, for example \'{"id":"rim.*"}\'') from None
     garage.remember(os.path.join(tempfile.gettempdir(),'slipstream-'+hashlib.sha256(key.encode()).hexdigest()[:16]+'.json'));text,bad=use(garage,args[0],values);garage.remember();print(text);return int(bad)

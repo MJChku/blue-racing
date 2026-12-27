@@ -20,7 +20,7 @@ FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript"),
          **{"/"+n:(n,"text/css" if n.endswith("css") else "text/javascript")
             for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","head.js","car.js","rain.js","pits.js","pulse.js",
-                      "garage.js","garage.css","tunnel.js","workshop.js","partmesh.js","look.js","shell.js")}}
+                      "garage.js","garage.css","controls.js","human.js","hints.js","talk.js","tunnel.js","workshop.js","partmesh.js","look.js","shell.js")}}
 MIME = {".js":"text/javascript",".jpg":"image/jpeg",".webp":"image/webp",".woff2":"font/woff2",
         ".glb":"model/gltf-binary",".json":"application/json",".md":"text/plain",".txt":"text/plain"}
 # Publish only the shipped artwork and its attribution.
@@ -170,9 +170,9 @@ class Console(BaseHTTPRequestHandler):
                 garage=self.server.garage;op=data.get('op')
                 if op=='grant':return self.reply(200,dict(garage.grant(data.get('owner')),program=str(WEB.parent/'garage_agent.py'),python=sys.executable))
                 if op=='revoke':return self.reply(200,garage.revoke(data.get('owner')))
-                if op in ('drive','tunnel','flow'):return self.reply(200,getattr(garage,op)(data.get('owner'),data))
+                if op in ('drive','tunnel','flow','wait'):return self.reply(200,getattr(garage,op)(data.get('owner'),data))
                 out=garage.request(data)
-                if op not in ('state','inspect','look','since','say','plan'):self.server.arena.prepare(data.get('owner'))
+                if op not in ('state','inspect','look','since','say','plan','talk','write','lastdrive','ghost'):self.server.arena.prepare(data.get('owner'))
                 return self.reply(200,out)
             arena=self.server.arena
             if self.path=='/arena':

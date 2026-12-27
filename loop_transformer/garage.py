@@ -1,5 +1,5 @@
 """Saved cars, one per owner. Every change goes through Assembly.act; see engine/DESIGN.md."""
-import gzip, hashlib, json, os, secrets, subprocess, sys, tempfile, threading, zlib
+import gzip, hashlib, json, os, secrets, subprocess, sys, tempfile, threading, time, zlib
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -8,6 +8,7 @@ from assembly import Assembly, PARTS, SCREWS, catalogue
 from room_paths import data_path
 from look import look, stance, held
 from builds import plan, target
+from talk import Talk
 
 HOME=Path(__file__).resolve().parents[1]/'.cache'/'garage'
 MOST_BUILDS=20
@@ -64,8 +65,9 @@ class Counted(Assembly):
     def do_reset(self,op):
         who,out=self.who,super().do_reset(op);self.tally,self.who={},who;return out
 
-class Garage:
+class Garage(Talk):
     def __init__(self,home=None):
+        self.begin_talk()
         self.legacy=HOME if home is None else Path(home)
         self.home=data_path(HOME,"garage") if home is None else Path(home);self.lock=threading.RLock();self.open=OrderedDict()
         self.pending_sync=False
@@ -155,7 +157,7 @@ class Garage:
         log=[x for x in n['log'] if x['rev']>int(rev)]
         if len(log)<n['rev']-int(rev):return dict(out,state=self.car(owner).state())
         # A change too big for the log is not in it, so the page gets the whole car.
-        if any('changed' not in x and 'say' not in x for x in log):return dict(out,state=self.car(owner).state(),steps=self.steps(owner))
+        if any(not {'changed','say','talk','drive'}&x.keys() for x in log):return dict(out,state=self.car(owner).state(),steps=self.steps(owner))
         return dict(out,news=log)
     def steps(self,owner):
         """What was done to this car since it was last delivered or taken apart, by who did it."""
@@ -232,7 +234,16 @@ class Garage:
         with self.lock:
             owner=d.get('owner');car=self.car(owner);op=d.get('op');out={}
             if op=='state':return dict(state=car.state(),steps=self.steps(owner),inspect=car.inspect(),mine=[b['name'] for b in self.mine(owner)])
-            if op=='since':return self.since(owner,d.get('mark'))
+            if op=='since':return dict(self.since(owner,d.get('mark')),mechanic=self.presence(owner))
+            agent=str(owner).startswith(KEY)
+            if agent:self.heard[self.file(owner).name]=time.monotonic()
+            if op=='talk':return self.talk(owner,d)
+            if op=='write':return dict(message=self.post(owner,'agent' if agent else 'you',d.get('text')))
+            if op=='lastdrive':return dict(drive=self.read(owner,'drive',None))
+            if op=='ghost':return dict(ghost=self.read(owner,'ghost',None))
+            if op=='undo':
+                if agent:raise ValueError('Only the owner can undo a whole job')
+                return self.undo(owner)
             if op=='say':
                 self.file(owner);self.tell(owner,say=' '.join(str(d.get('text','')).split())[:240]);return dict(said=True)
             if op=='look':name,d=look(car);return dict(name=name,look=d,stance=stance(car))
@@ -243,7 +254,7 @@ class Garage:
             if op=='build' and d.get('own') is not None:d={k:v for k,v in d.items() if k!='own'}|{'id':self.order(owner,d)}
             many='ops' in d;ops=d['ops'] if many else [{k:v for k,v in d.items() if k not in ('owner','inspect')}]
             if not isinstance(ops,list) or not 0<len(ops)<=2000:raise ValueError('Choose between 1 and 2,000 garage jobs')
-            tally=self.tallies.get(self.file(owner).name);who='agent' if str(owner).startswith(KEY) else 'you';car=Counted(car.save(),car.seed,tally,who);measured=[]
+            tally=self.tallies.get(self.file(owner).name);who='agent' if agent else 'you';before=car.save();car=Counted(before,car.seed,tally,who);measured=[]
             changed={'parts':{},'screws':{},'adjusters':{}};done=0
             for x in ops:
                 try:
@@ -264,6 +275,7 @@ class Garage:
                 name=self.file(owner).name;old=self.tallies.get(name);self.tallies[name]=car.tally
                 try:self.save(owner,car)
                 except BaseException:self.tallies[name]=old or {};raise
+                if agent and car.save()!=before:self.worked(owner,before,car.save())
                 more['steps']=self.steps(owner);self.tell(owner,changed if len(json.dumps(changed))<200000 else None,**more)
             out.update(changed=changed,done=done,**more)
             if d.get('inspect'):out['inspect']=car.inspect()

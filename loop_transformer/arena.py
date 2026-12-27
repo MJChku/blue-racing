@@ -22,8 +22,11 @@ from weather import Weather, dry_shod
 import pit
 from parts.geometry import LINK
 from driver_policy import update_preview, preview_speed
+from human import Pilot
 
 LAPS=2
+TEST_LAPS=20            # the end of a test drive that nobody ends; the tank is empty long before
+OUT=1300.               # m before the line where a test drive begins, on the last straight
 COLORS=['#cefa49','#fd6253','#51b8ff','#ffbd42','#ae8aff','#3ae7b2','#fe84cf','#f0f3f6','#1cd4f0','#fb9225']
 RIVALS=('Ember','Ion','Vega','Atlas','Sora')
 TICK=.025
@@ -136,7 +139,8 @@ class Car(Look,Sensors):
         self.easy=1.;self.coast=math.inf        # pace as driven, and the speed limit of a car without commands
         self.sway=self.pull=0.                   # sideways speed of the swing below, and how it grows
         self.swing=0.                           # metres off the usual line, for traffic
-        self.free=False                         # traction and stability control switched off
+        self.free=self.bare=False               # traction and stability control switched off; ABS switched off
+        self.pilot=self.report=None             # a person at the wheel, see human.py, and what the garage keeps of the drive
         self.bill=[]                            # damage found after the race: part and text
         self.blows={};self.peaks={};self.impacts=[];self.bumps={};self.scars=[0.]*4   # for the garage: hottest values, hits, dents the pit crew left
         self.noticed,self.adjusted=None,0.      # slack screws when the engine last heard of them
@@ -172,11 +176,16 @@ class Car(Look,Sensors):
         return '/'.join(dict.fromkeys(k.capitalize() for k in kinds)) or 'Medium'
     def loose(self):
         """A drift needs traction and stability control off. On a wet road the driver holds the car straight and wants both."""
+        if self.pilot and self.pilot.on:return not self.pilot.tc
         return self.mode=='Drift' and (self.external or not self.driver.film)
+    def unguarded(self):
+        """Only a person may want to brake without ABS."""
+        return bool(self.pilot and self.pilot.on and not self.pilot.abs)
     def switch(self,world):
         """The switches on the steering wheel for traction and stability control."""
-        self.free=self.loose();spec=self.spec.copy()
+        self.free=self.loose();self.bare=self.unguarded();spec=self.spec.copy()
         if self.free:spec[SPEC['tc_on']]=0.;spec[SPEC['esc_gain']]=0.
+        if self.bare:spec[SPEC['abs_on']]=0.
         # Everything that changes while driving stays as it is now.
         for k in ('fuel','engine_health'):spec[SPEC[k]]=self.raw[k]
         spec[SPEC['tyre_burst']]=np.maximum(spec[SPEC['tyre_burst']],self.raw['burst'])
@@ -276,7 +285,7 @@ class Car(Look,Sensors):
         entry.update(self.trackside_details())
         return entry
     def data(self,public=None):
-        return dict(self.telemetry() if public is None else public,limiter=self.redline,
+        return dict(self.telemetry() if public is None else public,**(dict(pilot=self.pilot.data()) if self.pilot else {}),limiter=self.redline,
                     tread_temp=[round(v) for v in self.temps],flat_depth=[round(x,6) for x in self.many('flat_depth')],wake_buffet=round(self.one('wake_buffet'),2),abs_fraction=[round(x,2) for x in self.many('abs_fraction')],
                     lost=self.lost,separated=len(self.lost),engine_health=round(1-self.engine,3),slope=self.slope,ax=self.ax,ay=self.ay,temps=self.temps,discs=self.many('disc_temp'),pressures=self.many('pressure'),
                     carcass=self.many('carcass_temp'),travel=self.many('travel'),camber=self.many('camber_deg'),coolant=self.one('coolant_temp'),oil=self.one('oil_temp'),
@@ -287,8 +296,9 @@ class Car(Look,Sensors):
                     stop=self.stop and {k:self.stop[k] for k in ('state','jobs','left','total','order')},stops=self.stops)
 
 class Room:
-    def __init__(self,solo,journal,weather='Dry'):
-        self.laps=LAPS
+    def __init__(self,solo,journal,weather='Dry',alone=False):
+        self.laps=TEST_LAPS+1 if alone else LAPS
+        self.alone=alone            # a test drive: nobody else on the road, from the line, until the driver has had enough
         self.seed=random.getrandbits(64)
         self.weather=None if weather=='Dry' else Weather(weather,self.seed)       # a dry race has none and computes nothing
         self.code=secrets.token_hex(3).upper()
@@ -309,13 +319,14 @@ class Room:
         self.wall=None              # wall-clock time of the latest tick, None in benchmarks
     def log(self,a,kind,text):
         if a.owner:
+            if a.pilot and a.pilot.log and kind=='incident':a.pilot.log.note(text)
             self.journal.add(a.owner,self.race,kind,section(a.s),text)
             if self.live:a.recent=self.journal.read(a.owner,12)
     def place(self,a):
         """Put a car on its grid slot, or put it back there after garage work."""
         a.box_s=pit.station(a.slot)
         if a.car is not None:self.world.car_remove(a.car)
-        s=170.-(a.slot-2)*self.space;a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,1.6-HALF[index(s)],HALF[index(s)]-1.6),ROLLING)      # rolling start
+        s=LENGTH-OUT if self.alone else 170.-(a.slot-2)*self.space;a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,1.6-HALF[index(s)],HALF[index(s)]-1.6),ROLLING)      # rolling start
         for j,x in a.joints.items():self.world.car_joint(a.car,j,x)
         a.refresh(self.world);a.slope=0.;a.swing=a.y-LINE[index(a.s)];a.aligned=sum(map(float,a.many('toe_deg')[:2]))/2;a.askew=0.
     def join(self,name,owner,external,assembly=None,car=None):
@@ -333,13 +344,14 @@ class Room:
             faults=a.faults()
             if faults:raise Refused(a.name,faults,any(p.get('damage') for p in a.assembly.state()['parts'].values()))
         n=len(self.cars);seeds=random.Random(self.seed)
-        for car in fill([(name,i if i<2 else n+i) for i,name in enumerate(RIVALS)]):
+        for car in () if self.alone else fill([(name,i if i<2 else n+i) for i,name in enumerate(RIVALS)]):
             # Every race finds the rivals in another form.
             car.talent=car.driver.talent=clip(car.talent+seeds.gauss(0,.02),.82,1.);self.cars.append(car)
         self.space=min(12.,110./max(1,len(self.cars)-1))
         if self.weather:self.weather.shoe(self.cars)
         for a in self.cars:
             a.luck=a.driver.seed=seeds.random()*1000;self.place(a)
+            if a.pilot:a.pilot.begin(self,a)
         jobs=[_pool.submit(a.study) for a in self.cars]
         self.preparation=jobs
         if self.live:self.live.jobs.extend(jobs)
@@ -497,6 +509,7 @@ class Room:
         if a.exit_station is not None or a.stop and 'station' in a.stop and a.s>=a.stop['station']-a.box_s-120:
             return pit.dock(self,a)
         if a.direct is not None and (now is None or now-a.last<1) and not a.stop and a.exit_station is None:return a.direct
+        if a.pilot and (hands:=a.pilot.hold(self,a)):return hands
         i=index(a.s);me=a.driver
         # Agents and the camera model shift the car from the racing line.
         bend_input=a.visual_turn if a.preview else a.turn
@@ -516,7 +529,7 @@ class Room:
         return me.drive(a,max(0.,goal),target,heading)
     def back_out(self,a,dt):
         """A car that stands nose-in at the rail, or across the road, backs out when no one is coming. Returns its controls, or None."""
-        if a.wrecked or a.finish is not None or a.stop or a.fuel<=0 or a.direct is not None and (self.wall is None or self.wall-a.last<1) or a.coast<1.:a.back=None;return None
+        if a.wrecked or a.finish is not None or a.stop or a.fuel<=0 or a.pilot and (a.pilot.on or a.pilot.wish) or a.direct is not None and (self.wall is None or self.wall-a.last<1) or a.coast<1.:a.back=None;return None
         half=HALF[index(a.s)];side=1 if a.y>0 else -1;across=abs(a.yaw)>.5;pinned=abs(a.y)>half-.5 and side*a.yaw>.06
         coming=any(c is not a and not c.gone and c.v>4 and -10<(a.s-c.s+LENGTH/2)%LENGTH-LENGTH/2<40+5*c.v for c in self.cars) if a.back or abs(a.y)>half else False
         if not a.back:
@@ -704,7 +717,7 @@ class Room:
         if self.weather:self.weather.work(self,cars,dt)
         for a in cars:
             self.attend(a,dt);wheel,a.gas,a.brake=self.back_out(a,dt) or self.decide(a)
-            if a.loose()!=a.free:a.switch(self.world)
+            if a.loose()!=a.free or a.unguarded()!=a.bare:a.switch(self.world)
             self.world.car_input(a.car,(wheel,a.gas,a.brake,float(a.driver.gear),*a.depths))
     def readout(self,cars,dt,gate):
         self.t+=dt
@@ -741,6 +754,7 @@ class Room:
         a.driver.sense(a,dt)
         if a.stop:self.service(a,dt)
         self.slide(a)
+        if a.pilot and a.pilot.log:a.pilot.log.step(a,self.t)
         if a.offroad>=2 and not a.strayed:
             a.strayed=True
             self.incident(a,'Off track')
@@ -762,8 +776,9 @@ class Room:
         a.fuelwas,a.lifewas=a.fuel,a.life
         if math.floor(a.s/LENGTH)>max(len(a.laps_done),math.floor(a.before/LENGTH)):
             crossing=self.t-dt*(a.s-math.floor(a.s/LENGTH)*LENGTH)/(a.s-a.before)
-            a.laps_done.append(crossing-a.lapstart)
-            a.best=min(a.laps_done)
+            out=self.alone and a.s<2*LENGTH                 # the way to the line is no lap
+            if not out:a.laps_done.append(crossing-a.lapstart);a.best=min(a.laps_done)
+            if a.pilot and a.pilot.log:a.pilot.log.lap(a,crossing,out)
             a.lapstart=crossing
             a.pit_advice=None
         broken=any(joint_group(j) in ('wheel','hub','link_out','link_in','coil_top','coil_bottom','rack') for j in a.lost)
@@ -788,8 +803,9 @@ class Room:
         """The drive is over: work out what it did to the parts."""
         a.stop=None;a.exit_station=None
         if not a.owner or a.settled:return
-        self.attrition([a])
+        self.attrition([a]);fuel=a.fuel
         a.bill=a.settle(False,self.world);a.settled=True
+        if a.pilot:a.report=a.pilot.report(a,self,fuel)
         if a.bill:self.log(a,'driver',f'Damaged parts ({len(a.bill)}) · '+', '.join(x['text'] for x in a.bill[:3]))
         self.ended.append(a)
     # ---------- pit stops ----------
@@ -870,6 +886,7 @@ class Room:
                     spec[k]=math.nextafter(spec[k],math.inf)
                 active=spec.copy()
                 if a.free:active[SPEC['tc_on']]=0.;active[SPEC['esc_gain']]=0.
+                if a.bare:active[SPEC['abs_on']]=0.
                 fresh=serviced.installed_joints();ends=[f'link_{e}.{n}' for n in links for e in ('in','out')]
                 for j in ends:self.world.car_joint(a.car,spot(j),fresh[j])          # a new link needs its ends before the wheel is set up
                 try:self.world.car_respec(a.car,active,tyres=tyres,discs=discs,pads=pads,rims=rims,links=links)
@@ -933,7 +950,7 @@ class Room:
         return next((c for c in self.cars if c.owner and not getattr(c,'withdrawn',False)),None)
     def common(self):
         """Public scalar fields shared by both embedded and hosted snapshots."""
-        return dict(room=self.code,solo=self.solo,race=self.race,state=self.run,
+        return dict(room=self.code,solo=self.solo,**(dict(alone=True) if self.alone else {}),race=self.race,state=self.run,
                     clock=self.t,ready=sum(a.ready for a in self.cars),laps=self.laps,length=LENGTH,
                     loose=self.loose)
     def snapshot(self,a):
@@ -989,6 +1006,7 @@ class LiveRoom:
     def __init__(self,arena,room):
         self.arena,self.room=arena,room
         self.condition=threading.Condition()
+        self.shown=threading.Condition();self.edition=0      # for a person's page, which waits for each new picture of the race
         self.commands=deque()
         self.frames={};self.looks={};self.mail={};self.private={}
         self.presence={};self.pages={};self.budgets={}
@@ -1067,6 +1085,12 @@ class LiveRoom:
             self.published_at=r.last
             self.published_lag=self.skipped
             self.advancing=self.active
+        with self.shown:self.edition+=1;self.shown.notify_all()
+
+    def next(self,seen):
+        """Wait for the first state after `seen`, but not longer than two ticks: a race that stands still has no news."""
+        with self.shown:
+            self.shown.wait_for(lambda:self.edition!=seen,2*TICK);return self.edition
 
     def read(self,a,agent,encoded):
         now=time.monotonic()
@@ -1208,6 +1232,11 @@ class Arena:
         if live:
             if (agent and op=='observe' and a.external) or (not agent and op=='state'):
                 live.touch(a,not agent)
+                if a.pilot:a.last=time.monotonic()
+                return live.read(a,agent,encoded)
+            if op=='wheel' and not agent and a.pilot:
+                # Hands and feet do not wait for their turn: the next tick takes what is here by then, and its state is the answer.
+                now=time.monotonic();seen=live.edition;a.pilot.hear(d,now);a.last=now;live.touch(a,True);live.next(seen)
                 return live.read(a,agent,encoded)
             if not agent and op=='history':
                 live.touch(a,True)
@@ -1286,9 +1315,10 @@ class Arena:
                     if not stale.live and now-stale.last>3600:
                         self.rooms.pop(code)
                         self.access={k:v for k,v in self.access.items() if v[0] is not stale}
-                room=Room(op=='practice',self.journal,d.get('weather') or 'Dry')
+                room=Room(op=='practice',self.journal,d.get('weather') or 'Dry',op=='practice' and d.get('alone') is True)
         saved=self.built(owner)
         car=Car(name,2,owner,bool(d.get('external')),Assembly(saved));car.saved=saved
+        if d.get('person') is True and not car.external:car.pilot=Pilot()
         def add(stamp):
             with self.lock:
                 if self.closed:raise ValueError('Server closing')
@@ -1313,6 +1343,7 @@ class Arena:
         """Put cars back in their owners' garages as the race left them, unless the owner has changed the build since."""
         while room.ended:
             a=room.ended[-1]
+            if a.report:self.garage.driven(a.owner,a.report,a.pilot.log.ghost);a.report=None
             with self.garage.lock:
                 car=self.garage.car(a.owner)
                 if car.save()==a.saved:
@@ -1336,11 +1367,12 @@ class Arena:
         teams=[car for car in room.cars if car in present]
         if not teams or teams[0] is not host:raise ValueError('Only the room host can do that')
         self.keep(room)
-        fresh=Room(room.solo,self.journal,room.weather.kind if room.weather else 'Dry')
+        fresh=Room(room.solo,self.journal,room.weather.kind if room.weather else 'Dry',room.alone)
         for team in teams:
             saved=self.built(team.owner)
             car=fresh.join(team.name,team.owner,team.external,Assembly(saved))
             car.id,car.key,car.action_seq,car.saved=team.id,team.key,team.action_seq,saved
+            if team.pilot:car.pilot=Pilot()
         # Keep the objects referenced by the worker, API sessions and queued
         # readers. Nothing from the previous physical world goes on the grid.
         for team,car in zip(teams,fresh.cars):
@@ -1424,6 +1456,14 @@ class Arena:
                 raise
         elif op=='rematch':
             self.rematch(room,a)
+        elif op=='finish':
+            if not room.alone:raise ValueError('Only a test drive ends when you like')
+            if a.stop and a.stop['state']=='work':raise ValueError('The crew is still working on the car')
+            if a.finish is None and room.run=='racing':
+                room.close(a);a.finish=room.t;a.note='Drive ended';room.log(a,'result',f'Test drive · {a.s/1000:.1f} km');room.finish_if_done();self.keep(room)
+        elif op=='wheel':
+            if not a.pilot:raise ValueError('The built-in driver has this car. Choose You drive in the menu')
+            a.pilot.hear(d,now);a.last=now
         elif op=='start':
             if room.cars[0] is not a:raise ValueError('Only the room host can do that')
             if room.run=='waiting':self.update(room)
