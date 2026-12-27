@@ -28,7 +28,7 @@ def checkpoint_double():
         m.__dict__.update(values)
         sys.modules[name]=m
         return m
-    mx=module('mlx.core',pad=np.pad,zeros=np.zeros,int32=np.int32,float32=np.float32,
+    mx=module('mlx.core',eval=lambda *xs:None,pad=np.pad,zeros=np.zeros,int32=np.int32,float32=np.float32,
               array=np.array,concatenate=np.concatenate,argmax=np.argmax,sqrt=np.sqrt,mean=np.mean,
               softmax=lambda x:np.exp(x-x.max())/np.exp(x-x.max()).sum(),
               fast=types.SimpleNamespace(rms_norm=lambda x,w,eps:x/np.sqrt(np.mean(x*x,axis=-1,keepdims=True)+eps)))
@@ -121,6 +121,7 @@ def checkpoint_double():
     FullLoop.logits=logits
     Racing7.__init__=road_init
     class BusyDriver(LiveDriver):
+        incremental_text=False  # test double replaces logits, has no neural layers
         def decide(self,data,*args):
             if data['message']=='hold interpreter':
                 # An extension that retains the worker GIL cannot stop the room.
@@ -139,6 +140,8 @@ def checkpoint_double():
     mx.metal=types.SimpleNamespace(is_available=lambda:True)
     limits=[]
     mx.set_cache_limit=limits.append
+    mx.device_info=lambda:dict(memory_size=16<<30,max_recommended_working_set_size=12<<30)
+    mx.set_wired_limit=lambda n:None
     driver=load()
     assert limits==[64*1024*1024]
     return driver
@@ -162,6 +165,7 @@ def request(host,path,data=None):
     (h.do_GET if data is None else h.do_POST)()
     header,body=h.wfile.getvalue().split(b'\r\n\r\n',1)
     assert header.split()[1]==b'200',(header,body)
+    if path=='/radio':return [json.loads(line) for line in body.splitlines()]
     return json.loads(body)
 
 
@@ -217,6 +221,16 @@ class BuiltIn(unittest.TestCase):
                 self.assertGreater(drive()['weight_updates'],0)
                 self.assertEqual(drive('push now')['mode'],'Push')
                 self.assertEqual(drive('fuel please')['field'],'fuel')
+                stamp=car.last
+                events=request(host,'/radio',dict(key=key,message='fuel please'))
+                self.assertTrue(events[0]['accepted'] and events[-1]['done'])
+                self.assertEqual(events[-1]['field'],'fuel')
+                self.assertEqual(''.join(e.get('delta','') for e in events),'Copy that.')
+                self.assertEqual(car.last,stamp)
+                with closing(host.model.radio(dict(mode='Balanced',message='push now'))) as stream:
+                    next(stream)
+                    self.assertEqual(len(drive()['road']),5)
+                self.assertEqual(request(host,'/radio',dict(key=key,message='push now'))[-1]['mode'],'Push')
                 pit=drive('box this lap')
                 self.assertIn('Box',pit['reply'])
                 self.assertEqual(car.stop['state'],'called')

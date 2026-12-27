@@ -1,5 +1,6 @@
 """Local race console and multimodal driver, with the same two-pass model for chat."""
 import errno, functools, json, sqlite3, sys, time
+from contextlib import closing
 import numpy as np
 from pathlib import Path
 from threading import Event, Lock
@@ -113,7 +114,7 @@ class Console(BaseHTTPRequestHandler):
                 self.reply(200,dict(steering="loop7-radio",strategy="loop7-radio",
                     vision="qwen35-2b",speech=model.id,vision_visits=2,language_visits=2,
                     vision_layers=24,language_layers=28,private_weight_bytes=BYTES,
-                    attention_cache=False,online_update="delayed-delta-v1",prefix_bytes=model.prefix_bytes))
+                    attention_cache=False,radio_stream=True,version=model.version,online_update="delayed-delta-v1",prefix_bytes=model.prefix_bytes))
             return
         if path=="/circuit":
             if self.local():self.reply(200,course())
@@ -151,7 +152,7 @@ class Console(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path not in ('/drive','/arena','/garage'):
+        if self.path not in ('/drive','/radio','/arena','/garage'):
             return self.chat('do_POST') if self.path=='/v1/chat/completions' else self.error(404,'Unknown endpoint')
         if not self.local():
             return
@@ -177,6 +178,8 @@ class Console(BaseHTTPRequestHandler):
             if self.path=='/arena':
                 return self.reply(200,arena.request(data,encoded=True,hosted=True))
             start=time.monotonic()
+            radio_only=self.path=='/radio'
+            if radio_only:data['radio']=True
             room,a,agent=arena.session(data)
             if agent or a.external:
                 raise ValueError("Only the built-in agent can request inference")
@@ -188,18 +191,23 @@ class Console(BaseHTTPRequestHandler):
                     return operation(stamp)
                 if room.live:return room.live.submit(checked)
                 with room.lock:return checked(time.monotonic())
+            # An unrelated camera sample must never supersede a manager order.
+            seq='radio_seq' if radio_only else 'inference_seq'
             def reserve(stamp):
-                a.inference_seq=getattr(a,'inference_seq',0)+1
-                return (room.race,a.inference_seq)
-            ticket=in_room(reserve)
-            def current():return ticket==(room.race,getattr(a,'inference_seq',None))
+                serial=getattr(a,seq,0)+1
+                setattr(a,seq,serial)
+                return room.race,serial,a.s,room.t
+            race,ticket,position,clock=in_room(reserve)
+            def current():return room.race==race and ticket==getattr(a,seq,None)
             try:model=local_model(self.server)
             except RuntimeError as exc:return self.error(503,str(exc))
             # Forecast uses its own copy after taking a consistent starting state.
-            pace=traffic(room,a)
+            pace=None if radio_only else traffic(room,a)
             def begin(stamp):
                 if not current():raise ValueError('A newer driver frame has arrived')
-                a.pace=pace
+                if pace is not None:
+                    a.pace=pace
+                    a.forecast_time=clock
                 msg=room_text(data['message'],320,'Radio message') if data.get('message') else ''
                 if msg:room.log(a,'manager',msg)
                 active=a.finish is None and room.run=='racing'
@@ -209,11 +217,18 @@ class Console(BaseHTTPRequestHandler):
                 data['actual_mode']=a.mode
                 data['allow_strategy']=active
                 data['mode']=a.mode if a.mode in MODES else 'Push'
-                learning=(a.owner,room.race,a.s,room.t) if (
+                learning=(a.owner,room.race,position,clock) if (not radio_only and
                     not a.pause and a.finish is None and room.run=='racing') else None
                 data['telemetry']=dict(speed=a.v*3.6,fuel=a.fuel,remaining=max(0.,room.laps-a.s/LENGTH),life=a.life,
                     temp=a.temp,stress=a.stress,lap=min(room.laps,1+int(a.s//LENGTH)),laps=room.laps,grip=a.driver.skill.damp,
                     tyreLaps=max(0,(a.life-20)/a.loss),range=a.fuel/max(.01,a.use))
+                if data.get('radio'):
+                    # Authoritative telemetry only. Never accept a claimed reading from a client.
+                    data['condition']=dict(tyres=list(map(round,a.temps)),life=list(map(round,a.tyre_life)),
+                        workload=dict(a.workload),engine=round(100*(1-a.engine)),
+                        lost=len(a.lost),crooked=a.crooked,compound=a.fitted['tyres'],
+                        gap=min((round((b.s-a.s)%LENGTH) for b in room.cars if b is not a and not b.gone
+                                       and b.finish is None),default=None))
                 data['weather']=room.weather.words(a.fitted['tyres'].lower()) if room.weather else ''
                 return handled,learning,msg
             handled,learning,msg=in_room(begin)
@@ -224,15 +239,21 @@ class Console(BaseHTTPRequestHandler):
                 in_room(apply)
             def apply_turn(bend):
                 def apply(stamp):
-                    if current() and a.finish is None and not a.pause:a.turn=bend;a.last=stamp
+                    if current() and a.finish is None and not a.pause and room.run=='racing':
+                        a.turn=bend
+                        a.preview=(position,clock)
+                        a.last=stamp
                 in_room(apply)
-            with self.server.inference:
-                result=model.decide(data,apply_strategy,apply_turn,learning)
-            def finish(stamp):
+            def finish(stamp,result):
                 if not current():return
                 if result.get('reply'):room.log(a,'driver',result['reply'])
                 if handled:result['mode']=a.mode
-            in_room(finish)
+            if radio_only:
+                return self.stream_radio(model,data,apply_strategy,lambda result:in_room(
+                    lambda stamp:finish(stamp,result)),start)
+            with self.server.inference:
+                result=model.decide(data,apply_strategy,apply_turn,learning)
+            in_room(lambda stamp:finish(stamp,result))
             result['ms']=round((time.monotonic()-start)*1000)
             self.reply(200,result)
         except RuntimeError as exc:self.error(503,str(exc))
@@ -243,6 +264,27 @@ class Console(BaseHTTPRequestHandler):
             reason=getattr(exc,'reason',None)
             if reason:self.reply(400,{'error':{'message':str(exc),'type':'invalid_request_error','param':None,'code':reason['code'],'reason':reason}})
             else:self.error(400,str(exc))
+
+    def stream_radio(self,model,data,apply_strategy,finish,start):
+        def emit(event):
+            self.wfile.write((json.dumps(event)+'\n').encode())
+            self.wfile.flush()
+        self.send_response(200)
+        self.send_header('Content-Type','application/x-ndjson')
+        self.send_header('Cache-Control','no-store')
+        self.end_headers()
+        emit(dict(accepted=True))
+        try:
+            with closing(model.radio(data)) as events:
+                for event in events:
+                    if 'apply' in event:apply_strategy(event.pop('apply'))
+                    if 'result' in event:
+                        result=event['result']
+                        finish(result)
+                        emit(dict(result,done=True,ms=round(1000*(time.monotonic()-start))))
+                    elif event:emit(event)
+        except (ValueError,RuntimeError,sqlite3.Error) as exc:
+            emit(dict(error=str(exc)))
 
 def host(release,ready=None):
     try:

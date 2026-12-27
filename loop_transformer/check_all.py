@@ -55,6 +55,7 @@ def checks(long, memory):
     start_method = multiprocessing.get_context().get_start_method()
     pool_helpers = {'spawn':1,'forkserver':2}.get(start_method,0)
     yield 'built-in driver without Metal', 1, 3, ['test_race_model.py']
+    yield 'camera correction', 1, 1, ['-m','unittest','test_driver_preview']
     yield 'Mac launcher', 1, 2, ['test_mac_launch.py','Launch.test_port','Launch.test_update',
                                      'Launch.test_supported_syntax','Launch.test_existing_venv','Launch.test_updated_page','Launch.test_host_bind_diagnostics']
     yield 'pit boxes', 1, 1, ['test_agent_races.py','--boxes']

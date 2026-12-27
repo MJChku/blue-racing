@@ -21,6 +21,7 @@ from long_memory import Journal
 from weather import Weather, dry_shod
 import pit
 from parts.geometry import LINK
+from driver_policy import update_preview, preview_speed
 
 LAPS=2
 COLORS=['#cefa49','#fd6253','#51b8ff','#ffbd42','#ae8aff','#3ae7b2','#fe84cf','#f0f3f6','#1cd4f0','#fb9225']
@@ -99,10 +100,13 @@ class Car(Look,Sensors):
         self.assembly=assembly or Assembly()
         self.car=None                   # index in the world
         self.gas=self.brake=self.turn=self.line=0.
+        self.preview=self.forecast_time=None
+        self.visual_turn=0.
         self.mode='Balanced'
         self.pace=1.
         self.direct=None
         self.life,self.stress=100.,22.
+        self.workload=dict(acceleration=0.,throttle=0.,traffic=0.,incident=0.)
         self.finish=None;self.crossed=False
         self.lapstart=0.;self.laps_done=[]
         self.exit_station=None;self.pit_advice=None;self.aligned=self.askew=0.     # mean front toe as set up in degrees, and what a blow has added
@@ -262,7 +266,7 @@ class Car(Look,Sensors):
                     lost=self.lost,separated=len(self.lost),engine_health=round(1-self.engine,3),slope=self.slope,ax=self.ax,ay=self.ay,temps=self.temps,discs=self.many('disc_temp'),pressures=self.many('pressure'),
                     carcass=self.many('carcass_temp'),travel=self.many('travel'),camber=self.many('camber_deg'),coolant=self.one('coolant_temp'),oil=self.one('oil_temp'),
                     engine=self.engine,suspension=min(1.,len(self.lost)/4),setup=self.fitted,impact=self.impact,mode=self.mode,
-                    fuel=self.fuel,life=self.life,tyre_life=self.tyre_life,laps_done=list(self.laps_done),action_seq=self.action_seq,radio_ack=self.radio_ack,pace=self.pace,image_clock=self.image_clock,temp=self.temp,stress=self.stress,turn=self.turn,
+                    fuel=self.fuel,life=self.life,tyre_life=self.tyre_life,laps_done=list(self.laps_done),action_seq=self.action_seq,radio_ack=self.radio_ack,pace=self.pace,image_clock=self.image_clock,temp=self.temp,stress=self.stress,turn=self.visual_turn if self.preview else self.turn,
                     lapStart=self.lapstart,best=self.best,usage=self.use,wear=self.loss,section=section(self.s),
                     memory=sorted(self.caution),bill=self.bill,damaged=bool(self.bill),line=self.line,external=self.external,note=self.note,pit_advice=self.pit_advice,
                     stop=self.stop and {k:self.stop[k] for k in ('state','jobs','left','total','order')},stops=self.stops)
@@ -346,6 +350,7 @@ class Room:
         if self.t-a.cool<3 and (closing<4 or what==a.what and closing<1.5*a.worst):a.cool=self.t;return
         a.incidents+=1
         a.cool,a.what,a.worst=self.t,what,closing
+        a.workload['incident']+=min(100-a.stress,10+4*closing)
         a.stress=min(100,a.stress+10+4*closing)
         description=what+' · '+section(a.s)
         if a.finish is None:a.note=description
@@ -464,12 +469,15 @@ class Room:
         if a.direct is not None and (now is None or now-a.last<1) and not a.stop and a.exit_station is None:return a.direct
         i=index(a.s);me=a.driver
         # Agents and the camera model shift the car from the racing line.
-        j=index(a.s+a.v*.10);shift=a.line if a.external else clip(a.turn*50,-.6,.6)
+        bend_input=a.visual_turn if a.preview else a.turn
+        j=index(a.s+a.v*.10);shift=a.line if a.external else clip(bend_input*50,-.6,.6)
         side=clip(shift,-WIDE[0][j],WIDE[1][j]);target,heading=LINE[j]+side,HEAD[j]
         if side!=shift:heading+=(clip(shift,-WIDE[0][index(j*STEP+8)],WIDE[1][index(j*STEP+8)])-side)/8
         goal=me.goal(a) if not ghost else me.limit(a.mode)[i]*math.sqrt(me.feel)
         goal*=(a.easy if a.external else a.pace)*(1-.2*a.engine)
-        if not a.external:goal=min(goal,math.sqrt(15*MODES[a.mode][1]/max(.001,abs(a.turn))))
+        if not a.external:
+            if a.preview:goal=preview_speed(a,goal,MODES[a.mode][1])
+            elif a.turn:goal=min(goal,math.sqrt(15*MODES[a.mode][1]/max(.001,abs(a.turn))))
         if a.caution and section(a.s) in a.caution:goal*=.93
         goal=min(goal,a.coast)
         if a.fuel<=0:goal=0.
@@ -637,6 +645,7 @@ class Room:
         return goal*(1-min(.14,7*abs(a.swing*ARC[index(a.s+a.v*.6)]))),target+a.swing,heading
     def attend(self,a,dt):
         """What a driver without commands does: hold the rolling-start speed for a while, then ease off. Changes of pace come gently."""
+        if not a.external and a.preview:update_preview(a,self.t,dt)
         a.easy+=clip(a.pace-a.easy,-.07*dt,.5*dt)
         a.held=clip(a.held+(dt if a.v<1.5 else -.4*dt),0,8)   # seconds stuck in a queue: then a smaller gap will do
         # Is a faster car held up behind? Rivals also choose how hard to drive: attack the car ahead, and everyone on the last kilometres.
@@ -708,6 +717,11 @@ class Room:
         if a.offroad==0:a.strayed=False
         near=any(b is not a and not b.gone and 0<math.remainder(b.s-a.s,LENGTH)<60 for b in self.cars)
         work=min(1.2,math.hypot(a.ax,a.ay)/a.driver.skill.corner(a.v))**2
+        # Track the relative sources of workload over the same time window
+        # for radio reports. The traces never feed back into the controls.
+        if a.owner and not a.external:
+            for name,value in (('acceleration',65*work),('throttle',8*a.gas),('traffic',10 if near else 0),('incident',0)):
+                a.workload[name]+=(value-a.workload[name])*dt*.36
         a.stress=clip(a.stress+(13+65*work+8*a.gas+(10 if near else 0)-a.stress)*dt*.36,0,100)
         gone=max(1.,a.v*dt)
         if a.v>8:

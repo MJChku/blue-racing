@@ -64,13 +64,17 @@ class RadioLoop7:
     def encode(self,text):
         return self.tokenizer.encode(text,add_special_tokens=False).ids
 
-    def hidden(self,ids):
+    def feedback_input(self,ids):
         tokens=mx.array([ids])
         base=self.stack.embed_tokens(tokens)
         h=self.stack(tokens,input_embeddings=base)
         rms=mx.sqrt(mx.mean(base.astype(mx.float32)**2,axis=-1,keepdims=True))
         feedback=mx.fast.rms_norm(h,self.gate,1e-6)
         x=base+(rms*feedback).astype(base.dtype)
+        return tokens,x
+
+    def hidden(self,ids):
+        tokens,x=self.feedback_input(ids)
         h=self.stack(tokens,input_embeddings=x)
         return h[0,-1:]
 
@@ -79,6 +83,15 @@ class RadioLoop7:
 
     def raw(self,text):
         return self.forward(self.encode(PROMPT+text+SUFFIX))
+
+    def strategy_steps(self,text):
+        """Same logits as strategy(), with a scheduling point between visits."""
+        tokens,x=self.feedback_input(self.encode(PROMPT+text+SUFFIX))
+        mx.eval(x)
+        yield {}
+        hidden=self.stack(tokens,input_embeddings=x)
+        scores=(hidden[0,-1:]@self.head.T)[0].astype(mx.float32)
+        return np.asarray(mx.softmax(scores-self.prior))
 
     def strategy(self,text):
         return np.asarray(mx.softmax(self.raw(text)-self.prior))

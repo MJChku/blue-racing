@@ -6,7 +6,7 @@ import {between} from './car.js'
 const $=id=>document.getElementById(id),camera=$('camera'),lens=camera.getContext('2d')
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,laps=2
 const labels=['Balanced','Push','Save fuel','Slow down','Protect tyres','Report']
-let key='',agent='',car,state,visits=0,queue=[],busy=false,reading=false,nextReport=7,lastLap=0
+let key='',agent='',car,state,visits=0,queue=[],radioJob=null,busy=false,reading=false,nextReport=7,lastLap=0
 let received=0,nextCamera=0,view,noise,history=[],menu=true,last=performance.now(),playhead=null,alertUntil=0
 
 const course=await (await fetch('/circuit')).json()
@@ -98,6 +98,7 @@ function log(who,message,kind=''){
  const el=document.createElement('div'),name=document.createElement('small'),p=document.createElement('p')
  el.className='msg '+(who==='You'?'you':kind);name.textContent=who+'  '+time(car.time).slice(0,-4)
  p.textContent=message;el.append(name,p);$('messages').append(el);$('messages').scrollTop=$('messages').scrollHeight
+ return el
 }
 function standings(s){
  const lead=s.grid[0]
@@ -119,7 +120,7 @@ function openMenu(on){menu=on;document.body.classList.toggle('menu',on)}
 let wetCalls=false
 // Nothing of the last race stays on the page.
 function fresh(){
- endReplay();pending=null;view.restart();visits=0;queue=[];nextReport=7;lastLap=0;nextCamera=0;history=[];playhead=null;mail=[]
+ cancelRadio();endReplay();pending=null;view.restart();visits=0;queue=[];nextReport=7;lastLap=0;nextCamera=0;history=[];playhead=null;mail=[]
  $('care').hidden=$('alert').hidden=true;$('messages').replaceChildren();$('history').replaceChildren();text('orders','No strategy request yet')
 }
 function update(s){
@@ -162,7 +163,7 @@ function update(s){
   if(/impact|barrier/i.test(msg)){text('alert',msg);$('alert').hidden=false;alertUntil=performance.now()+4200}
  }
  if(!agent&&s.state==='racing'&&!done&&!s.paused&&(car.time>=nextReport||car.lapStart>lastLap||car.stress>76&&nextReport-car.time<28)){
-   if(!queue.length)queue.push('')
+   if(!queue.length&&!radioJob)transmit('')
    nextReport=car.time+48;lastLap=car.lapStart
  }
  if(agent){text('look',s.connected?'Agent connected':'Waiting for agent');$('lamp').className='lamp '+(s.connected?'on':'')}
@@ -267,7 +268,7 @@ async function enter(op){
   if(!external&&!await localReady()){text('error','This computer cannot run the local model. Choose Your own agent to start.');openMenu(true);return}
   const s=await api(op,{code:$('code').value,name:$('name').value,owner:pilot(),external,...op==='join'?{}:{weather:document.querySelector('[name=weather]:checked').value}})
   if(oldKey)await post('/arena',{op:'leave',key:oldKey}).catch(()=>{})
-  $('care').hidden=true;key=s.manager;agent=s.agent;localStorage.setItem('pilot',s.owner)
+  cancelRadio();$('care').hidden=true;key=s.manager;agent=s.agent;localStorage.setItem('pilot',s.owner)
   sessionStorage.setItem('raceKey',JSON.stringify([key,agent]))
   visits=0;queue=[];nextReport=7;lastLap=0;nextCamera=0;history=[];playhead=null;mail=[]
   $('messages').replaceChildren();$('history').replaceChildren()
@@ -298,45 +299,105 @@ async function poll(){
  finally{reading=false}
 }
 async function vision(){
- if(!key||busy||!car||car.finish!==null||(!queue.length&&(performance.now()<nextCamera||state.paused||state.state==='preparing'||state.state==='waiting'&&!agent)))return
+ if(!key||busy||!car||car.finish!==null||performance.now()<nextCamera||state.paused||state.state==='preparing'||state.state==='waiting'&&!agent)return
  busy=true
- const active=key,order=queue.shift(),radio=order!==undefined
- const lead=state.state==='racing'&&!state.paused?clamp((performance.now()-received)/1000,0,.1):0
- // Its road is 12 m wide everywhere: lateral places are stretched so that the edge in the picture is the real edge.
- const edge=(s,y)=>y*6/view.track.half(s)
- draw({...car,y:edge(car.s+car.v*lead,car.y),rpm:.48+.47*(car.v%11.5)/11.5,s:car.s+car.v*lead,others:car.others.map(b=>({...b,s:b.s+b.v*lead,y:edge(b.s+b.v*lead,b.y)}))})
- lens.drawImage(screen,140,190,1000,280,0,0,320,192)
- const image=camera.toDataURL('image/jpeg',.86).split(',')[1]
+ const active=key,race=state.race
  try{
-  if(agent){await api('frame',{image});nextCamera=performance.now()+180}
-  else{
-   if(radio){text('status',car.name+' is on the radio…');$('lamp').className='lamp talk'}
-   const d=await post('/drive',{key,image,radio,message:order||''})
-   if(active!==key)return
+  const lead=state.state==='racing'?clamp((performance.now()-received)/1000,0,.1):0
+  // Its road is 12 m wide everywhere: lateral places are stretched so that the edge in the picture is the real edge.
+  const edge=(s,y)=>y*6/view.track.half(s)
+  draw({...car,y:edge(car.s+car.v*lead,car.y),rpm:.48+.47*(car.v%11.5)/11.5,s:car.s+car.v*lead,others:car.others.map(b=>({...b,s:b.s+b.v*lead,y:edge(b.s+b.v*lead,b.y)}))})
+  lens.drawImage(screen,140,190,1000,280,0,0,320,192)
+  const image=camera.toDataURL('image/jpeg',.86).split(',')[1]
+  const d=agent?await api('frame',{image}):await post('/drive',{key,image})
+  if(active!==key||race!==state.race)return
+  if(!agent){
    text('look','Sees '+['hard left','left','straight','right','hard right'][d.road.indexOf(Math.max(...d.road))]+' · '+d.ms+' ms')
-   $('lamp').className='lamp on'
-   if(d.strategy_probs){
-    const p=Math.max(...d.strategy_probs)
-    text('orders','Driver’s choice: '+labels[d.strategy_probs.indexOf(p)]+' '+Math.round(100*p)+'%'+(p<1/3?', keeping the current pace':''))
-   }
-   if(radio){
-    log(car.name,d.reply||'The driver didn’t reply.')
-    const left=laps-car.s/length,detail=document.createElement('div');detail.className='detail'
-    detail.textContent=d.mode+' · Tyres '+((car.life-20)/car.wear>=left?'should last':'may run short')+' · Fuel '+(car.fuel/car.usage>=left?'should last':'may run short')
-    $('messages').lastChild.append(detail);$('messages').scrollTop=$('messages').scrollHeight
-   }
-   nextCamera=performance.now()+100
+   if(!radioJob)$('lamp').className='lamp on'
   }
-  text('status','Channel open');text('frames',(++visits)+' camera frames at 320 × 192')
+  nextCamera=performance.now()+(agent?180:radioJob?220:100)
+  text('frames',(++visits)+' camera frames at 320 × 192')
  }catch(e){
-   if(active===key){if(e.status===503)localReady();text('status',e.message);$('lamp').className='lamp';nextCamera=performance.now()+2000}
+  if(active===key&&race===state.race){if(e.status===503)localReady();text('look','Camera: '+e.message);if(!radioJob)$('lamp').className='lamp';nextCamera=performance.now()+500}
  }finally{busy=false}
 }
+
+function cancelRadio(){
+ radioJob?.abort();radioJob=null;queue=[]
+ text('status','Channel open')
+}
+// Radio streams independently of rendering and the camera request in flight.
+async function transmit(message){
+ const job=new AbortController()
+ radioJob=job
+ job.automatic=!message
+ const timer=setTimeout(()=>job.abort(),90000)
+ let row,done=false
+ const current=()=>radioJob===job
+ text('status',car.name+' is on the radio…'+(queue.length?' · '+queue.length+' queued':''))
+ $('lamp').className='lamp talk'
+ try{
+  const response=await fetch('/radio',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({key,message}),signal:job.signal})
+  if(!response.ok)throw Error((await response.json()).error?.message||'Radio unavailable')
+  const reader=response.body.getReader(),decoder=new TextDecoder()
+  let buffer=''
+  while(!done){
+   const chunk=await reader.read()
+   if(!current())return
+   if(chunk.done)throw Error('Radio disconnected')
+   buffer+=decoder.decode(chunk.value,{stream:true})
+   const lines=buffer.split('\n');buffer=lines.pop()
+   for(const line of lines){
+    const d=JSON.parse(line)
+    if(d.error)throw Error(d.error)
+    if(d.strategy_probs){
+     const p=Math.max(...d.strategy_probs)
+     text('orders','Driver’s choice: '+labels[d.strategy_probs.indexOf(p)]+' '+Math.round(100*p)+'%'+(p<1/3?', keeping the current pace':''))
+    }
+    if(d.delta||d.done){
+     if(!row){row=log(car.name,'');job.row=row}
+     const body=row.querySelector('p')
+     if(d.delta)body.textContent+=d.delta
+     if(d.done){
+      if(!d.reply)throw Error('No text generated')
+      body.textContent=d.reply
+      const left=laps-car.s/length,detail=document.createElement('div');detail.className='detail'
+      detail.textContent=d.mode+' · Tyres '+((car.life-20)/car.wear>=left?'should last':'may run short')+' · Fuel '+(car.fuel/car.usage>=left?'should last':'may run short')
+      row.append(detail);done=true
+     }
+     $('messages').scrollTop=$('messages').scrollHeight
+    }
+   }
+  }
+  text('status','Channel open')
+ }catch(e){
+  if(!current())return
+  if(row&&!row.querySelector('p').textContent)row.remove()
+  const reason=job.signal.aborted?'Radio timed out':e.message
+  text('status',reason);log('Radio',reason,'pit')
+ }finally{
+  clearTimeout(timer)
+  if(current()){
+   radioJob=null;$('lamp').className='lamp on'
+   if(queue.length)transmit(queue.shift())
+  }
+ }
+}
 async function speak(message){
- if(!message.trim()||!car||car.finish!==null||queue.length>=5)return
+ if(!message.trim()||!car)return
+ if(car.finish!==null){text('status','Race over');return}
+ if(queue.length>=5){log('Radio','Queue full. Message not sent.','pit');return}
+ if(radioJob?.automatic){
+  radioJob.abort();radioJob.row?.remove();radioJob=null
+ }
  log('You',message)
- try{if(agent){await api('message',{message});return}}catch(e){text('status',e.message);return}
- queue.push(message);text('status','Transmitting…')
+ if(agent){
+  try{await api('message',{message})}catch(e){text('status',e.message)}
+  return
+ }
+ if(!radioJob)transmit(message)
+ else{queue.push(message);text('status',car.name+' is on the radio… · '+queue.length+' queued')}
 }
 
 /* ---------- controls ---------- */
