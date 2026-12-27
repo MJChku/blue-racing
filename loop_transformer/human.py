@@ -76,7 +76,7 @@ class Pilot:
     def report(self,a,room,fuel):
         """What the garage keeps of this drive, or None for one that was hardly begun."""
         log=self.log
-        if not log or a.s-log.start<1000 or not log.held:return None
+        if not log or a.s-log.start<1000 or log.held<min(1200,.5*log.n):return None      # half a minute at the wheel, or half of the drive
         laps=[round(x,2) for x in a.laps_done];n=max(1,log.n);best=min(laps) if laps else None;t=room.t
         out=dict(by='owner',kind='test drive' if room.alone else 'race' if not room.solo else 'practice race',finished=bool(laps),laps=laps,
                  **log.result(a,t,log.fuel-fuel,weather=room.weather.kind if room.weather else 'Dry'),by_hand=round(log.held/n,2),
