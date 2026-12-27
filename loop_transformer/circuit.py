@@ -25,6 +25,11 @@ _profile=Path(__file__).with_name('race')/'elevation.json'
 height=np.array(json.loads(_profile.read_text())['height']) if _profile.exists() else np.zeros(len(s))
 slope=(np.roll(height,-1)-np.roll(height,1))/(2*STEP)
 crest=smooth((np.roll(slope,-2)-np.roll(slope,2))/(4*STEP),3)
+# Racing line: offset from the centre, its heading and its curvature; see tools/build_line.py.
+_line=Path(__file__).with_name('race')/'line.json'
+line=np.array(json.loads(_line.read_text())) if _line.exists() else np.zeros(len(s))
+drift=(np.roll(line,-1)-np.roll(line,1))/(2*STEP)
+arc=smooth(bend/(1-bend*line)+(np.roll(line,-1)-2*line+np.roll(line,1))/STEP**2,1)
 sections=[(round(dist[i]),name) for name,i in raw['sections'].items()]
 def section(position):
     return next((name for d,name in reversed(sections) if d<=position%LENGTH),'T13')
@@ -32,4 +37,4 @@ def index(position):
     return int(position%LENGTH//STEP)%len(bend)
 def circuit():
     return dict(length=LENGTH,path=px[::5].round(1).tolist(),curve=bend.round(6).tolist(),sections=sections,
-                center=center.round(2).tolist(),height=height.round(2).tolist())
+                center=center.round(2).tolist(),height=height.round(2).tolist(),line=line.tolist())

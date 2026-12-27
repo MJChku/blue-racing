@@ -11,7 +11,7 @@ def topic(driver,message):
     evidence=scores(message)-driver.topic_bias
     return LABELS[evidence.argmax()].strip() if max(evidence)>0 else 'status'
 
-def prompt(stats,mode,message,changed,field,recall):
+def prompt(stats,mode,message,changed,field,recall,weather=''):
     level='high' if stats['stress']>=65 else 'moderate' if stats['stress']>=36 else 'low'
     facts={'stress':f"Stress is {level} at {stats['stress']:.0f}%.",
            'tire':f"Tyre life {stats['life']:.0f}% at {stats['temp']:.0f}°C. Estimated tyre life is "
@@ -28,9 +28,9 @@ def prompt(stats,mode,message,changed,field,recall):
         return ("In a motorsport video game you are the driver. The pit wall has just changed "
                 f"your driving strategy to '{mode}'. Confirm the new strategy over team radio "
                 "in one short first-person sentence. No quotes or stage directions."+
-                (" Warn the manager about this risk: "+risks[0] if risks else ""))
+                (" "+weather if weather else "")+(" Warn the manager about this risk: "+risks[0] if risks else ""))
     selection=facts.get(field,' '.join(facts[k] for k in ('stress','tire','fuel')))
     return ("You are a racing driver on team radio. Answer the manager using the telemetry below. "
             "Give the exact reading and its meaning in one short first-person sentence. "
             "Avoid speculation.\nManager: "+(message or "How is your stress and tyre condition?")+
-            "\nTelemetry: "+selection)
+            "\nTelemetry: "+selection+(" "+weather if weather else ""))

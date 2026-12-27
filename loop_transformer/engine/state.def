@@ -1,0 +1,31 @@
+/* SI, except temperatures in deg C, gauge pressure in Pa, angles marked deg. Quaternions wxyz. */
+X(time,1) X(s,1) X(y,1) X(yaw,1)
+X(position,3) X(quaternion,4) X(velocity,3) X(acceleration,3) X(angular_velocity,3)
+X(rpm,1) X(gear,1) X(boost,1) X(throttle,1) X(brake,1) X(clutch,1) X(steering,1)
+X(wheel_position,12) X(wheel_quaternion,16) X(spin_angle,4) X(spin_speed,4)
+X(load,4) X(slip_ratio,4) X(slip_angle,4) X(tread_temp,4) X(carcass_temp,4)
+X(pressure,4) X(wear,4) X(burst,4) X(disc_temp,4) X(travel,4)
+X(camber_deg,4) X(toe_deg,4) X(surface,4)
+X(coolant_temp,1) X(oil_temp,1) X(fuel,1) X(fuel_burn,1) X(engine_health,1)
+X(damage,8) X(separated,1) X(on_roof,1)
+
+X(crush_energy_j,8) X(contact_heat_j,1) X(elastic_energy_j,1) X(residual_vehicle_crush_m,1)
+X(angular_momentum_com,3) X(rail_work_j,1)
+X(pad_wear,4) X(disc_wear,4) X(tread_depth,4) X(gas_temp,4) X(block_temp,1) X(oil_friction_w,1) X(rack_force,1) X(steering_torque,1)
+X(coolant_remaining,1) X(gasket_gap,2)
+
+X(rim_crush_m,4) /* maximum permanent metal indentation at the bearing side, m */
+X(link_shortening,20) /* permanent end-shortening in m, including fitted set */
+X(link_fractured,20) /* tube torn at its kink, 0 or 1 */
+
+X(wake_speed,1) X(inlet_deficit,1) X(wake_buffet,1) X(side_draft_force,1)
+X(aero_force,3) X(aero_moment,3)
+X(kerb_load,4) X(scrub_power,4) X(flat_depth,4) X(flat_runout,4) X(stop_load,4) X(soil_cover,4)
+X(abs_fraction,4) X(brake_pressure,4) X(tc_fraction,1)
+X(axle_downforce,2) X(oil_cooler_ua,1)
+X(flat_phase,4)
+
+X(rail_set,1) X(rail_broken,1) X(coolant_leak_area,1)
+X(exhaust_leak_flow,1) X(exhaust_leak_heat,1) /* kg/s and W escaping upstream of the turbines */
+
+X(engine_torque,1) /* net crank torque, N m, before the clutch */

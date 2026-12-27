@@ -64,6 +64,28 @@ Run these commands from loop_transformer after [setup](../README.md). Use a quie
 
 For a separate HTTP test, start Race.command, then run `.venv/bin/python ../loop_benchmark/live7.py .cache/calibration`. It uses a temporary practice team with its own saved events. [live7.json](live7.json) includes cold start, 12 subsequent images and four radio requests. [live7-pressure.json](live7-pressure.json) is an earlier run under severe memory pressure. It illustrates why the median is not a latency guarantee. Model decisions take effect before a complete reply arrives.
 
+[traffic.json](traffic.json) pairs nine race starts over 9 km with and without the traffic forecast. Without it the player had one light contact, with it none. Mean time was 232.9 s without and 233.2 s with it. The player stayed on the road in both sets.
+
+## Races
+
+Two laps against five rivals, from [distance.py](distance.py). Times are the player's total in seconds, from a rolling start, in the standard car. `Stop` is a Balanced race with a tyre change.
+
+| Mode | Dry, seed 1 | Dry, seed 2 | Dry, seed 3 | Rain, seed 1 |
+|---|---:|---:|---:|---:|
+| Push | 979.2 | 976.1 | 982.3 | 1172.4 |
+| Balanced | 990.7 | 987.5 | 1001.5 | 1189.0 |
+| Protect tyres | 1047.2 | 1045.3 | 1047.9 | 1256.9 |
+| Save fuel | 1083.8 | 1083.0 | 1084.2 | 1294.6 |
+| Stop | 1072.2 | 1068.9 | 1074.2 | 1262.9 |
+| Drift | 1174.1 | 1167.6 | 1186.4 | 1250.6 |
+| Slow down | 1190.1 | 1189.9 | 1190.6 | 1392.0 |
+
+All 168 cars finished. The player left the road three times, always in Drift, and no rival did.
+
+Fields of standard, track and qualifying builds (`--mixed`, Push and Balanced, seeds 1 to 3) also brought all 72 cars to the finish, 36 in the dry and 36 in changing weather. That was measured before the last change to the contact between cars. Four dry races repeated after it lost no car either. [passes.py](passes.py) counts 110 passes and 6 light contacts for equal cars and 141 passes and 7 contacts for mixed ones over seeds 1 to 3.
+
+[mechanic.py](mechanic.py) drives two laps alone with each build. The first 10 random garage builds and both fast ones stayed on the road in Push and Balanced. The track build took 454.5 and 454.9 s in Push, the qualifying build 457.5 and 465.5 s. Their ideal flying laps are 432.7 and 420.8 s. [ideal.py](ideal.py) gives the standard car 466.1 s on a flying lap. The driver reaches 485.9 s in Push and 493.2 s in Balanced.
+
 ## Fixed two-pass online updates
 
 The current 8081 implementation removes attention KV storage. Historical cached timings above and the old audit JSON predate the change. Run the tests below from loop_transformer. The offline replay uses an isolated temporary database and observes 48 chronological samples 20 m apart. It compares frozen predictions and online predictions on the same camera features. Direction is the sign of the closest curvature class. Only passed points can supply training targets.

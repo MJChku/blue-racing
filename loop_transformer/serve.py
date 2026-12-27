@@ -9,8 +9,6 @@ import time
 from uuid import uuid4
 
 from chat_input import encode, MAX_TOKENS
-from chat_model import ChatModel
-from direct import SHAPES
 
 PORT = 8080
 
@@ -175,6 +173,7 @@ def server(port, size):
             from transferred_chat import TransferredChat
             http.model = TransferredChat()
         else:
+            from chat_model import ChatModel
             http.model = ChatModel(size)
         http.created = int(time.time())
         return http
@@ -184,6 +183,7 @@ def server(port, size):
 
 
 if __name__ == "__main__":
+    from direct import SHAPES
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--size", choices=[*SHAPES, "transfer"], default="transfer")

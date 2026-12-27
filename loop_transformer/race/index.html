@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Slipstream · Nordschleife</title>
-<link rel="preload" href="assets/saira.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="style.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Slipstream · Nordschleife</title>
+<link rel="preload" href="assets/saira.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="garage.css"></head>
 <body class="menu">
 <canvas id="view" aria-label="Live view of the race"></canvas>
 <div class="shade"></div>
@@ -9,13 +9,14 @@
  <div class="place"><strong id="rank">–</strong><div><b id="room">Practice</b><span id="mode">Balanced</span></div></div>
  <ol id="grid"></ol>
  <div class="timing"><div><label>Lap</label><strong id="lap">1/2</strong></div><div><label>Time</label><strong id="clock">0:00.000</strong></div><div><label>Best</label><strong id="best">–:––.–––</strong></div></div>
- <div class="where"><strong id="section">T13</strong><span id="grade"></span></div>
+ <div class="where"><p><strong id="section">T13</strong><span id="grade"></span><span id="road" title="Mean depth of water on the road"></span></p><p id="ahead"><span id="rival"></span><b id="gap"></b></p></div>
  <canvas id="map" width="480" height="380" aria-label="Track position"></canvas>
+ <div id="notes" aria-live="off"></div>
  <div class="cluster">
-  <div class="tyres"><label>Tyres</label><div class="chassis" id="chassis"><i></i><i></i><i></i><i></i><svg viewBox="0 0 60 110" aria-hidden="true"><path id="z0" d="M29 6H18q-7 3-7 16v28h18z"/><path id="z1" d="M31 6h11q7 3 7 16v28H31z"/><path id="z2" d="M11 53h18v51H18q-7-2-7-14z"/><path id="z3" d="M31 53h18v37q0 12-7 14H31z"/></svg></div>
-   <p><b id="life">100</b>% <span id="temp">82°</span></p></div>
+  <div class="tyres"><div class="chassis" id="chassis"><svg viewBox="0 0 60 110" aria-hidden="true"><path id="z0" d="M29 6H18q-7 3-7 16v28h18z"/><path id="z1" d="M31 6h11q7 3 7 16v28H31z"/><path id="z2" d="M11 53h18v51H18q-7-2-7-14z"/><path id="z3" d="M31 53h18v37q0 12-7 14H31z"/></svg></div>
+   <p title="Tread left on the most worn tyre">Tyres <b id="life">100</b>%</p></div>
   <div class="dial"><canvas id="tach" width="560" height="300" aria-hidden="true"></canvas><em id="gear">1</em><strong id="kmh">0</strong><small>km/h</small><i class="pedal b"><b id="brake"></b></i><i class="pedal g"><b id="gas"></b></i></div>
-  <div class="tank"><label>Fuel</label><strong><b id="fuel">39.0</b> L</strong><meter id="fuelM" max="39"></meter><p id="range"></p><label>Stress</label><meter id="stressM" max="100"></meter></div>
+  <div class="tank"><p>Fuel <b id="fuel">39.0</b> L</p><meter id="fuelM" max="39"></meter><p id="range"></p><p id="boostRow" hidden>Boost <b id="boost">0.0</b> bar</p><p>Stress</p><meter id="stressM" max="100"></meter></div>
  </div>
  <div id="alert" role="alert" hidden></div>
 </section>
@@ -23,33 +24,50 @@
 <aside id="radio" aria-label="Team radio">
  <header><span class="lamp" id="lamp"></span><div><strong id="driverName">Nova</strong><p id="look">Waiting for camera</p></div><button id="fold" aria-label="Hide team radio" title="Hide team radio">–</button></header>
  <div id="messages" role="log" aria-live="polite"></div>
- <div class="quick"><button>Push</button><button>Balanced</button><button>Save fuel</button><button>Protect tyres</button><button>Slow down</button><button>Tyre report</button><button>Stress check</button></div>
+ <div class="quick"><button data-road="wet" hidden>Box for wets</button><button data-road="wet" hidden>Box for slicks</button><button>Push</button><button>Balanced</button><button data-road="dry">Save fuel</button><button>Protect tyres</button><button>Slow down</button><button>Tyre report</button><button data-road="dry">Stress check</button></div>
  <form id="talk"><input maxlength="300" placeholder="Talk to your driver" aria-label="Message your driver" autocomplete="off"><button aria-label="Transmit">Send</button></form>
  <div id="status">Channel closed</div>
- <details class="inspect"><summary>What the driver sees</summary><canvas id="camera" width="320" height="192" aria-label="Road image sent for inference"></canvas><p id="engine"></p><p id="neural"></p><p id="mix"></p><p id="orders">No strategy request yet</p><p id="frames"></p></details>
+ <details class="inspect"><summary>What the driver sees</summary><canvas id="camera" width="320" height="192" aria-label="Track view sent to the driver"></canvas><p id="engine"></p><p id="neural"></p><p id="mix"></p><p id="orders">No strategy request yet</p><p id="frames"></p></details>
 </aside>
 
-<nav id="bar"><button id="cam" title="Change camera (C)">Chase</button><button id="quality" title="Graphics quality">Medium</button><button id="pause">Pause</button><button id="teams">Menu</button></nav>
+<nav id="bar"><button id="cam" title="Change camera (C)">Chase</button><button id="more" aria-expanded="false" aria-controls="settings">View</button><span id="settings"><button id="quality" title="Graphics quality">Medium</button><button id="light" title="Time of day">Noon</button><span class="sound"><input id="volume" type="range" min="0" max="1" step=".05" aria-label="Volume"><button id="sound">Sound</button></span></span><button id="pause">Pause</button><button id="teams">Menu</button></nav>
 
 <div class="cover" id="cover" hidden><strong id="coverText">Paused</strong><p id="coverNote"></p><button id="resume">Resume</button></div>
+
+<section id="result" aria-labelledby="place" hidden><div>
+ <h2 id="place"></h2><p id="ending"></p>
+ <ol id="laps"></ol>
+ <dl><div><dt>Best lap</dt><dd id="bestLap"></dd></div><div><dt>Incidents</dt><dd id="incidents"></dd></div></dl>
+ <div id="bill"><h3 id="billHead"></h3><ul id="billList"></ul><button id="billOpen">Inspect damage in the garage</button></div>
+ <div class="next"><button id="again" class="go">New race</button><button id="toMenu">Menu</button></div>
+</div></section>
+<div id="replay" hidden><strong>Replay</strong><button id="skip">Skip</button></div>
 
 <main id="lobby">
  <div class="brand">SLIPSTREAM</div>
  <div class="pick">
+  <div class="setup">
   <h1>Nordschleife</h1>
   <p class="facts"><span><b>20.832</b> km</span><span><b>2</b> laps</span><span><b>5</b> rivals</span></p>
   <label>Team name<input id="name" maxlength="18" value="Nova"></label>
-  <fieldset><legend>Driver</legend><label><input type="radio" name="driver" value="local" checked><span><b>Local model</b>Runs on this computer</span></label><label><input type="radio" name="driver" value="external"><span><b>Your own agent</b>Connects with a private key</span></label></fieldset>
+  <fieldset><legend>Driver</legend><label><input type="radio" name="driver" value="local" checked><span><b>Local model</b><i id="local" role="status">Runs on this computer</i></span></label><label><input type="radio" name="driver" value="external"><span><b>Your own agent</b>Connects with a private key</span></label></fieldset>
+  <fieldset id="skies"><legend>Weather</legend><label><input type="radio" name="weather" value="Dry" checked><span><b>Dry</b></span></label><label><input type="radio" name="weather" value="Rain"><span><b>Rain</b></span></label><label><input type="radio" name="weather" value="Changing"><span><b>Changing</b></span></label></fieldset>
+  </div>
+  <div class="start">
+  <button id="garage" type="button"><b>Garage</b><span id="garageNote">Take the car apart and tune it</span></button>
+  <div id="care" hidden><p id="careText" role="alert"></p><div><button id="careOpen" type="button">Inspect the car</button><button id="careFix" type="button">Repair everything</button></div><div id="careWork"></div></div>
   <button id="practice" class="go">Start practice</button>
-  <div class="online"><button id="host">Create room</button><form id="enter"><input id="code" placeholder="Room code" maxlength="6" aria-label="Room code"><button id="join">Join</button></form></div>
+  <div class="online"><button id="host" title="Other teams on this computer can join with the room code">Create room</button><form id="enter"><input id="code" placeholder="Room code" maxlength="6" aria-label="Room code"><button id="join">Join</button></form></div>
   <p id="error" role="alert"></p>
-  <div id="agentPanel" hidden><label>Private driver key<input id="agentKey" type="password" readonly></label><button id="copy">Copy key</button><p>Connect your program to POST /arena. Keep this key private and this tab open.</p></div>
+  <div id="agentPanel" hidden><label>Private driver key<input id="agentKey" type="password" readonly></label><button id="copy">Copy key</button><p>Give this key to your driving program on this computer. Keep the tab open to send camera images.</p></div>
   <p id="roomInfo"></p>
   <div class="more"><button id="journal">Driver memory</button><button id="resetRace">Restart race</button><button id="close">Back to race</button></div>
   <div id="history"></div>
+  </div>
  </div>
- <p class="credit">Track © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Terrain: Mapzen, Copernicus EU-DEM · Car: Eric Chadwick, Darmstadt Graphics Group, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified</p>
+ <p class="credit">Track © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Terrain: Mapzen, Copernicus EU-DEM · Car: Eric Chadwick, Darmstadt Graphics Group, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified · <a href="/assets/SOURCES.md" target="_blank" rel="noopener">All asset credits</a></p>
 </main>
+<section id="workshop" aria-label="Garage" hidden></section>
 <div id="loading"><strong>SLIPSTREAM</strong><p id="loadText">Loading</p></div>
 <script type="module" src="race.js"></script>
 </body></html>

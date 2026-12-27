@@ -1,10 +1,11 @@
 """Local race journal and bounded, lossy prompt compaction."""
-import json
 import re
+import time
 import sqlite3
 from pathlib import Path
 from contextlib import closing
 from collections import Counter
+from room_paths import database_path
 from chat_input import text_messages
 
 DB=Path(__file__).with_name('.cache')/'race-history.sqlite3'
@@ -42,16 +43,18 @@ def compact(messages, tokenizer, budget=1460):
     return packed,total
 
 class Journal:
-    def __init__(self,path=DB):
+    def __init__(self,path=None):
+        path=database_path(DB) if path is None else Path(path)
         self.path=path
         path.parent.mkdir(exist_ok=True,parents=True)
         with closing(sqlite3.connect(path)) as db:
-            db.execute('CREATE TABLE IF NOT EXISTS journal(owner TEXT,race TEXT,kind TEXT,place TEXT,body TEXT,ts INTEGER DEFAULT(unixepoch()))')
+            db.execute("CREATE TABLE IF NOT EXISTS journal(owner TEXT,race TEXT,kind TEXT,place TEXT,body TEXT,ts INTEGER DEFAULT(CAST(strftime('%s','now') AS INTEGER)))")
+            db.execute('CREATE INDEX IF NOT EXISTS owner_entries ON journal(owner)')
             db.execute('CREATE INDEX IF NOT EXISTS personal ON journal(owner,race)')
         path.chmod(0o600)
     def add(self,owner,race,kind,place,text):
         with closing(sqlite3.connect(self.path)) as db:
-            db.execute('INSERT INTO journal(owner,race,kind,place,body) VALUES(?,?,?,?,?)',(owner,race,kind,place,text[:1500]))
+            db.execute('INSERT INTO journal(owner,race,kind,place,body,ts) VALUES(?,?,?,?,?,?)',(owner,race,kind,place,text[:1500],int(time.time())))
             db.commit()
     def read(self,owner,limit=100,offset=0):
         with closing(sqlite3.connect(self.path)) as db:

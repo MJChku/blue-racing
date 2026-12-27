@@ -1,226 +1,268 @@
 """Local race console and multimodal driver, with the same two-pass model for chat."""
-import base64
-import io
-import json
-import math
-import time
-from pathlib import Path
-from threading import Lock
-from http.server import ThreadingHTTPServer
-
-import mlx.core as mx
+import errno, functools, json, sqlite3, time
 import numpy as np
-from PIL import Image
-
-from full_loop import FullLoop
-from serve import Handler
-from arena import Arena
+from pathlib import Path
+from threading import Event, Lock
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from arena import Arena, ActionRate, room_text
+from garage import Garage
+from circuit import circuit, LENGTH
 from driver_policy import traffic
-from camera7 import Racing7
-import radio_model
-from circuit import circuit,bend as circuit_bend,index as circuit_index
-from private_weights import PrivateStore,BYTES
-from road_head import direction, BENDS
+from private_weights import BYTES
+from race_model_host import ModelHost, MODES, FIELDS
 
 WEB = Path(__file__).resolve().parent / "race"
 FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/style.css":("style.css","text/css"),"/race.js":("race.js","text/javascript"),
          "/scene.js":("scene.js","text/javascript"),
-         "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript")}
+         "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript"),
+         **{"/"+n:(n,"text/css" if n.endswith("css") else "text/javascript")
+            for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","car.js","rain.js","pulse.js",
+                      "garage.js","garage.css","workshop.js","partmesh.js","look.js")}}
 MIME = {".js":"text/javascript",".jpg":"image/jpeg",".webp":"image/webp",".woff2":"font/woff2",
-        ".glb":"model/gltf-binary",".json":"application/json"}
-# Only files present at startup are served, so a request path never reaches the file system.
-FILES.update({"/assets/"+f.name:("assets/"+f.name,MIME.get(f.suffix,"application/octet-stream"))
-              for f in sorted((WEB/"assets").iterdir()) if f.is_file() and not f.name.startswith(".")})
-MODES = ["Balanced", "Push", "Save fuel", "Slow down", "Protect tyres"]
-FIELDS = ("speed","fuel","remaining","life","temp","stress","lap","laps","range","grip","tyreLaps")
+        ".glb":"model/gltf-binary",".json":"application/json",".md":"text/plain",".txt":"text/plain"}
+# Publish only the shipped artwork and its attribution.
+ASSETS = ("SOURCES.md", "THREE-LICENSE.txt", "SAIRA-OFL.txt", "car-far.glb", "car.glb", "forest.jpg", "grass.jpg", "road-n.jpg",
+          "road.jpg", "saira-italic.woff2", "saira.woff2", "sky.hdr", "sky.jpg",
+          "terrain.bin", "three.js", "trees.webp", "trees-n.webp")
+FILES.update({"/assets/"+name:("assets/"+name,MIME.get(Path(name).suffix,"application/octet-stream"))
+              for name in ASSETS})
 
 
-class Driver(FullLoop):
-    version='qwen35-vision2-language2-v2'
-    def scores(self, prompt, labels, visual=None, prefix="", passes=2):
-        if visual is not None:
-            prompt = "<|vision_start|>" + "<|image_pad|>"*len(visual) + "<|vision_end|>" + prompt
-        ids,_ = self.encode([dict(role="user", content=prompt)])
-        ids += self.tokenizer.encode(prefix, add_special_tokens=False).ids
-        scores = self.logits(ids, self.make_cache(passes), visual)
-        indices = [self.tokenizer.encode(s,add_special_tokens=False).ids for s in labels]
-        if any(len(ids)!=1 for ids in indices):
-            raise ValueError("Decision labels must be single tokens")
-        return scores[mx.array([ids[0] for ids in indices])]
 
-    def strategy(self, message, passes=2):
-        labels = [' normal',' push',' save',' slow',' protect',' report']
-        def score(text):
-            prompt = ('Classify the intent of this radio message to a racing driver. Choose one action: '
-                      'normal (balanced pace), push (go faster), save (save fuel), slow (slow down, ease off), '
-                      'protect (preserve tires), report (answer questions, give information).\nMessage: "'+text+'"')
-            return self.scores(prompt, labels, prefix="Action:", passes=passes)
-        # Subtract the model's preference for each label in the absence of a message.
-        if not hasattr(self,'priors'):
-            self.priors={}
-        if passes not in self.priors:
-            self.priors[passes]=score('...')
-            mx.eval(self.priors[passes])
-        return np.asarray(mx.softmax(score(message)-self.priors[passes]))
+@functools.lru_cache(maxsize=1)
+def course():
+    """The circuit with the surface that the cars drive on: signed crossfall, and what the rounded heights lack."""
+    import circuit as c
+    from engine import _nord_surface
+    d=circuit();surface,rise=_nord_surface(c)
+    return dict(d,crossfall=[round(x,5) or 0 for x in surface[:,1].tolist()],
+                rise=[round(x,4) or 0 for x in (c.height+rise-np.array(d['height'])).tolist()])
 
-    direction = direction
-
-    def decide(self, data, apply_strategy=None, apply_turn=None, learning=None):
-        result=dict(driver='loop7-radio',vision_blocks=48,language_blocks=56)
-        message=str(data.get('message','')).strip()[:320]
-        mode=MODES.index(data['mode'])
-        changed=False
-        if data.get('radio') and message:
-            started=time.monotonic()
-            scores=self.racer.strategy(message)
-            choice=int(scores.argmax())
-            if choice<len(MODES) and scores[choice]>=1/3:
-                mode=choice
-                changed=True
-                if apply_strategy:apply_strategy(MODES[mode])
-            result.update(strategy_ms=round((time.monotonic()-started)*1000,1),strategy_probs=scores.tolist())
-        camera_start=time.monotonic()
-        from camera_encoder import Camera
-        if not hasattr(self,"camera"):
-            from full_loop import WEIGHTS
-            self.camera=Camera(WEIGHTS/"model.safetensors")
-        with Image.open(io.BytesIO(base64.b64decode(data['image'], validate=True))) as frame:
-            if frame.size != (320,192):
-                raise ValueError("Camera must be 320 by 192")
-            visual=self.camera(frame)
-        step=self.personal.begin(*learning) if learning else None
-        road=self.racer.road(visual,step)
-        if step is not None:
-            step.finish(road,lambda past:int(np.argmin(abs(BENDS-circuit_bend[circuit_index(past)]))))
-            result.update(weight_updates=step.w.version,private_bytes=BYTES,kv_bytes=0)
-        result.update(camera_ms=round((time.monotonic()-camera_start)*1000,1),
-                      road=road.tolist(),curvature=float(road@BENDS))
-        if apply_turn:apply_turn(result['curvature'])
-        if not data.get("radio"):
-            return result
-        stats={key:round(float(data['telemetry'][key]),1) for key in FIELDS}
-        if not all(math.isfinite(x) for x in stats.values()):
-            raise ValueError("Invalid telemetry")
-        result["mode"]=MODES[mode]
-        field='order' if changed else radio_model.topic(self,message)
-        result["field"]=field
-        context=radio_model.prompt(stats,MODES[mode],message,changed,field,data.get("recall",""))
-        result['reply']=self.respond(context)
-        return result
-
-    def respond(self,context):
-        ids,_=self.encode([dict(role="user",content=context)])
-        out=bytearray()
-        for token in self.generate(ids,None,64,0,0):
-            out.extend(self.token_bytes(token))
-            if out.endswith((b'.',b'!',b'?',b'\n')) and len(out)>5 and not out[-2:-1].isdigit():
-                break
-        return out.decode(errors="replace").strip()
+def __getattr__(name):
+    if name in ('Driver','LiveDriver'):
+        import race_inference
+        return getattr(race_inference,name)
+    raise AttributeError(name)
 
 
-class LiveDriver(Driver):
-    cacheless=True
-    version='fixed2-private-v1'
-    def __init__(self,store=None):
-        super().__init__()
-        self.racer=Racing7()
-        self.personal=store or PrivateStore()
+def local_model(server):
+    with server.model_lock:
+        if server.model is None:
+            try:
+                stopping=getattr(server,'stopping',None)
+                if stopping is not None and stopping.is_set():raise RuntimeError('Server closing')
+                server.model=ModelHost(stopping=stopping)
+            except (ImportError,OSError,ValueError,RuntimeError) as exc:
+                raise RuntimeError(f'Built-in inference requires Apple Silicon, the documented MLX packages '
+                                   f'and local model weights ({exc}). External drivers are available.') from exc
+        return server.model
 
-    def strategy(self,message,passes=2):
-        return self.racer.strategy(message)
 
-class Console(Handler):
+class Console(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(15)
+
+    def local(self):
+        port=self.server.server_port;host=self.headers.get('Host')
+        if host in (f'127.0.0.1:{port}',f'localhost:{port}') and self.headers.get('Origin') in (None,'http://'+host):
+            return True
+        self.error(403,'Only local clients and the same browser origin are allowed.')
+        return False
+
+    def reply(self,status,data):
+        body=data if isinstance(data,bytes) else json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers();self.wfile.write(body)
+
+    def error(self,status,message):
+        self.reply(status,dict(error=dict(message=message,type='invalid_request_error',param=None,code=None)))
+
+    def chat(self,method):
+        if not self.local():return
+        try:
+            local_model(self.server)
+            from serve import Handler
+        except RuntimeError as exc:return self.error(503,str(exc))
+        try:return getattr(Handler,method)(self)
+        except RuntimeError as exc:return self.error(503,str(exc))
+
+    def completion(self,*args):
+        from serve import Handler
+        return Handler.completion(self,*args)
+
     max_body=32*1024*1024
     def log_request(self,code='-',size='-'):
         if isinstance(code,int) and code>=500:super().log_request(code,size)
 
     def do_GET(self):
         path=self.path.partition("?")[0]
+        if path=="/health":
+            if self.local():self.reply(200,dict(service="blue-racing",release=getattr(self.server,'release',None)))
+            return
         if path=="/driver":
             if self.local():
+                try:model=local_model(self.server)
+                except RuntimeError as exc:return self.error(503,str(exc))
                 self.reply(200,dict(steering="loop7-radio",strategy="loop7-radio",
-                    vision="qwen35-2b",speech=self.server.model.id,vision_visits=2,language_visits=2,
+                    vision="qwen35-2b",speech=model.id,vision_visits=2,language_visits=2,
                     vision_layers=24,language_layers=28,private_weight_bytes=BYTES,
-                    attention_cache=False,online_update="delayed-delta-v1",prefix_bytes=self.server.model.racer.prefix_bytes))
+                    attention_cache=False,online_update="delayed-delta-v1",prefix_bytes=model.prefix_bytes))
             return
         if path=="/circuit":
-            if self.local():self.reply(200,circuit())
+            if self.local():self.reply(200,course())
             return
+        if path=="/parts":
+            if self.local():
+                body=self.server.garage.parts
+                self.send_response(200)
+                for k,v in (("Content-Type","application/json"),("Content-Length",str(len(body))),("Cache-Control","no-store")):self.send_header(k,v)
+                self.end_headers();self.wfile.write(body)
+            return
+        release=getattr(self.server,'release',None)
+        prefix=f'/build/{release}/' if release else None
+        versioned=prefix is not None and path.startswith(prefix)
+        if versioned:path='/'+path[len(prefix):]
         if path not in FILES:
-            return super().do_GET()
+            return self.chat('do_GET') if path in ('/v1','/v1/','/v1/models') else self.error(404,'Unknown endpoint')
         if not self.local():
             return
         name,mime=FILES[path]
         body=(WEB/name).read_bytes()
+        if name=='index.html' and prefix:
+            # Relative module imports, textures, fonts and worklets all get a
+            # fresh cache key on update, including assets cached by older hosts.
+            body=body.replace(b'<head>',f'<head><base href="{prefix}">'.encode(),1)
         self.send_response(200)
         text=mime.startswith("text/")
         self.send_header("Content-Type",mime+("; charset=utf-8" if text else ""))
         self.send_header("Content-Length",str(len(body)))
-        self.send_header("Cache-Control","max-age=3600" if path.startswith("/assets/") else "no-store")
+        self.send_header("Cache-Control","max-age=3600" if versioned and path.startswith("/assets/") else "no-store")
         self.send_header("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:")
         self.end_headers()
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path not in ('/drive','/arena'):
-            return super().do_POST()
+        if self.path not in ('/drive','/arena','/garage'):
+            return self.chat('do_POST') if self.path=='/v1/chat/completions' else self.error(404,'Unknown endpoint')
         if not self.local():
             return
         try:
             length=int(self.headers.get("Content-Length",0))
             if not 0 < length <= 500000:
-                raise ValueError("Invalid frame size")
-            data=json.loads(self.rfile.read(length))
+                raise ValueError("Send a request between 1 and 500,000 bytes")
+            body=self.rfile.read(length)
+            if len(body)!=length:raise ValueError('Incomplete request body')
+            def invalid_constant(_):raise ValueError('Expected finite JSON numbers')
+            try:data=json.loads(body,parse_constant=invalid_constant)
+            except RecursionError:raise ValueError('JSON nested too deeply') from None
+            if not isinstance(data,dict):raise ValueError('Expected a JSON object')
+            if self.path=='/garage':
+                out=self.server.garage.request(data)
+                if data.get('op') not in ('state','inspect','look'):self.server.arena.prepare(data.get('owner'))
+                return self.reply(200,out)
             arena=self.server.arena
             if self.path=='/arena':
-                snapshot=arena.request(data)
-                if data.get('op')=='state':
-                    with arena.lock:
-                        room,a,_=arena.session(data)
-                        if not a.external and room.t>=getattr(a,'next_plan',0):
-                            a.pace=traffic(room,a)
-                            a.next_plan=room.t+.15
-                return self.reply(200,snapshot)
+                return self.reply(200,arena.request(data,encoded=True,hosted=True))
             start=time.monotonic()
-            with arena.lock:
-                room,a,agent=arena.session(data)
-                if agent or a.external:
-                    raise ValueError("Only the built-in agent can request inference")
-                msg=str(data.get('message','')).strip()[:320]
-                if msg: room.log(a,'manager',msg)
-                data['mode']=a.mode
+            room,a,agent=arena.session(data)
+            if agent or a.external:
+                raise ValueError("Only the built-in agent can request inference")
+            if room.live:room.live.touch(a,True)
+            def in_room(operation):
+                def checked(stamp):
+                    arena.session(data)
+                    if not room.live:room.tick(stamp)
+                    return operation(stamp)
+                if room.live:return room.live.submit(checked)
+                with room.lock:return checked(time.monotonic())
+            def reserve(stamp):
+                a.inference_seq=getattr(a,'inference_seq',0)+1
+                return (room.race,a.inference_seq)
+            ticket=in_room(reserve)
+            def current():return ticket==(room.race,getattr(a,'inference_seq',None))
+            try:model=local_model(self.server)
+            except RuntimeError as exc:return self.error(503,str(exc))
+            # Forecast uses its own copy after taking a consistent starting state.
+            pace=traffic(room,a)
+            def begin(stamp):
+                if not current():raise ValueError('A newer driver frame has arrived')
+                a.pace=pace
+                msg=room_text(data['message'],320,'Radio message') if data.get('message') else ''
+                if msg:room.log(a,'manager',msg)
+                active=a.finish is None and room.run=='racing'
+                reply=arena.radio_reply(room,a,msg) if msg and active else None
+                handled=reply is not None
+                data['command_reply']=reply or ''
+                data['actual_mode']=a.mode
+                data['allow_strategy']=active
+                data['mode']=a.mode if a.mode in MODES else 'Push'
                 learning=(a.owner,room.race,a.s,room.t) if (
                     not a.pause and a.finish is None and room.run=='racing') else None
-                data['telemetry']=dict(speed=a.v*3.6,fuel=a.fuel,remaining=2-a.s/20832,life=a.life,
-                    temp=a.temp,stress=a.stress,lap=1+int(a.s//20832),laps=2,grip=1,
-                    tyreLaps=max(0,(a.life-20)/a.loss),range=a.fuel/a.use)
-                if data.get('radio'):
-                    data['recall']=arena.journal.recall(a.owner,room.race,msg)
+                data['telemetry']=dict(speed=a.v*3.6,fuel=a.fuel,remaining=max(0.,room.laps-a.s/LENGTH),life=a.life,
+                    temp=a.temp,stress=a.stress,lap=min(room.laps,1+int(a.s//LENGTH)),laps=room.laps,grip=a.driver.skill.damp,
+                    tyreLaps=max(0,(a.life-20)/a.loss),range=a.fuel/max(.01,a.use))
+                data['weather']=room.weather.words(a.fitted['tyres'].lower()) if room.weather else ''
+                return handled,learning,msg
+            handled,learning,msg=in_room(begin)
+            if data.get('radio'):data['recall']=arena.journal.recall(a.owner,room.race,msg)
             def apply_strategy(mode):
-                with arena.lock:
-                    room.tick(time.monotonic())
-                    a.mode=mode
+                def apply(stamp):
+                    if not handled and current() and a.finish is None:a.mode=mode
+                in_room(apply)
             def apply_turn(bend):
-                with arena.lock:
-                    room.tick(time.monotonic())
-                    a.turn=bend
-                    a.last=time.monotonic()
+                def apply(stamp):
+                    if current() and a.finish is None and not a.pause:a.turn=bend;a.last=stamp
+                in_room(apply)
             with self.server.inference:
-                result=self.server.model.decide(data,apply_strategy,apply_turn,learning)
-            with arena.lock:
+                result=model.decide(data,apply_strategy,apply_turn,learning)
+            def finish(stamp):
+                if not current():return
                 if result.get('reply'):room.log(a,'driver',result['reply'])
+                if handled:result['mode']=a.mode
+            in_room(finish)
             result['ms']=round((time.monotonic()-start)*1000)
             self.reply(200,result)
-        except (KeyError,ValueError,TypeError,OSError,AttributeError) as exc:
-            self.error(400,str(exc))
+        except RuntimeError as exc:self.error(503,str(exc))
+        except ActionRate as exc:self.error(429,str(exc))
+        except (BrokenPipeError,ConnectionResetError,TimeoutError):return
+        except (OSError,sqlite3.Error) as exc:self.error(503,f'Host storage unavailable: {exc}')
+        except (KeyError,ValueError,TypeError,AttributeError,OverflowError) as exc:
+            reason=getattr(exc,'reason',None)
+            if reason:self.reply(400,{'error':{'message':str(exc),'type':'invalid_request_error','param':None,'code':reason['code'],'reason':reason}})
+            else:self.error(400,str(exc))
 
-if __name__=="__main__":
-    with ThreadingHTTPServer(("127.0.0.1",8081),Console) as http:
-        mx.set_cache_limit(64*1024*1024)
-        http.arena=Arena()
+def host(release,ready=None):
+    try:
+        http=ThreadingHTTPServer(("127.0.0.1",8081),Console)
+    except PermissionError as exc:
+        raise RuntimeError('The host needs permission to listen on 127.0.0.1:8081. Start it in a local terminal that permits loopback connections.') from exc
+    except OSError as exc:
+        if exc.errno!=errno.EADDRINUSE:raise
+        raise RuntimeError('Port 8081 is in use. Stop the old race server with Ctrl-C or close the other listener, then start the game again.') from exc
+    with http:
+        http.release=release
+        http.garage=Garage()
+        http.arena=Arena(garage=http.garage,realtime=True)
+        http.arena.prepare()
         http.inference=Lock()
-        http.model=LiveDriver()
+        http.model=None;http.model_lock=Lock();http.stopping=Event()
         http.created=int(time.time())
         print("Race console http://127.0.0.1:8081/   Chat http://127.0.0.1:8081/v1",flush=True)
-        http.serve_forever()
+        if ready:ready()
+        try:http.serve_forever()
+        except KeyboardInterrupt:pass
+        finally:
+            http.stopping.set()
+            http.arena.shutdown()
+            with http.model_lock:
+                if http.model is not None:http.model.close()
+
+
+if __name__=="__main__":
+    from race_launch import installation
+    try:host(installation())
+    except RuntimeError as exc:raise SystemExit(str(exc)) from None

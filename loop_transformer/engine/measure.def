@@ -1,0 +1,4 @@
+X(load,4) X(ride_height,2) X(camber_deg,4) X(caster_deg,4) X(toe_deg,4)
+X(scrub_radius,4) X(roll_centre,2) X(wheel_rate,4) X(motion_ratio,4)
+X(roll_stiffness_share,1) X(com,3) X(mass,1)
+X(joint_axial_min,112) X(joint_axial_max,112) X(joint_shear_max,112)

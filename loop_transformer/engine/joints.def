@@ -1,0 +1,9 @@
+/* Functional joints: X(name, count). Fasteners belong to joints; the engine sees only joints. */
+X(link_in,20) X(link_out,20)      /* [corner][link] */
+X(coil_top,4) X(coil_bottom,4)
+X(wheel,4) X(hub,4) X(caliper,4) X(disc,4)
+X(arb_mount,2) X(arb_link,4)
+X(rack,1) X(column,1)
+X(engine_mount,4) X(gearbox,1) X(diff,1) X(shaft,4) /* inner L, inner R, outer L, outer R */
+X(sump,1) X(head,2) X(turbo,2) X(exhaust,1) X(cooler,2) X(intake,1)
+X(aero,16) X(seat,1) X(battery,1) X(tank,1) X(subframe,2)

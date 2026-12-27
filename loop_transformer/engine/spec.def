@@ -1,0 +1,66 @@
+/* Car spec: X(name, count). SI units, car space. [4] is FL FR RL RR; [2] is front, rear. */
+/* chassis: everything sprung, without fuel, uprights and wheels */
+X(mass,1) X(com,3) X(inertia,6) /* xx yy zz xy yz zx about com */
+X(fuel,1) X(tank_pos,3) X(driver_mass,1) X(driver_pos,3)
+X(hull,6) /* min xyz, max xyz of the body */
+X(torsion,1) /* chassis twist stiffness, N m/rad */
+/* corners: design hard points at ride height. links: lower front, lower rear, upper front, upper rear, tie rod */
+X(link_in,60) X(link_out,60) /* [corner][link][xyz]; out is on the upright */
+X(link_len,20) /* actual length; differs from |out-in| once an adjuster or shim moves it */
+X(link_mass,20)
+X(wheel_pos,12) /* design wheel centre */
+X(wheel_camber,4) X(wheel_toe,4) /* hub face error relative to the upright, radians, normally 0 */
+X(upright_mass,4) X(upright_com,12) X(upright_inertia,12)
+X(wheel_mass,4) X(wheel_spin_inertia,4) X(wheel_diam_inertia,4) X(wheel_offset,4) /* spacer, outward */
+X(coil_top,12) X(coil_bottom,12) /* bottom moves with the lower arm */
+X(coil_bottom_link,4) /* fraction from inner to outer lower joint */
+X(spring_rate,4) X(spring_rise,4) X(spring_free,4) X(spring_seat,4) /* seat: distance from the damper top to the perch plate */
+X(coil_min,4) X(coil_max,4) X(stop_gap,4) X(stop_rate,4)
+X(damper_v,8) X(damper_bump,32) X(damper_rebound,32) /* force at each speed, per corner */
+X(damper_gas,4)
+X(arb_rate,2) X(arb_preload,2) /* at the drop links */
+X(rack_per_rad,1) X(rack_max,1) X(rack_offset,1) X(rack_rate,1) X(steer_stiffness,1)
+/* tyres */
+X(tyre_radius,4) X(tyre_width,4) X(tyre_mu,4) X(tyre_load_sens,4) X(tyre_cornering,4) X(tyre_long,4)
+X(tyre_pressure,4) /* gauge Pa at 293.15 K */ X(tyre_carcass_rate,4) X(tyre_temp_best,4) X(tyre_temp_width,4) X(tyre_temp,4) X(tyre_wear_rate,4) X(tyre_tread,4) /* m */
+X(tyre_gas_mass,4) /* kg */ X(tyre_balance,4) /* kg m */ X(tyre_burst,4)
+/* aero: up to 16 surfaces */
+X(aero_n,1) X(aero_pos,48) X(aero_lift,16) X(aero_drag,16) X(aero_side,16) X(aero_ground,16) X(aero_joint,16) X(aero_mass,16)
+/* engine */
+X(torque_rpm,16) X(torque_nm,16) /* full throttle at reference boost */
+X(boost_ref,1) X(boost_max,1) X(boost_time,1) X(boost_rpm,1)
+X(crank_inertia,1) X(engine_friction,3) /* constant, per rpm, per rpm^2 */ X(idle,1) X(limiter,1)
+X(throttle_map,5) X(throttle_time,1) X(bsfc,1) X(mixture,1)
+/* oil_area: projected frontal core area, m². */
+X(coolant_mass,1) X(cool_area,1) X(oil_mass,1) X(oil_area,1) X(intercooler,1) X(engine_health,1)
+X(engine_mass,1) X(engine_pos,3) X(mount_rate,4) /* elastomer N/m, zero for absent mount, FL FR RL RR */
+X(mount_pos,12) /* bracket centres xyz, m in car coordinates, same order */
+/* drivetrain */
+X(gears,1) X(ratio,8) /* 1..7 forward. Slot 0: signed reverse, 0 defaults to -3.2. */ X(final,1) X(drive_efficiency,1) X(gear_inertia,1)
+X(clutch_torque,1) X(shift_up_time,1) X(shift_down_time,1) X(shift_up_rpm,8) X(shift_down_rpm,8) X(blip,1)
+X(shaft_rate,2) X(shaft_strength,2) X(diff_preload,1) X(diff_power,1) X(diff_coast,1) X(diff_viscous,1)
+/* brakes */
+X(pedal_force,1) X(pedal_ratio,1) X(balance_bar,1) /* front share of rod force */ X(master_area,2) X(line_volume,2) X(brake_time,1)
+/* piston_area: active hydraulic area on ONE side of the disc, m². */
+X(piston_area,4) X(pad_radius,4) X(pad_temp,5) X(pad_mu,20) X(disc_mass,4) X(disc_area,4) X(duct_flow,4) X(pad_depth,4) X(brake_air,4) /* 0-1 air in the line */
+/* electronics */
+X(abs_on,1) X(abs_slip,2) X(abs_release,1) X(abs_apply,1) X(tc_on,1) X(tc_slip,8) X(tc_cut,1) X(tc_return,1) X(esc_gain,1) X(esc_threshold,1) X(esc_max,1)
+
+/* Optional producer extensions, appended to preserve all preceding offsets. */
+#ifndef OPTIONAL
+#define OPTIONAL(name,count) X(name,count)
+#define SPEC_LOCAL_OPTIONAL
+#endif
+OPTIONAL(intercooler_effectiveness,1) /* fraction, zero selects 0.70 */
+OPTIONAL(link_tube,80) /* per link: outside radius m, wall m, E Pa, yield Pa */
+OPTIONAL(link_set,20) /* fitted residual end-shortening, m; link_len is straight adjusted length */
+OPTIONAL(compression_ratio,8) /* swept plus clearance volume over clearance, per cylinder. All zero selects 9.8. */
+OPTIONAL(spark_trim_deg,1) /* crank degrees relative to the base ignition map */
+OPTIONAL(pad_wear_factor,4) /* relative Archard wear coefficient; zero selects 1 */
+OPTIONAL(disc_specific_heat,4) /* J/(kg K); legacy iron-equivalent masses use 470 */
+OPTIONAL(disc_density,4) /* kg/m3, zero selects grey iron, 7200 */
+OPTIONAL(tyre_flat_marks,192) /* FL FR RL RR, 24 sectors each: phase rad and local tread loss m */
+#ifdef SPEC_LOCAL_OPTIONAL
+#undef SPEC_LOCAL_OPTIONAL
+#undef OPTIONAL
+#endif

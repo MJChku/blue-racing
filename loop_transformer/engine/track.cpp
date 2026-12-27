@@ -1,0 +1,163 @@
+#include "internal.hpp"
+// Each periodic height term uses the same 256 phases. The residual is at most pi/256.
+static inline double roughness_sine(double phase){
+ struct Phases {
+  struct Pair {double sin,cos;} p[256];
+  Phases(){for(int i=0;i<256;i++){double a=(2*pi/256)*i;p[i]={std::sin(a),std::cos(a)};}}
+ };
+ static const Phases phases;
+ if(!(std::abs(phase)<=1e7))return std::sin(phase);
+ double k=std::nearbyint(phase*(128/pi));
+ // The binary high part multiplies exactly across the supported range.
+ constexpr double high=.02454376220703125,low=-6.96008609903245106e-8; // pi/128 - high
+ double d=(phase-k*high)-k*low,x=d*d;
+ const auto& p=phases.p[unsigned(int(k))&255u];
+ return p.sin*(1+x*(-.5+x*(1./24.-x/720)))+p.cos*(d+d*x*(-1./6+x*(1./120.-x/5040)));
+}
+Track::Track(const double* data,int n,const double* surface):course(surface!=nullptr),stations(n){
+ for(int i=0;i<n;i++){auto& a=stations[i];const double* p=data+5*i;
+  a.p={p[0],p[2],p[1]};a.bend=p[3];if(surface){a.line=surface[2*i];a.bank=surface[2*i+1];}}
+ for(int i=0;i<n;i++){
+  V prev=stations[(i+n-1)%n].p,next=stations[(i+1)%n].p;
+  V d=next-prev;d.y=0;stations[i].t=unit(d);
+  d=next-stations[i].p;d.y=0;stations[i].d=std::max(.001,norm(d));
+  double left=stations[i].p.y-prev.y,right=next.y-stations[i].p.y;
+  stations[i].inv_scale=4/stations[i].d;stations[i].slope=right/stations[i].d;
+  // Maximum excess above the segment tangent on the adjacent two segments either side.
+  for(int k=-2;k<=3;k++){
+   double h=stations[(i+k+2*n)%n].p.y-stations[i].p.y-k*right;
+   stations[i].ground_rise=std::max(stations[i].ground_rise,h);}
+  stations[i].changing=std::abs(left-right)>.0001 || std::abs(right-(stations[(i+2)%n].p.y-next.y))>.0001;}
+ for(int i=0;i<n;i++){
+  auto& a=stations[i];const auto& b=stations[(i+1)%n];V span=b.p-a.p;
+  a.h1=a.t*a.d;a.h2=span*3-a.h1*2-b.t*a.d;a.h3=(a.t+b.t)*a.d-span*2;
+  a.h1.y=span.y;a.h2.y=a.h3.y=0;a.normal_y=1/std::sqrt(1+a.slope*a.slope);}
+}
+Road Track::at(double s)const{
+ Road r;r.s=s;
+ int n=int(stations.size());
+ if(!n){r.p.z=s;return r;}
+ double u=s*.25;if(u<0 || u>=n){u=std::fmod(u,n);if(u<0)u+=n;}
+ int i=int(u);if(i==n)i=0;double t=u-std::floor(u);
+ const auto& a=stations[i];r.profile=a.changing?this:nullptr;r.index=i;r.frac=t;r.ground_rise=a.ground_rise;const auto& b=stations[(i+1)%n];
+ r.p=a.p+(a.h1+(a.h2+a.h3*t)*t)*t;r.ahead=unit(a.t*(1-t)+b.t*t);
+ if(course){r.course=true;r.line=a.line+t*(b.line-a.line);r.bank=a.bank+t*(b.bank-a.bank);
+  r.bank_grade=(b.bank-a.bank)/a.d;r.kerb=std::abs(a.bend)>=.0075;}
+ r.left={r.ahead.z,0,-r.ahead.x};r.scale=a.d/4;r.inv_scale=a.inv_scale;r.slope=a.slope;
+ r.normal=(V{0,1,0}-r.ahead*a.slope)*a.normal_y;r.bend=a.bend+(b.bend-a.bend)*t;
+ return r;
+}
+Road Track::project(V p,Road r)const{
+ if(stations.empty()){Road r=at(p.z);r.y=-p.x;return r;}
+ for(int i=0;i<3;i++){
+  double off=-dot(p-r.p,r.left);
+  double ds=clip(dot(p-r.p,r.ahead)/(r.scale*std::max(.5,1-off*r.bend)),-16.,16.);
+  if(std::abs(ds)<.00001)break;
+  r=at(r.s+ds);}
+ r.y=-dot(p-r.p,r.left);return r;
+}
+int Track::span(const Road& r,V point,double& x)const{
+ int n=int(stations.size());if(!n){x=0;return 0;}
+ double u=r.frac+.25*r.inv_scale*dot(point-r.p,r.ahead);
+ if(std::abs(u)>=n)u=std::fmod(u,n);
+ int offset=int(std::floor(u));x=4*(u-offset);
+ return (r.index+offset+n)%n;
+}
+static const Station& profile_segment(const Road& r,double ahead,double& t){
+ const auto& list=r.profile->stations;double u=r.frac+ahead*(.25*r.inv_scale);
+ // A detached body can travel many circuits away from its owner's seed.
+ int n=int(list.size());if(std::abs(u)>=n)u=std::fmod(u,n);
+ int offset=int(std::floor(u)),i=r.index+offset;t=u-offset;
+ if(i<0 || i>=n){i%=n;if(i<0)i+=n;}
+ return list[i];
+}
+static double profile_height(const Road& r,double advance){
+ double t;const auto& a=profile_segment(r,advance,t);return a.p.y+t*a.h1.y;
+}
+// Mesh in race/world.js. At the outer edge the block drops to the soil.
+static constexpr double edges[]={5.95,6.18,6.62,6.98,7.06},levels[]={.028,.060,.072,.045,-.050};
+static double kerb_profile(double y,double& gradient){
+ int i=y<edges[1]?0:y<edges[2]?1:y<edges[3]?2:3;
+ gradient=(levels[i+1]-levels[i])/(edges[i+1]-edges[i]);
+ return levels[i]+gradient*(y-edges[i]);
+}
+static double bank_arm(double bank,double right){return clip(std::copysign(1.,bank)*right,-5.5,0.);}
+static double camber_height(const Road& r,double advance,double right){
+ double crossfall=r.bank+advance*r.bank_grade;
+ return std::abs(crossfall)*bank_arm(crossfall,right);
+}
+V surface_normal(const Road& r,V point){
+ if(!r.profile && !r.course)return r.normal;
+ double along=dot(point-r.p,r.ahead),slope=r.slope,ny=r.normal.y,across=0;
+ if(r.profile){double t;const auto& seg=profile_segment(r,along,t);slope=seg.slope;ny=seg.normal_y;}
+ if(r.course){
+  double right=-dot(point-r.p,r.left),y=std::abs(right),b=r.bank+along*r.bank_grade;
+  if(b!=0){double arm=bank_arm(b,right);across=arm<0 && arm>-5.5?b:0;
+   slope+=arm*std::copysign(1.,b)*r.bank_grade;}
+  if(r.kerb && y>=edges[0] && y<edges[4]){
+   double k;kerb_profile(y,k);across+=k*std::copysign(1.,right);
+  }else if(y<6)across-=.07*right/36;
+ }
+ V n=V{0,1,0}-r.ahead*slope+r.left*across;
+ if(!r.course)return n*ny;
+ if(!r.bank && !r.bank_grade && std::abs(across)<.012){
+  // Level crown is below 1.2%. Series for (1+x)^(-1/2), remainder < 1e-12.
+  double a=across*ny,x=a*a;return n*(ny*(1+x*(-.5+.375*x)));
+ }
+ return unit(n);
+}
+double terrain(const Road& r,V p,int& surface,bool flat){
+ if(flat){surface=0;return 0;}
+ V delta=p-r.p;double u=dot(delta,r.ahead);
+ double off=std::abs(dot(delta,r.left)),s=r.s+u*r.inv_scale;
+ double height=r.p.y+u*r.slope;
+ if(r.profile)height=profile_height(r,u);
+ if(r.course){
+  double right=-dot(delta,r.left);height+=camber_height(r,u,right);
+  if(r.bank>.05 && right<0 && right>-5.5)
+   height-=.002*std::max(0.,1-std::abs(std::remainder(s,3.))/.035);
+  if(r.kerb && off>=edges[0] && off<edges[4]){
+   surface=1;double k;
+   double joint=std::max(0.,1-std::abs(std::remainder(s,1.5))/.045);
+   return height+kerb_profile(off,k)-.003*joint;
+  }
+  if(off<=6){surface=0;height+=.035*(1-off*off/36);}
+  else {surface=2;return height-.04+.006*roughness_sine(s*1.8+off);}
+ }else surface=off<=6?0:(off<6.9 && std::abs(r.bend)>.0075?1:2);
+ if(surface==1)return height+.024*(1-std::cos(2*pi*s/.82));
+ if(surface==2)return height-.024+.006*roughness_sine(s*1.8+off);
+ return height+.0009*roughness_sine(1.31*s+.3*off)+.00045*roughness_sine(3.64*s-.7*off);
+}
+double patch_height(const Road& r,V p,V dx,V dz,int& surface,bool plate){
+ surface=0;if(plate)return 0;
+ V offset=p-r.p;
+ double x=dot(dx,r.left),z=dot(dz,r.left),ax=dot(dx,r.ahead),az=dot(dz,r.ahead);
+ double lateral=dot(offset,r.left),width=std::abs(x)+std::abs(z);
+ double centre=dot(offset,r.ahead),u=r.frac+centre*(.25*r.inv_scale),along=0;
+ if(r.profile)along=(std::abs(ax)+std::abs(az))*(.25*r.inv_scale);
+ if(std::abs(lateral)>width && std::abs(lateral)+width<=(r.course && r.kerb?edges[0]:6) &&
+    (!r.course || (r.bank==0 && r.bank_grade==0)) &&
+    (!r.profile || std::floor(u-along)==std::floor(u+along))){
+  // The four affine phases average to sin(centre)*cos(dx)*cos(dz).
+  double side=std::copysign(1.,lateral),s=r.s+centre*r.inv_scale,off=std::abs(lateral);
+  double a1=1.31*r.inv_scale,a2=3.64*r.inv_scale,b1=.30*side,b2=-.70*side;
+  auto cosine=[](double a){if(std::abs(a)>.35)return std::cos(a);
+   double x=a*a;return 1+x*(-.5+x*(1./24.-x/720));};
+  double h=r.p.y+centre*r.slope;
+  if(r.profile)h=profile_height(r,centre);
+  if(r.course)h+=.035*(1-(lateral*lateral+x*x+z*z)/36);
+  return h+.0009*roughness_sine(1.31*s+.3*off)*cosine(a1*ax+b1*x)*cosine(a1*az+b1*z)
+          +.00045*roughness_sine(3.64*s-.7*off)*cosine(a2*ax+b2*x)*cosine(a2*az+b2*z);
+ }
+ double height=0;
+ for(double z:{-1.,1.})for(double x:{-1.,1.}){
+  int material;height+=.25*terrain(r,p+dz*z+dx*x,material,false);surface=std::max(surface,material);}
+ return height;
+}
+double Track::ground(V p)const{
+ if(stations.empty())return 0;
+ int at=0;double best=1e300;
+ for(std::size_t i=0;i<stations.size();i++){V d=stations[i].p-p;double dist=d.x*d.x+d.z*d.z;
+  if(dist<best){best=dist;at=int(i);}}
+ auto r=project(p,at*4.);int surface;return terrain(r,p,surface,false);
+}

@@ -1,0 +1,73 @@
+#pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)
+#endif
+typedef struct World World;
+World *world_new(const double *track,int stations,double step);
+/* Optional pair per station: racing line right offset (m), signed bowl crossfall (rise/run). */
+World *world_new_course(const double *track,int stations,double step,const double *surface);
+void world_free(World*);
+World *world_copy(const World*);
+void world_assign(World *to,const World *from);
+/* car_add returns a stable id, -1 invalid spec, -2 incompatible link lengths. */
+int car_add(World*,const double *spec,double s,double y,double speed);
+void car_respec(World*,int car,const double *spec);
+/* Replacement bits: tyres 0..3, discs 4..7, pads 8..11, rims 12..15. FL FR RL RR within each group.
+   Zero uses spec differences. Returns 0, -1 invalid arguments, -2 incompatible geometry. */
+int car_respec_parts(World*,int car,const double *spec,unsigned replaced);
+/* Bit i of links fits the supplied link_set for rod i, even for an identical new part. */
+int car_refit(World*,int car,const double *spec,unsigned replaced,unsigned links);
+/* Stage the supplied ends before fitting. Rows contain a joint index and its four car_joint values.
+   The old car is retained if validation or the linkage solve fails. */
+int car_refit_joints(World*,int car,const double *spec,unsigned replaced,unsigned links,
+                     const double rows[][5],int count);
+/* Two additional columns carry clamp and breakaway (N), or -1 for legacy values. */
+int car_refit_installed(World*,int,const double*,unsigned,unsigned,const double rows[][7],int);
+void car_remove(World*,int car);
+/* Optional installed bracket rates in N/m, FL FR RL RR. */
+int car_mount_rates(World*,int car,const double rates[4]);
+/* in[3] selects reverse (-1), automatic (0), or a forward gear (1..7).
+   Direction changes engage below 0.75 m/s. Inputs 4..7 are local water depths in m. */
+void car_input(World*,int car,const double in[8]);
+void car_joint(World*,int car,int joint,const double state[4]);
+void world_step(World*,double dt);
+/* Upright COM world xyz, upright quaternion wxyz, detached wheel flag. Four rows of 8. */
+int car_uprights(const World*,int car,double *out);
+int car_state(const World*,int car,double *out);
+/* [4 corners][inner, centre, outer][surface Celsius, fraction worn]. */
+int car_tread_bands(const World*,int car,double *out);
+/* Four fitted treads, 24 sectors of [wheel phase in radians, local loss in m]. */
+int car_tread_marks(const World*,int car,double *out);
+int car_joints(World*,int car,double *out);
+/* Independent read-and-clear of signed axial min/max (tension positive), peak shear; N per joint. */
+int car_joint_loads(World*,int car,double *out);
+/* Read and clear both intervals together. Rows: peak N, slip m, separated, axial min/max N, shear max N. */
+int car_joint_feedback(World*,int car,double *out);
+/* Optional measured total clamp and faying-face breakaway, N. Call after car_joint. */
+int car_joint_clamp(World*,int car,int joint,double preload,double transverse);
+int world_events(World*,double *out,int max);
+/* car, joint, world position xyz, orientation wxyz, velocity xyz; 12 doubles per row. */
+int world_loose(const World*,double *out,int max);
+/* Peak sliding-power sample per loaded hull corner during the last world_step.
+   car, corner (hull zone), world xyz, slip speed m/s, normal force N. Non-consuming. */
+int world_scrapes(const World*,double *out,int max);
+double world_ground(const World*,double x,double z);
+/* Zero on success, -1 invalid data, -2 unsupported, -3 singular geometry. */
+/* Installed clamp and sliding threshold are in N. {-1, -1} selects the four-column estimate. */
+int car_measure_installed(const double *spec,const double joints[][4],const double clamps[][2],double *out);
+int car_measure(const double *spec,const double joints[][4],double *out);
+/* p: pitch m, pitch diameter m, thread friction, bearing friction radius m,
+   bearing friction, axial stiffness N/m, proof load N, stripping load N.
+   Loosen returns residual clamp N for sliding distance m per cycle. */
+double bolt_clamp(const double p[8],double turns_past_seat);
+double bolt_torque(const double p[8],double clamp);
+double bolt_loosen(const double p[8],double clamp,double transverse_slip,double cycles);
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
+#ifdef __cplusplus
+}
+#endif

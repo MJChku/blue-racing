@@ -1,0 +1,94 @@
+"""What an assembled car looks like: the parts that are missing, their versions, the settings that show, and the damage.
+
+A look is a small dictionary named by a hash of its content. Cars carry only the name, and a client asks for the looks it does not
+know, so nothing is sent twice. race/look.js draws it.
+"""
+import hashlib,json
+from assembly import ADJUST,Assembly,CORNERS,JOINTS,JOINED,PARTS
+SHOWN={'wing','endplate','gurney','splitter','diffuser','vents','roof','seats','driver_seat','exhaust','rim','tyre','disc','caliper','window','rear_window'}
+SETTINGS=('wing_angle','wing_height','splitter_reach','diffuser_angle')
+# The same exposed geometry as Showroom.inside, outside and corner in race/look.js.
+OUTSIDE={'splitter','canard_lower','canard_upper','diffuser','wing_post','wing','endplate','gurney','skirt',
+         'rim','tyre','disc','bell','caliper'}
+HUB={'upright','hub','bearing','brake_hose','wheel_sensor','brake_duct','pad_inner','pad_outer'}
+INTERNAL=set('piston con_rod crankshaft main_cap gear input_shaft output_shaft shift_forks diff diff_plates diff_carrier crown_wheel clutch flywheel valve_springs cam_intake cam_exhaust head_gasket plug oil_pump speaker insulation headliner gear_oil_type driver_seat harness infotainment airbags door_beam window_lift'.split())
+EXTERIOR=frozenset(i for i,p in PARTS.items() if (p['mesh'].get('glb') and p['group'] in ('chassis','aero','body')) or i.split('.')[0] in OUTSIDE)
+def visible(car,i):
+    if i in EXTERIOR:return True
+    kind,_,corner=i.partition('.')
+    if kind in HUB and corner in CORNERS:
+        return not car.on['rim.'+corner] or not car.on['front_clam' if corner[0]=='f' else 'rear_clam']
+    if PARTS[i]['group']=='cabin':
+        return kind in ('mats','dashboard','seats','driver_seat','harness','extinguisher') and any(
+            not car.on[panel] for panel in ('door.l','door.r','roof'))
+    if kind in INTERNAL:return False
+    p=PARTS[i];z=p['pos'][2]
+    return ((not car.on['front_clam'] and z>1.15 and p['group']!='cabin' and kind!='steering_column') or
+            (not car.on['rear_clam'] and z<-.5))
+
+def look(car,public=False):
+    """(name, look) of an assembly. Whatever is as delivered is left out."""
+    d={}
+    off=[i for i,x in car.on.items() if not x]
+    if public:off=[i for i in off if visible(car,i)]
+    if off:d['off']=off;lost=[i for i in off if car.harm.get(i,{}).get('kind')=='lost'];d.update({'lost':lost} if lost else {})
+    variants={i:v for i,v in car.variant.items() if v!=PARTS[i]['default'] and i.split('.')[0] in SHOWN}
+    if public:variants={i:v for i,v in variants.items() if visible(car,i)}
+    if variants:d['variant']=variants
+    settings={i:car.set[i] for i in SETTINGS if car.set[i]!=ADJUST[i]['default']}
+    if settings:d['set']=settings
+    harm={i:[h['kind'],round(h['amount'],1)] for i,h in car.harm.items() if car.on[i] and h['kind'] in ('bent','cracked','broken','burst') and h['amount']>=.05}
+    if public:harm={i:v for i,v in harm.items() if visible(car,i)}
+    if harm:d['harm']=harm
+    if car.dents:d.update(dents=car.dents,**({'mended':car.mended} if car.mended else {}))
+    if public and 'mended' in d:d['mended']={i:v for i,v in d['mended'].items() if visible(car,i)}
+    return hashlib.sha1(json.dumps(d,sort_keys=True).encode()).hexdigest()[:10],d
+def after(car,impacts,lost,burst,dents=()):
+    """The same car after hits that its garage has not heard about yet: the assembly's own damage rules, tried on a copy."""
+    new=Assembly(car.save());loads={k:list(v) for k,v in car.loads.items()}
+    for j in lost:loads[j]=[*loads.get(j,(0.,0.))[:2],1.]
+    new.damage(dict(joints=loads,impacts=impacts,burst=burst,dents=dents))
+    return new
+def stance(car):
+    """How the car stands on its wheels, for the menu, where no physics runs."""
+    try:s=car.inspect()['sheet'];return {k:s[k] for k in ('camber','toe','ride_front','ride_rear') if k in s}
+    except (ValueError,ArithmeticError,KeyError):return {}
+NAMES=list(JOINTS)
+def fallen(joint,places,first):
+    """The joint that let go, and where on the car the body that broke off has its origin."""
+    k=joint-first
+    if not 0<=k<16:return dict(joint=joint)
+    at=[round(float(x),4) for x in places[3*k:3*k+3]]
+    return dict(joint=joint,at=at)
+def held():
+    """The parts on each aero joint, by the number of the joint in the engine."""
+    return {n:sorted({p for p,_ in JOINED[j]}) for n,j in enumerate(NAMES) if j.startswith('aero.') and j in JOINED}
+_held=held()
+def fitted(car,j):
+    """Did the engine's joint j hold anything on this car? A panel that was never fitted cannot be lost."""
+    return j not in _held or any(car.on[p] for p in _held[j])
+def each(**kinds):
+    """One version for all four corners, or 'front/rear'."""
+    return {f'{k}.{c}':(v.split('/')*2)[n//2] for k,v in kinds.items() for n,c in enumerate(CORNERS)}
+# What each rival crew has chosen for its car.
+KITS=dict(
+ Ember={**each(rim='magnesium',caliper='ten/six'),'exhaust':'straight','diffuser':'seven'},
+ Ion={**each(rim='wide'),'wing':'low','splitter':'short','endplate.l':'small','endplate.r':'small'},
+ Vega={**each(rim='cast',caliper='four/two'),'wing':'high','splitter':'long','gurney':'mm20'},
+ Atlas={**each(tyre='hard',disc='ceramic'),'diffuser':'three','exhaust':'steel'},
+ Sora={**each(rim='magnesium',tyre='soft',caliper='four/two'),'vents':'closed','endplate.l':'small','endplate.r':'small'})
+class Look:
+    """Mixin for a racing car: keeps `look` in step with its assembly and with the hits since the start."""
+    shown=('',{});seen=None;checked=-9.
+    def appearance(self):
+        burst=[float(x>.5) for x in self.raw['burst']] if getattr(self,'raw',None) else [0.]*4
+        key=(self.assembly,tuple(self.lost),tuple(burst),self.look_revision,len(self.assembly.harm),len(self.assembly.dents))
+        # Sliding along a rail adds a hit at every step, so look at most twice a second unless something came off.
+        if self.seen is None or key[:3]!=self.seen[:3] or (key!=self.seen or self.assembly.harm) and not 0<=self.clock-self.checked<.5:
+            self.seen,self.checked=key,self.clock
+            viewed=after(self.assembly,self.impacts,[NAMES[j] for j in self.lost],burst,self.bumps.values()) if self.lost or self.impacts or self.bumps or any(burst) else self.assembly
+            self.shown=look(viewed,public=True)
+            self.visible_joints=[j for j in self.lost if any(visible(viewed,part)
+                                 for part,_ in JOINED.get(NAMES[j],{}))]
+            self.visible_engine=visible(viewed,'block')
+        return self.shown
