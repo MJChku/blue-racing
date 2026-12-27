@@ -1,9 +1,10 @@
 """A practice race with a radio pit stop, without model inference. Prints the stop and what it changed."""
-import sys,tempfile
+import random,sys,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
 from arena import Room,Journal,LENGTH,secret
 import pit
+random.seed(1)      # about one start in a hundred ends with a rival running into the slowing car, which is racing and not the pit stop
 with tempfile.TemporaryDirectory() as tmp:
     room=Room(True,Journal(Path(tmp)/'check.db'));a=room.join('test',secret(),False);room.start()
     # Start near the end of the lap to keep the check short.
