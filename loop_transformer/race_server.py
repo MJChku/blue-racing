@@ -1,10 +1,11 @@
 """Local race console and multimodal driver, with the same two-pass model for chat."""
-import errno, functools, json, sqlite3, time
+import errno, functools, json, sqlite3, sys, time
 import numpy as np
 from pathlib import Path
 from threading import Event, Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from arena import Arena, ActionRate, room_text
+import pit
+from arena import Arena, ActionRate, COLORS, room_text
 from garage import Garage
 from circuit import circuit, LENGTH
 from driver_policy import traffic
@@ -17,8 +18,8 @@ FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/scene.js":("scene.js","text/javascript"),
          "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript"),
          **{"/"+n:(n,"text/css" if n.endswith("css") else "text/javascript")
-            for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","car.js","rain.js","pulse.js",
-                      "garage.js","garage.css","workshop.js","partmesh.js","look.js")}}
+            for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","head.js","car.js","rain.js","pits.js","pulse.js",
+                      "garage.js","garage.css","workshop.js","partmesh.js","look.js","shell.js")}}
 MIME = {".js":"text/javascript",".jpg":"image/jpeg",".webp":"image/webp",".woff2":"font/woff2",
         ".glb":"model/gltf-binary",".json":"application/json",".md":"text/plain",".txt":"text/plain"}
 # Publish only the shipped artwork and its attribution.
@@ -32,12 +33,14 @@ FILES.update({"/assets/"+name:("assets/"+name,MIME.get(Path(name).suffix,"applic
 
 @functools.lru_cache(maxsize=1)
 def course():
-    """The circuit with the surface that the cars drive on: signed crossfall, and what the rounded heights lack."""
+    """The circuit with the surface that the cars drive on: signed crossfall, and what the rounded heights lack.
+    Also the pit boxes: 13 slots for up to 8 players and 5 rivals, each with the colour of its car."""
     import circuit as c
     from engine import _nord_surface
     d=circuit();surface,rise=_nord_surface(c)
     return dict(d,crossfall=[round(x,5) or 0 for x in surface[:,1].tolist()],
-                rise=[round(x,4) or 0 for x in (c.height+rise-np.array(d['height'])).tolist()])
+                rise=[round(x,4) or 0 for x in (c.height+rise-np.array(d['height'])).tolist()],
+                boxes=[dict(s=pit.station(k)%LENGTH,y=pit.SIDE,color=COLORS[k%len(COLORS)]) for k in range(13)])
 
 def __getattr__(name):
     if name in ('Driver','LiveDriver'):
@@ -117,9 +120,11 @@ class Console(BaseHTTPRequestHandler):
             return
         if path=="/parts":
             if self.local():
-                body=self.server.garage.parts
-                self.send_response(200)
-                for k,v in (("Content-Type","application/json"),("Content-Length",str(len(body))),("Cache-Control","no-store")):self.send_header(k,v)
+                # A megabyte that changes only with the program: small on the way, and not sent again while the browser has it.
+                plain,small,tag=self.server.garage.packed;known=tag in (self.headers.get("If-None-Match") or "")
+                zipped="gzip" in (self.headers.get("Accept-Encoding") or "");body=b"" if known else small if zipped else plain
+                self.send_response(304 if known else 200)
+                for k,v in (("Content-Type","application/json"),("ETag",tag),("Cache-Control","no-cache"),("Vary","Accept-Encoding"),*((("Content-Encoding","gzip"),) if zipped and not known else ()),*(() if known else (("Content-Length",str(len(body))),))):self.send_header(k,v)
                 self.end_headers();self.wfile.write(body)
             return
         release=getattr(self.server,'release',None)
@@ -161,8 +166,12 @@ class Console(BaseHTTPRequestHandler):
             except RecursionError:raise ValueError('JSON nested too deeply') from None
             if not isinstance(data,dict):raise ValueError('Expected a JSON object')
             if self.path=='/garage':
-                out=self.server.garage.request(data)
-                if data.get('op') not in ('state','inspect','look'):self.server.arena.prepare(data.get('owner'))
+                garage=self.server.garage;op=data.get('op')
+                if op=='grant':return self.reply(200,dict(garage.grant(data.get('owner')),program=str(WEB.parent/'garage_agent.py'),python=sys.executable))
+                if op=='revoke':return self.reply(200,garage.revoke(data.get('owner')))
+                if op=='drive':return self.reply(200,garage.drive(data.get('owner'),data))
+                out=garage.request(data)
+                if op not in ('state','inspect','look','since','say','plan'):self.server.arena.prepare(data.get('owner'))
                 return self.reply(200,out)
             arena=self.server.arena
             if self.path=='/arena':

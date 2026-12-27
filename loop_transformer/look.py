@@ -5,13 +5,14 @@ know, so nothing is sent twice. race/look.js draws it.
 """
 import hashlib,json
 from assembly import ADJUST,Assembly,CORNERS,JOINTS,JOINED,PARTS
-SHOWN={'wing','endplate','gurney','splitter','diffuser','vents','roof','seats','driver_seat','exhaust','rim','tyre','disc','caliper','window','rear_window'}
+SHOWN={'front_clam','rear_clam','arch','fin','skirt','canard_lower','canard_upper','mirror','wing','endplate','gurney','splitter','diffuser','vents','roof','seats','driver_seat','exhaust','rim','tyre','disc','caliper','window','rear_window'}
+PLAIN={'fibreglass','aluminium'}         # under paint nobody sees the material of a panel
 SETTINGS=('wing_angle','wing_height','splitter_reach','diffuser_angle')
 # The same exposed geometry as Showroom.inside, outside and corner in race/look.js.
-OUTSIDE={'splitter','canard_lower','canard_upper','diffuser','wing_post','wing','endplate','gurney','skirt',
+OUTSIDE={'arch','fin','splitter','canard_lower','canard_upper','diffuser','wing_post','wing','endplate','gurney','skirt',
          'rim','tyre','disc','bell','caliper'}
 HUB={'upright','hub','bearing','brake_hose','wheel_sensor','brake_duct','pad_inner','pad_outer'}
-INTERNAL=set('piston con_rod crankshaft main_cap gear input_shaft output_shaft shift_forks diff diff_plates diff_carrier crown_wheel clutch flywheel valve_springs cam_intake cam_exhaust head_gasket plug oil_pump speaker insulation headliner gear_oil_type driver_seat harness infotainment airbags door_beam window_lift'.split())
+INTERNAL=set('core_plug oil_plug head_dowel sump_gasket drain_washer cam_cover_gasket timing_cover_gasket chain_tensioner chain_guide header_gasket intake_gasket water_pump_gasket piston con_rod rod_cap rod_shell main_shell thrust_washer crank_seal oil_jet oil_pickup engine_oil_type wrist_pin pin_clip ring_top ring_second ring_oil crankshaft main_cap gear input_shaft output_shaft shift_forks diff diff_plates diff_carrier crown_wheel clutch flywheel valve valve_seat valve_seal spring_seat valve_spring retainer keeper shim tappet cam_cap_intake cam_cap_exhaust head_bolts cam_intake cam_exhaust head_gasket plug oil_pump speaker insulation headliner gear_oil_type driver_seat harness infotainment airbags door_beam window_lift'.split())
 EXTERIOR=frozenset(i for i,p in PARTS.items() if (p['mesh'].get('glb') and p['group'] in ('chassis','aero','body')) or i.split('.')[0] in OUTSIDE)
 def visible(car,i):
     if i in EXTERIOR:return True
@@ -32,7 +33,7 @@ def look(car,public=False):
     off=[i for i,x in car.on.items() if not x]
     if public:off=[i for i in off if visible(car,i)]
     if off:d['off']=off;lost=[i for i in off if car.harm.get(i,{}).get('kind')=='lost'];d.update({'lost':lost} if lost else {})
-    variants={i:v for i,v in car.variant.items() if v!=PARTS[i]['default'] and i.split('.')[0] in SHOWN}
+    variants={i:v for i,v in car.variant.items() if v!=PARTS[i]['default'] and i.split('.')[0] in SHOWN and v not in PLAIN}
     if public:variants={i:v for i,v in variants.items() if visible(car,i)}
     if variants:d['variant']=variants
     settings={i:car.set[i] for i in SETTINGS if car.set[i]!=ADJUST[i]['default']}
@@ -40,6 +41,7 @@ def look(car,public=False):
     harm={i:[h['kind'],round(h['amount'],1)] for i,h in car.harm.items() if car.on[i] and h['kind'] in ('bent','cracked','broken','burst') and h['amount']>=.05}
     if public:harm={i:v for i,v in harm.items() if visible(car,i)}
     if harm:d['harm']=harm
+    if car.paint:d['paint']=dict(car.paint)
     if car.dents:d.update(dents=car.dents,**({'mended':car.mended} if car.mended else {}))
     if public and 'mended' in d:d['mended']={i:v for i,v in d['mended'].items() if visible(car,i)}
     return hashlib.sha1(json.dumps(d,sort_keys=True).encode()).hexdigest()[:10],d
@@ -88,7 +90,7 @@ class Look:
             self.seen,self.checked=key,self.clock
             viewed=after(self.assembly,self.impacts,[NAMES[j] for j in self.lost],burst,self.bumps.values()) if self.lost or self.impacts or self.bumps or any(burst) else self.assembly
             self.shown=look(viewed,public=True)
-            self.visible_joints=[j for j in self.lost if any(visible(viewed,part)
+            self.visible_joints=[j for j in self.lost if any(visible(viewed,part.replace('head_bolts','head'))        # a torn head shows, its bolts do not
                                  for part,_ in JOINED.get(NAMES[j],{}))]
             self.visible_engine=visible(viewed,'block')
         return self.shown

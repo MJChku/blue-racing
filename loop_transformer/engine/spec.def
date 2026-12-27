@@ -60,6 +60,12 @@ OPTIONAL(pad_wear_factor,4) /* relative Archard wear coefficient; zero selects 1
 OPTIONAL(disc_specific_heat,4) /* J/(kg K); legacy iron-equivalent masses use 470 */
 OPTIONAL(disc_density,4) /* kg/m3, zero selects grey iron, 7200 */
 OPTIONAL(tyre_flat_marks,192) /* FL FR RL RR, 24 sectors each: phase rad and local tread loss m */
+OPTIONAL(valve_hit_rpm,8) /* per cylinder: crank speed above which a valve meets the piston, zero for never */
+OPTIONAL(valve_burn,8) /* share of an exhaust valve burnt away per second at full power */
+OPTIONAL(ring_scuff,8) /* share of a cylinder's seal lost per second at full power by rings whose ends press */
+OPTIONAL(rod_open_rpm,8) OPTIONAL(rod_break_rpm,8) /* crank speed at which a rod cap lifts, and at which its bolts yield; zero for never */
+OPTIONAL(bearing_wear,130) /* share of the overlay lost per second at full load: oil at 110 and 150 C, bearings main 1-5 and rod 1-8, 1000 to 9000 rpm by 2000 */
+OPTIONAL(bearing_dry,5) /* the same for any bearing once the oil is gone, by speed */
 #ifdef SPEC_LOCAL_OPTIONAL
 #undef SPEC_LOCAL_OPTIONAL
 #undef OPTIONAL

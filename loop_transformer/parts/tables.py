@@ -15,7 +15,7 @@ def table(name):
     return [(a,int(n)) for a,n in re.findall(r'(?:X|OPTIONAL)\((\w+),\s*(\d+)\)',t)]
 JOINTS=[f'{n}.{i}' for n,c in table('joints.def') for i in range(c)]
 C=geo;CORNERS=('fl','fr','rl','rr')
-PARTS,SCREWS,ADJUST=BOOK.parts,BOOK.screws,BOOK.adjusters
+PARTS,SCREWS,ADJUST,GAUGES=BOOK.parts,BOOK.screws,BOOK.adjusters,BOOK.gauges
 TOOLS={t['id']:t for t in BOOK.tools}
 VARIANT={(p['id'],v['id']):v for p in PARTS.values() for v in p['variants']}
 USERS={}                                 # part -> parts that need it

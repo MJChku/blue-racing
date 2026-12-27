@@ -32,14 +32,19 @@ def check(b):
     b.order=order(b)
 # Fitted after the parts whose screws they would cover.
 LAST=('disc','bell','caliper','pad_outer','pad_inner','brake_hose','shift_forks','climate_compressor','rim','tyre')
+# Goes on straight after this part, as in a workshop.
+NEXT=dict(block=[*(f'{p}.{n}' for p in ('core_plug','oil_jet') for n in range(1,9)),*(f'oil_plug.{n}' for n in (1,2,3)),*(f'head_dowel.{s}{n}' for s in 'lr' for n in (1,2))],crankshaft=[f'main_cap.{i}' for i in range(1,6)])
+# Goes on before this part, though the part could do without: all rods are bolted to the crank before the first head closes a bank.
+FIRST={f'head_gasket.{s}':[f'rod_cap.{i}' for i in range(1,9)] for s in 'lr'}
 def order(b):
     """An order in which every part can be fitted."""
     done,out=set(),[]
     def visit(id,path):
         if id in done:return
         if id in path:raise ValueError('Parts need each other: '+' > '.join(path+(id,)))
-        for n in b.parts[id]['needs']:visit(n,path+(id,))
+        for n in (*b.parts[id]['needs'],*FIRST.get(id,())):visit(n,path+(id,))
         done.add(id);out.append(id)
+        for n in NEXT.get(id,()):visit(n,path)
     for id in sorted(b.parts,key=lambda i:i.split('.')[0] in LAST):visit(id,())
     return out
 BOOK=build()

@@ -15,7 +15,7 @@ def turned(y,x):
 class Book:
     def __init__(self):
         self.parts,self.screws,self.adjusters,self.groups={},{},{},[]
-        self.tools=[]
+        self.tools=[];self.gauges={}
         self.box={}            # part -> size and centre, for inertia
         self.count={}
     def group(self,id,name):self.groups.append(dict(id=id,name=name))
@@ -55,16 +55,21 @@ class Book:
             out.append(self.screw(part,onto,[centre[j]+u[j]*c+w[j]*s for j in range(3)],axis,thread,length,**k))
         return out
     def spots(self,part,onto,places,axis,thread,length,**k):
-        return [self.screw(part,onto,p,axis,thread,length,**k) for p in places]
+        return [self.screw(part,onto,p,axis or [math.copysign(1,p[0]),0,0],thread,length,**k) for p in places]          # no axis: out to its own side
     def adjust(self,id,name,part,pos,axis,kind,unit_,low,high,step,default,lock=None):
         if id in self.adjusters:raise ValueError('Duplicate adjuster '+id)
         self.adjusters[id]=dict(id=id,name=name,part=part,pos=[round(x,5) for x in pos],axis=[round(x,5) for x in unit(axis)],kind=kind,unit=unit_,
                                 min=low,max=high,step=step,default=default,lock=lock)
         return id
+    def gauge(self,id,name,part,tool,unit_,low,high,step,on=(),off=(),change=None,gain=None,effect=None):
+        """Something a gauge reads on `part`: it reads in `step`, belongs between `low` and `high`, and is put right by the adjuster `change` or a new part.
+        `on` must be fitted and `off` must be off for the gauge to reach it. `gain` is how far the reading moves per unit of `change`,
+        `effect` says in a sentence what being outside the range does."""
+        self.gauges[id]=dict(id=id,name=name,part=part,tool=tool,unit=unit_,low=low,high=high,step=step,on=list(on),off=list(off),change=change,**({'gain':gain} if gain else {}),**({'effect':effect} if effect else {}));return id
     def tool(self,id,name,heads,sizes,most,reads):self.tools.append(dict(id=id,name=name,heads=heads,sizes=sizes,maxTorque=most,reads=reads))
     def json(self):
-        return dict(parts=list(self.parts.values()),variants=[dict(v,part=p['id']) for p in self.parts.values() for v in p['variants']],
-                    fasteners=list(self.screws.values()),adjusters=list(self.adjusters.values()),tools=self.tools,groups=self.groups)
+        return dict(parts=[self.parts[i] for i in self.order],variants=[dict(v,part=p['id']) for p in self.parts.values() for v in p['variants']],
+                    fasteners=list(self.screws.values()),adjusters=list(self.adjusters.values()),tools=self.tools,gauges=list(self.gauges.values()),groups=self.groups)
 
 def extra(*shapes):
     """Shapes that are drawn but do not count for the part's size and balance: tabs, flanges, stays."""

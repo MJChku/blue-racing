@@ -1,0 +1,15 @@
+/* Result of engine_cylinder(): X(name, count) */
+X(work,16) /* J net per cycle at each speed, reference charge */
+X(fresh,16) /* kg of charge trapped */
+X(leaked,16) /* share of the charge lost past the rings */
+X(leak_area,1) /* m^2 past the rings, warm */
+X(ring_warm,2) /* m, end gaps at full power */
+X(scuff_rate,1) /* share of the seal lost per second at full power by rings whose ends press */
+X(rod_open_rpm,1) X(rod_break_rpm,1) /* the cap lifts off the rod; the bolts yield */
+X(float_rpm,4) /* the spring holds the valve on the cam up to here */
+X(hit_rpm,4) /* above this the valve meets the piston; 0 never below 14000 */
+X(valve_gap,4) /* least distance to the piston at low speed, m */
+X(seat_speed,4) /* m/s, landing at 8000 rpm */
+X(valve_temp,4) /* K, of the head at full power */
+X(burn_rate,1) /* share of an exhaust valve burnt away per second at full power */
+X(cam_force,3) /* N, mean over all four valves, at 1000, 5000 and 9000 rpm */

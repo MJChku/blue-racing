@@ -1,5 +1,6 @@
 """Putting the car right: repair on the bench, and whole jobs planned as the same steps an owner takes in the garage."""
 from parts.tables import *
+from internals import RIDES,rider,FITTED
 from damage import EXPOSED,CARBON,kind_of
 REPAIRABLE=.6                            # damage above this share cannot be put right, only replaced
 IN_PLACE={'tub','subframe_front','subframe_rear'}      # repaired on the car: everything else hangs on them
@@ -19,6 +20,10 @@ def undoing(s):
 def wrench(s):return next(t['id'] for t in TOOLS.values() if t['reads'] and s['head'] in t['heads'] and s['size'] in t['sizes'] and t['maxTorque']>=s['torque'])
 UNDO,WRENCH={i:undoing(s) for i,s in SCREWS.items()},{i:wrench(s) for i,s in SCREWS.items()}
 
+STAGES=(.4,.7,1.,1.,1.,1.)                 # shares of the torque in each round on a cylinder head
+def rounds(ids):
+    """Head bolts from the middle outwards."""
+    z=[SCREWS[f]['pos'][2] for f in ids];m=(min(z)+max(z))/2;return [f for _,_,f in sorted((round(abs(SCREWS[f]['pos'][2]-m),3),k,f) for k,f in enumerate(ids))]
 class Workshop:
     def do_repair(self,op):
         """Straighten metal or patch a laminate. The part must be off, except the frames that carry everything. It stays weaker than new."""
@@ -49,6 +54,43 @@ class Workshop:
             if v[0]>0 and v[3]>0:do(dict(op='turn',id=f,tool=UNDO[f],turns=-100))
             if v[3]<=.98 or self.tired.get(f,0.)>=TIRED:do(dict(op='fit',id=f))
         do(dict(op='torque',id=f,tool=WRENCH[f],target=s['torque']));return True
+    def fasten_all(self,ids,do):
+        """Bring the screws of one part to their torque. A cylinder head goes down in rounds from the middle outwards, until no bolt gives any more."""
+        if not ids or kind_of(SCREWS[ids[0]]['part'])!='head_bolts':return [f for f in ids if self.fasten(f,do)]
+        out=[f for f in ids if self.screws[f]!=RIGHT[f] or not self.sound(f)]
+        if not out:return out
+        row=rounds(ids)
+        for f in out:
+            if not self.sound(f):
+                if self.screws[f][0]>0 and self.screws[f][3]>0:do(dict(op='turn',id=f,tool=UNDO[f],turns=-100))
+                if self.screws[f][3]<=.98 or self.tired.get(f,0.)>=TIRED:do(dict(op='fit',id=f))
+        for part in STAGES:
+            for f in row:
+                want=round(part*SCREWS[f]['torque'],1) if part<1 else SCREWS[f]['torque']
+                if self.screws[f][2]<want and self.screws[f]!=RIGHT[f]:do(dict(op='torque',id=f,tool=WRENCH[f],target=want))
+        return out
+    def do_strip(self,op):
+        """Take the car apart: every screw out and every part on the floor, in the order that works. `keep` names groups or parts that stay,
+        with whatever holds them. The parts keep their version, wear and damage."""
+        keep=op.get('keep',[]);keep=[keep] if isinstance(keep,str) else list(keep);groups={g['id'] for g in BOOK.groups};stay=set()
+        for x in keep:
+            if x in PARTS:stay.add(x)
+            elif x in groups:stay|={i for i,p in PARTS.items() if p['group']==x}
+            else:raise ValueError('No such part')
+        todo=list(stay)
+        while todo:
+            for n in PARTS[todo.pop()]['needs']:
+                if n not in stay:stay.add(n);todo.append(n)
+        old=self.snapshot();ops=[]
+        def do(x):getattr(self,'do_'+x['op'])(x);ops.append(x)
+        for i in reversed(BOOK.order):
+            if not self.on[i] or i in stay:continue
+            for f in PARTS[i]['fasteners']:
+                if self.screws[f][0]>0 and self.screws[f][3]>0:do(dict(op='turn',id=f,tool=UNDO[f],turns=-100))
+            do(dict(op='remove',id=i))
+        n=sum(o['op']=='remove' for o in ops);out=self.since(old);out['message']=f"{n} part{'' if n==1 else 's'} taken off"
+        if op.get('record'):out['ops']=ops
+        return out
     def do_service(self,op):
         """The workshop does the whole job in real steps. scope is 'all', a group, a part or a list of these.
 
@@ -69,22 +111,30 @@ class Workshop:
         chosen=set(ids)|set(variants)
         fix=[i for i in IN_PLACE if i in chosen and self.on[i] and self.harm.get(i,{}).get('kind') in('bent','cracked') and self.hurt(i)<=REPAIRABLE]
         new={i for i in chosen if self.on[i] and i not in fix and (self.worn[i]>limit or self.harm.get(i,{}).get('kind','repaired')!='repaired' or variants.get(i,self.variant[i])!=self.variant[i])}
-        absent={i for i in chosen if not self.on[i]}
+        absent={i for i in chosen if not self.on[i] and i not in self.kit}
+        absent|={i for i in chosen if i in self.kit and rider(i) in absent}|{n for i in chosen if i in absent for n in RIDES.get(i,()) if n in self.kit}
+        lone={i for i in chosen if i in self.kit and i not in absent and variants.get(i,self.variant[i])!=self.variant[i]};absent|=lone
+        for i in list(lone):del self.kit[i]
+        for i in chosen:
+            if i in self.kit and i not in absent and rider(i) not in absent:raise ValueError(f"Fit {PARTS[rider(i)]['name'].lower()} first")
         for i in absent:
             for n in PARTS[i]['needs']:
                 if not self.on[n] and n not in absent:raise ValueError(f"Fit {PARTS[n]['name'].lower()} first")
         # Whatever stands on a part has to come off before it.
-        off=set();todo=list(new|absent)
+        moved=[ADJUST[a]['part'] for a,x in settings.items() if ADJUST[a].get('bare') and self.on[ADJUST[a]['part']] and abs(self.set[a]-x)>1e-9]
+        off=set();todo=[*new,*absent,*moved]
         while todo:
             i=todo.pop()
             for u in USERS.get(i,[]):
-                if self.on[u] and u not in off:off.add(u);todo.append(u)
+                # What is mounted on a part comes off with it, unless that part is changed for a new one.
+                if self.on[u] and u not in off and not (rider(u)==i and i not in new and i not in moved):off.add(u);todo.append(u)
         off|=new;old=self.snapshot();log={};ops=[]
         def do(x,seconds=None):
             self.cache=None;getattr(self,'do_'+x['op'])(x);ops.append(x);i=x['id'];f=SCREWS.get(i) if x['op']!='adjust' else None
             if seconds is None:seconds=(TIME['gun' if UNDO[i]=='gun' else 'hand'] if x['op']=='turn' else TIME[x['op'].replace('fit','screw')]) if f else lift(i)
             p=f['part'] if f else ADJUST[i]['part'] if x['op']=='adjust' else i;log[p]=log.get(p,0.)+seconds
         for i in fix:do(dict(op='repair',id=i),5400.)
+        new|={ADJUST[a]['part'] for a,x in settings.items() if ADJUST[a].get('oneway') and self.on[ADJUST[a]['part']] and x<self.set[a]-1e-9}
         for i in reversed(BOOK.order):
             if i in off:
                 for f in PARTS[i]['fasteners']:
@@ -98,12 +148,16 @@ class Workshop:
                 fresh=i in new or i in absent;x=dict(op='fit',id=i)
                 if fresh:x.update(variant=variants.get(i,self.variant[i]),new=True)
                 do(x)
+            if i in off or i in absent or i in moved:
+                # Graded parts and settings on the bench: now, before the next part covers them.
+                for a,y in {**(self.matched(i) if i in off or i in absent else {}),**{a:settings[a] for a in FITTED.get(i,()) if a in settings}}.items():
+                    if abs(self.set[a]-y)>1e-9:do(dict(op='adjust',id=a,value=y),TIME['adjust'])
             if i in off or i in absent or i in chosen and self.on[i]:
-                screws[i]=[f for f in PARTS[i]['fasteners'] if self.fasten(f,do)]
+                screws[i]=self.fasten_all(PARTS[i]['fasteners'],do)
         for i,x in settings.items():
             a=ADJUST[i];lock=a['lock']
             if not self.on[a['part']]:raise ValueError(f"Fit {PARTS[a['part']]['name'].lower()} first")
-            if abs(self.set[i]-x)<1e-9:continue
+            if abs(self.set[i]-x)<1e-9 or a.get('bare'):continue
             if lock and not self.free(lock):do(dict(op='turn',id=lock,tool=UNDO[lock],turns=-(self.screws[lock][0]-SCREWS[lock]['turns']+.05)))
             do(dict(op='adjust',id=i,value=x),TIME.get(a['kind'],TIME['adjust']))
             if lock:self.fasten(lock,do)

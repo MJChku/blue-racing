@@ -29,19 +29,19 @@ def _layout(data):
 
 
 _schemas = {HERE / (name+'.def'): (HERE / (name+'.def')).read_bytes()
-            for name in ('spec', 'state', 'joints', 'measure')}
-SPEC, STATE, JOINTS, MEASURE = map(_layout, _schemas.values())
+            for name in ('spec', 'state', 'joints', 'measure', 'cylinder', 'cylinder_out', 'bearing', 'bearing_out', 'oil', 'oil_out')}
+SPEC, STATE, JOINTS, MEASURE, CYLINDER, CYLINDER_OUT, BEARING, BEARING_OUT, OIL, OIL_OUT = map(_layout, _schemas.values())
 
 
 # ABI layouts have fixed widths for the lifetime of this loaded library.
-_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE)}
+_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE,CYLINDER,CYLINDER_OUT,BEARING,BEARING_OUT,OIL,OIL_OUT)}
 
 def size(layout):
     count=_widths.get(id(layout))
     return count if count is not None else max(span.stop for span in layout.values())
 
 # Widths of the original single/quad mount and cooler branches at each schema end.
-_spec_ends = (size(SPEC), SPEC['disc_density'].stop, SPEC['link_set'].stop, SPEC['link_tube'].stop,
+_spec_ends = (size(SPEC), SPEC['tyre_flat_marks'].stop, SPEC['disc_density'].stop, SPEC['link_set'].stop, SPEC['link_tube'].stop,
               SPEC['intercooler_effectiveness'].stop)
 _missing_by_width = {end-n: n for end in _spec_ends for n in (0, 1, 12, 13, 15, 16)}
 
@@ -176,13 +176,14 @@ def _build():
 _lib = _build()
 D, I, P, V = C.c_double, C.c_int, C.POINTER(C.c_double), C.c_void_p
 for _name, _result, _args in [
-    ('world_new',V,[P,I,D]), ('world_new_course',V,[P,I,D,P]), ('world_copy',V,[V]), ('world_free',None,[V]),
+    ('world_new',V,[P,I,D]), ('world_new_course',V,[P,I,D,P]), ('world_new_road',V,[P,I,D,P,P]), ('world_copy',V,[V]), ('world_free',None,[V]),
     ('world_assign',None,[V,V]), ('world_step',None,[V,D]), ('world_ground',D,[V,D,D]),
     ('world_scrapes',I,[V,P,I]),
     ('car_mount_rates',I,[V,I,P]), ('world_events',I,[V,P,I]), ('world_loose',I,[V,P,I]), ('car_add',I,[V,P,D,D,D]), ('car_remove',None,[V,I]),
     ('car_refit_installed',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit_joints',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit',I,[V,I,P,C.c_uint,C.c_uint]), ('car_respec',None,[V,I,P]), ('car_respec_parts',I,[V,I,P,C.c_uint]), ('car_input',None,[V,I,P]), ('car_state',I,[V,I,P]),
     ('car_uprights',I,[V,I,P]), ('car_tread_bands',I,[V,I,P]), ('car_tread_marks',I,[V,I,P]),
     ('car_joints',I,[V,I,P]), ('car_joint_loads',I,[V,I,P]), ('car_joint_feedback',I,[V,I,P]), ('car_joint_clamp',I,[V,I,I,D,D]), ('car_joint',None,[V,I,I,P]), ('car_measure',I,[P,P,P]), ('car_measure_installed',I,[P,P,P,P]),
+    ('engine_cylinder',I,[P,P]),
     ('bolt_clamp',D,[P,D]), ('bolt_torque',D,[P,D]), ('bolt_loosen',D,[P,D,D,D])]:
     _fn = getattr(_lib,_name)
     _fn.restype, _fn.argtypes = _result, _args
@@ -190,6 +191,48 @@ for _name, _result, _args in [
 
 def _ptr(a):
     return a.ctypes.data_as(P)
+
+
+_solvers = {'cylinder': (CYLINDER, CYLINDER_OUT), 'bearing': (BEARING, BEARING_OUT), 'oil': (OIL, OIL_OUT)}
+
+
+def _row(name, values):
+    """The inputs of a solver in the order of its schema. Plain numbers: this runs many times for each build."""
+    row = []
+    for key, span in _solvers[name][0].items():
+        v = values.pop(key)
+        v = [v] if isinstance(v, (int, float)) else v
+        if len(v) != span.stop-span.start:
+            raise ValueError(f'{key} needs {span.stop-span.start} values')
+        row += [round(float(x), 12) for x in v]
+    if values:
+        raise KeyError(', '.join(values))
+    return tuple(row)
+
+
+@functools.lru_cache(512)
+def _solved(name, row):
+    given, layout = _solvers[name]
+    a, out = np.array(row, float), np.empty(size(layout))
+    if getattr(_lib, 'engine_'+name)(_ptr(_array(a, size(given))), _ptr(out)):
+        raise ValueError('non-finite input')
+    return {k: tuple(out[s]) for k, s in layout.items()}
+
+
+def cylinder(**values):
+    """One cylinder as built (cylinder.def) worked out by the laws (cylinder_out.def). Equal cylinders are computed once."""
+    return _solved('cylinder', _row('cylinder', values))
+
+
+
+def bearing(**values):
+    """One crankshaft bearing as built (bearing.def): its film, friction and wear (bearing_out.def)."""
+    return _solved('bearing', _row('bearing', values))
+
+
+def oil(**values):
+    """The oil system as built (oil.def): pressure and what reaches the bearings (oil_out.def)."""
+    return _solved('oil', _row('oil', values))
 
 
 def _index(j):
@@ -265,7 +308,7 @@ def _course_surface(a):
         import circuit
     if not (np.array_equal(a[:,:2],circuit.center) and np.array_equal(a[:,2],circuit.height)
             and np.array_equal(a[:,3],circuit.bend)):return None
-    return _nord_surface(circuit)
+    return *_nord_surface(circuit),np.column_stack((circuit.half,circuit.rail_left,circuit.rail_right,circuit.lane))
 
 
 @functools.lru_cache(maxsize=1)
@@ -301,14 +344,22 @@ def _nord_surface(circuit):
 
 
 class World:
-    def __init__(self, track=None, step=.0005):
+    def __init__(self, track=None, step=.0005, width=None):
+        """width: a row per station of half the tarmac, left rail, right rail, or None for a 12 m road with rails at 10 m.
+        The Nordschleife brings its own measured widths."""
         a = _array([] if track is None else track).reshape(-1,5)
         course=_course_surface(a)
         surface=None
         if course is not None:
-            surface,dh=course
+            surface,dh,local=course
             a=a.copy();a[:,2]+=dh
-        self._w = _lib.world_new_course(_ptr(a),len(a),step,_ptr(surface) if surface is not None else None)
+            if width is None:width=local
+        if width is not None:
+            width=_array(width).reshape(len(a),-1)
+            if width.shape[1]==3:width=np.column_stack((width,np.full(len(a),3.1)))
+            if width.shape[1]!=4:raise ValueError('width needs half, left and right per station')
+            width=np.ascontiguousarray(width)
+        self._w = _lib.world_new_road(_ptr(a),len(a),step,*(None if x is None else _ptr(x) for x in (surface,width)))
         if not self._w:
             raise ValueError('invalid track or step')
 

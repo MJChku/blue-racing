@@ -22,15 +22,18 @@ crest=circuit.smooth(_change(_change(_h,1),2),3);_sharp=_change(_change(_h,1),1)
 BEND,SLOPE,CREST,LINE,HEAD,ARC=(x.tolist() for x in (bend,slope,crest,line,drift,arc))
 FLY=np.where(_sharp<-.0004,.97*np.sqrt(9.81/np.maximum(-_sharp,1e-6)),200.).tolist()       # m/s at which the tyres still press on a crest
 BANK=_surface[:,1].tolist()                                                                # tan of the bank angle, positive with the left lane sunk
+HALF=circuit.half.tolist()                                                                 # metres from the centre line to the edge of the tarmac
 TILT=.20                                                                                   # share of the banking's help that a driver trusts: the concrete is rough and the lane ends in a lip
 def tilt(i,y,grip):
     """How much more a bend can take in the banked lane, for a car at y with this grip in g."""
     b=BANK[i]
-    if not b or ARC[i]*b>0 or math.copysign(1,b)*y>-1.2:return 1.
+    if not b or ARC[i]*b>0 or not SLAB[0]<HALF[i]+math.copysign(1,b)*y<SLAB[1]+circuit.lane[i]:return 1.
     t=abs(b);return 1+TILT*((grip+t)/max(.3,1-grip*t)/max(.1,grip)-1)
+SLAB=circuit.LIP+.9,circuit.LIP-.9                          # metres from the low edge at which a car is in the concrete lane, all but the outer shoulders of its tyres
 def clip(v,a,b):return min(max(v,a),b)
 
 class Sensors:
+    calm=1.                                             # how hard the hands answer a slide: less at high speed, for someone who feels it late
     held=0.;giving=-99.                                 # when this car last made room for a faster one
     depths=(0.,)*4;floated=-99.;advised=0       # rain only: metres of water under each wheel, last aquaplaning, laps with advice
     """Reads the engine's state for one car into plain attributes. Right is positive for y, yaw, side, ay and rate."""
@@ -38,7 +41,7 @@ class Sensors:
         f=many=out.__getitem__
         self.s,self.y,self.yaw=f('s'),f('y'),f('yaw')
         left,_,ahead=many('velocity')
-        self.v,self.side=max(0.,ahead),-left
+        self.v,self.side,self.ahead=max(0.,ahead),-left,ahead
         self.speed=math.hypot(left,ahead)
         self.rate=-many('angular_velocity')[1]
         gl,_,gz=many('acceleration')
@@ -79,6 +82,8 @@ class Skill:
     bite=((0.,0.),(.85,10.),(1.,10.))        # deceleration for each pedal position
     pedal=.85
     ratios=(0.,);redline=8000.               # engine rpm per m/s in each gear, limiter
+    tc=1.                                   # traction control in the car
+    wetroad=False                           # which of the HANDS
     damp=1.                                 # share of the dry grip that the water leaves here and now
     wet=()                                  # share of the dry grip for each of DEPTHS at each of PACES, once tried
     trail=.45                               # share of the braking given up where a bend takes all grip, for a tail that stays in line
@@ -180,7 +185,7 @@ def learn(spec,joints={}):
     key=_key(spec,joints)
     skill=Skill();skill.lat=((0.,30.),);wide=ring(6000.);lat=[];turns=[];x=np.asarray(spec,float)
     turn=x[SPEC['final'].start]*30/math.pi/max(.2,float(x[SPEC['tyre_radius']][2]))
-    skill.ratios=tuple(float(g)*turn for g in x[SPEC['ratio']][:1+int(x[SPEC['gears'].start])]);skill.redline=float(x[SPEC['limiter'].start]) or 8000.
+    skill.ratios=tuple(float(g)*turn for g in x[SPEC['ratio']][:1+int(x[SPEC['gears'].start])]);skill.redline=float(x[SPEC['limiter'].start]) or 8000.;skill.tc=float(x[SPEC['tc_on'].start])
     for radius in (35.,110.,400.):
         best,under=_corner(spec,joints,skill,radius);lat.append(best);turns.append((best[0],clip(under,-.003,.012)))
         skill.under=((0.,clip(under,-.003,.012)*1.12),)           # the next pad starts from what this one showed
@@ -206,6 +211,8 @@ def learn(spec,joints={}):
         v=c.v;c.go(_keep(c,1/6000,skill),1,0);marks.setdefault(round(v/10)*10,[]).append((c.v-v)/.02)
     skill.go=tuple((float(m),max(.05,sum(x)/len(x))) for m,x in sorted(marks.items()))
     skill.trail=_trail(spec,joints,skill)
+    # A car whose tail comes round in all but the gentlest of these trials leaves no time to catch it: its driver keeps some grip in hand.
+    if skill.trail>.85:skill.lat=tuple((v,a*(1-NERVOUS)) for v,a in skill.lat)
     with _lock:
         if len(_known)>200:_known.clear()
         _known[key]=skill
@@ -272,10 +279,10 @@ def flood(skill,effort,top,wet):
     for _ in range(9):
         w=np.clip(v,PACES[0],PACES[-1]);j=np.clip(np.searchsorted(paces,w,'right')-1,0,len(PACES)-2);g=rows[every,j]+(rows[every,j+1]-rows[every,j])*(w-paces[j])/(paces[j+1]-paces[j])
         v=np.minimum(.5*v+.5*np.sqrt(effort*g*np.interp(v*v,speeds,holds)*np.clip(1+v*v*rise/G,.45,1.25)*lean/k),140.)
-    # Below 30 % of the grip the tyres float.
+    # Below this share of the grip the tyres float.
     most=np.full(len(rows),200.)
     for j in range(len(PACES)-2,-1,-1):
-        a,b=rows[:,j],rows[:,j+1];most=np.where(b<.30,paces[j]+(paces[j+1]-paces[j])*np.clip((a-.30)/np.maximum(1e-6,a-b),0,1),most)
+        a,b=rows[:,j],rows[:,j+1];most=np.where(b<FLOAT,paces[j]+(paces[j+1]-paces[j])*np.clip((a-FLOAT)/np.maximum(1e-6,a-b),0,1),most)
     limit=np.clip(np.minimum(np.minimum(v,most),FLY),7.,top).tolist()
     n=len(limit)
     for i in range(2*n-1,-1,-1):
@@ -285,9 +292,11 @@ def flood(skill,effort,top,wet):
         slow=max(.6,skill.brakes(b)*g*(.5+.3*effort)*(1-skill.trail*used**TRAIL[1])*math.sqrt(1-.92*used*used)*clip(1+b*b*CREST[i]/G,.45,1.15)+G*SLOPE[i])
         limit[i]=min(v,math.sqrt(b*b+2*slow*STEP))
     return limit
+FLOAT=.30          # share of the dry grip that a plan keeps in standing water
 BRAKE=(.40,.65)    # share of the learned braking that a plan uses: fixed, and with the effort
 TRAIL=(.45,2)      # share of that braking given up where the bend already takes all grip, and its power: the rear is light then. Each car's own share is learned
 KNEE=.985          # share of a pad's best grip that marks the useful end of the slip
+NERVOUS=.05        # grip kept in hand by the driver of a car that needs all of that share
 TAIL=.03           # grip left unused by a car whose tail goes first
 TIGHTEN=((60.,28.),(38.,16.))      # m/s at the start and end of the two trials for it
 def plan(skill,effort,top):
@@ -312,13 +321,16 @@ def dry_plan(lat,stop,trail,damp,effort,top):
     return tuple(limit)
 
 # ---------- control ----------
-CATCH={'from':0.0424,'more':-0.0221,'turn':0.177,'gas':0.206,'spin':0.063,'lost':1.,'big':0.34,'fade':0.2,'foot':0.449}     # rad of slide, extra countersteer, extra yaw damping, throttle, wheel spin allowed, rad at which the spin cannot be saved, rad from which the slide is let out slowly, how fast, rad/s, most throttle then
+CATCH={'from':0.0424,'gas':0.206,'spin':0.063,'lost':1.,'big':0.34,'fade':0.2,'foot':0.449}     # rad of slide, throttle, wheel spin allowed, rad at which the spin cannot be saved, rad from which the slide is let out slowly, how fast, rad/s, most throttle then
 def steer(car,curve,ahead,target,heading,skill,feel=1.,extra=None):
     """Path curvature ahead, position and heading feedback within the car's grip, and countersteer in a slide."""
     v=max(car.speed,4.)
     course=car.yaw+car.beta-heading
     # Rejoin at an angle of 25 degrees at most. This matters at low speed: without it a car leaves one rail and crosses the road into the other.
-    side=clip(3.1*v*(clip(.774*(target-car.y)/v,-.42,.42)-math.sin(course)),-6.5,6.5)
+    # Nor does it take more than half of the grip that a wet road leaves.
+    most=min(6.5,.5*skill.corner(v)) if v>15 else 6.5;h=HANDS[skill.wetroad];hold=h['hold'];side=clip(hold[1]*v*(clip(hold[0]*(target-car.y)/v,-.42,.42)-math.sin(course)),-most,most)
+    # Less trust in the grip means less speed. It never keeps the hands from turning while the front tyres still answer.
+    feel=max(feel,min(1.,1.35-abs(car.angles[0]+car.angles[1])/2/skill.peak))
     grip=skill.corner(v)*feel*1.04
     want=clip(v*v*ahead+side,-grip,grip)
     k=want/(v*v)
@@ -326,19 +338,27 @@ def steer(car,curve,ahead,target,heading,skill,feel=1.,extra=None):
     natural=1.17*k-skill.rear*want/grip
     slide=car.beta-clip(car.beta,natural-.05,natural+.05)
     big=clip(abs(slide)/CATCH['from']-1,0,1)                    # a real slide: more countersteer, and more against the turning
-    return clip(WHEELBASE*k+(skill.extra(v) if extra is None else extra)*want*(1-big)-(.16+CATCH['turn']*big)*(car.rate-v*k)+(1.1+CATCH['more']*big)*slide,-.7,.7)
+    return clip(WHEELBASE*k+(skill.extra(v) if extra is None else extra)*want*(1-big)-car.calm*(h['turning']+h['turn']*big)*(car.rate-v*k)+car.calm*(h['along']+h['more']*big)*slide,-.7,.7)
 
-ROOM_IN=3.4        # metres towards the inside at which a slide may still start
+# What the hands do on a dry and on a wet road. In the wet they go back to the line gently, add little lock to a slide and let the wheel run: it finds the way by itself.
+HANDS=(dict(hold=(1.1,3.1),turning=.16,along=1.1,turn=.177,more=-.022,light=9.,notice=.12,loose=.5,answer=.12),
+       dict(hold=(.8,2.4),turning=.16,along=1.1,turn=.177,more=-.022,light=.8,notice=.12,loose=.5,answer=.2))
+#      1/s for the way to the line and for the course; s of steering against the turning and share along the slide, and what a big slide adds to both;
+#      lock past the self-steering, in front slip at the limit; rad of felt slide at which the driver knows that this is one, and how far the hands then let the wheel go; s in which the car follows the wheel
+DARE=(.08,.03)     # the most speed by which a driver overlooks what a bend allows, on a dry and on a wet road. More than 0.08 costs cars: the rails are 3 m away
+ROOM_IN=2.6        # metres to the inner edge that a slide needs to start
 LATE=.3           # s to look back in the plan per metre more: a car that is wide is still in the bend
 MORE=3.           # more lock for a car that turns less than it could, wide of the line
-RUN=(.6,.09)        # metres wide of the line in a bend at which the driver lifts, and the share of speed taken off per metre more
+RUN=(.35,.09)        # metres wide of the line in a bend at which the driver lifts, and the share of speed taken off per metre more
 TRIM=.012          # rad of steering learned per second and metre beside the line
+STRAIGHT=2.5       # m/s2: only where the road asks for less than this does the car show whether it runs straight
+PREVIEW=.12        # s that the hands are ahead of the road
 SHARED=.68         # two cars do not fit side by side where a plan uses more than this share of what it uses in its hardest bends
-DRIFT=0.446        # body slip of a held drift, radians
+DRIFT=0.359        # body slip of a held drift, radians
 SLIDE=dict(quit=1.2,near=1.2,shed=3,grip=0.605,                                              # share of the cornering grip that a slide uses
-           across=0.264,along=2.5,turn=1.06,wheel=0.939,ahead=0.0292,bite=0.173,lock=0.39, # path offset, course, body slip, yaw rate, basic front slip, its limits into and out of the bend
-           gas=0.824,pace=0.114,lack=1.38,again=0.778,spin=0.431,foot=0.256,out=0.185,      # throttle: basic, too slow, too straight, tyres that grip again, wheel spin to aim at and its weight, too wide
-           enter=.95,kick=0.0528,early=0.00754,see=0.537,open=0.00771,lean=1.05,swing=0.308,settle=4.21,lead=0.0493,fast=1.19,dab=2.78) # entry speed, flick, curvature to start at, look ahead s, full angle from this curvature on, line, how fast the angle changes, rad/s, how gently it settles, 1/s, look-ahead for the slow hands, s, share of slide speed that is too fast, brake for it
+           across=0.222,along=11.2,turn=1.32,wheel=0.121,ahead=0.0704,bite=0.154,lock=0.39, # path offset, course, body slip, yaw rate, basic front slip, its limits into and out of the bend
+           gas=0.858,pace=0.114,lack=3.16,again=2.89,spin=1.87,foot=0.259,out=0.482,      # throttle: basic, too slow, too straight, tyres that grip again, wheel spin to aim at and its weight, too wide
+           enter=.95,kick=0.0528,early=0.00754,see=0.537,open=0.00771,lean=1.05,swing=0.485,settle=14.1,lead=0.0441,fast=1.19,dab=2.78) # entry speed, flick, curvature to start at, look ahead s, full angle from this curvature on, line, how fast the angle changes, rad/s, how gently it settles, 1/s, look-ahead for the slow hands, s, share of slide speed that is too fast, brake for it
 def slide_speed(curve,skill):
     """Speed at which a held drift follows a bend of this curvature."""
     k=max(abs(curve),1e-3);v=math.sqrt(8/k)
@@ -374,7 +394,9 @@ def hold(car,curve,target,heading,skill,want,change=0.):
     soon=car.beta+p['lead']*(v*curve-car.rate)                  # body slip by the time the hands have moved
     rate=path-change-p['turn']*(want+p['lead']*change-soon)
     # Beyond their peak the front tyres pull less, so there is no use in more lock into the bend.
-    delta=car.beta+1.62*car.rate/v+turn*clip(p['ahead']*far+turn*p['wheel']*(rate-car.rate),-p['lock'],p['bite'])
+    # The caster turns the wheel along the slide by itself, at once. Only what the hands add to that comes late.
+    free=car.car if isinstance(car,Sight) else car
+    delta=free.beta+1.62*free.rate/v+turn*clip(p['ahead']*far+turn*p['wheel']*(rate-car.rate),-p['lock'],p['bite'])
     lack=turn*(car.beta-want)                                   # positive when the car is too straight
     spin=(car.slips[2]+car.slips[3])/2
     slack=clip(1-lack/max(.1,abs(want)),0,1)                    # 0 while the car still has to break loose: then speed must not lift the foot
@@ -386,6 +408,28 @@ def hold(car,curve,target,heading,skill,want,change=0.):
     gas*=clip(1-(turn*-(car.beta+.25*(v*curve-car.rate))-abs(want)-.06)/.16,0,1)
     return clip(delta,-.75,.75),clip(gas,0,1),skill.press(clip(over*p['dab'],0,.5)*11)*clip(1.4-2*abs(car.beta)/DRIFT,0,1)
 
+class Sight:
+    """The car as its driver knows it at this moment. The road and the car's own way over it are seen in advance, so they are exact.
+    What the tyres do comes through the seat and the wheel, late: the slide, the turning, the slip of the wheels.
+    The driver knows how the car answers the wheel while it grips, and counts on that for the moments not felt yet. A car that lets go does something else."""
+    def __init__(self,car,then,now,lead):
+        self.car=car;self.beta,self.rate,self.ay,self.slips,self.angles,mb,mr=then
+        self.beta+=lead*(now[5]-mb);self.rate+=lead*(now[6]-mr);self.ay+=lead*(now[6]-mr)*car.v
+        self.yaw=car.yaw+car.beta-self.beta;self.calm=min(1.,HUMAN['calm']/max(1.,car.v))
+    def __getattr__(self,name):return getattr(self.car,name)
+
+FOOT=(.7,.07,14.)   # pedal strokes per second while the rear wheels grip, the slip that is felt as spinning, and how fast the foot comes back for it
+DARING=.04         # so much more of it when the strategist orders Push
+KNOW=.35           # how far the driver counts on the own idea of the car between the late senses
+TURNING=1.28       # front times rear arm over the square of the radius of gyration
+ALERT=dict(react=.12,slow=.01,stress=.02,least=.1)      # the same on a wet road, where the driver waits for the slide: what is expected is answered sooner
+HUMAN=dict(react=.16,expect=.07,slow=.03,stress=.06,least=.12,lead=1.,                      # s to feel a slide, and one that the driver started; more for less talent (per .1) and with full stress; share of the delay that knowing the car makes up
+           hands=700.,fling=1400.,rack=.1185/.0085,                              # deg/s at the steering wheel, the same where it spins by itself in a drift, and turns of it per turn of the front wheels
+           down=(5.,9.),up=(9.,12.),                                             # full pedal strokes per second, throttle and brake: pressing and releasing
+           care=.72,                                                             # share of the dry effort that is used on a wet road
+           calm=45.,                                                             # m/s from which the hands get gentler
+           swing=2.49,                                                            # in a drift: share of the change of the yaw rate that the driver counts on
+           faith=0.)                                                                # how far the idea of the grip strays, as a multiple of ERROR
 @lru_cache(maxsize=256)
 def judgement(station,seed):
     return random.Random(station*7919+seed).gauss(0,1)
@@ -420,7 +464,7 @@ class Driver:
         # Rain tyres overheat on a dry road and lose their grip lap by lap.
         if wet is None or self.level<.05:effort*=1-.16*self.rain
         if wet is None:return plan(self.skill,effort,top)
-        s=copy(self.skill);s.damp=s.lean=1.;return flood(s,effort*.94,top,wet)
+        s=copy(self.skill);s.damp=s.lean=1.;return flood(s,effort*(HUMAN['care']+(DARING if mode=='Push' and self.ordered else 0.)),top,wet)
     def expect(self,weather,spec,joints,wet=False):
         """Plan for the water that stands on the road now. Runs beside the race: some 50 ms per mode, and seconds once for a car nobody has tried in the wet."""
         if not self.tried:
@@ -429,7 +473,7 @@ class Driver:
             elif not self.skill.wet:self.skill.wet=USUAL[wet]           # what any driver knows; the trial comes next
             else:self.skill.wet=soak(spec,joints).wet;self.tried=True
         level=self.level=weather.water;wet=film(self.skill,weather.path()) if level>.02 or weather.rain>.1 else None
-        plans={m:self.think(m,wet) for m in {self.mode or 'Balanced','Balanced'}};self.film,self.plans,self.level=wet,plans,level
+        plans={m:self.think(m,wet) for m in {self.mode or 'Balanced','Balanced'}};self.film,self.plans,self.level=wet,plans,level;self.skill.wetroad=wet is not None
     def nerve(self):return .45*math.sin(self.seed)             # some gamble on the weather, some do not
     def notice(self,car,dt):
         """The water ahead, as far as it can be seen, and the light steering of a car that floats. True when it has just begun to float."""
@@ -440,18 +484,28 @@ class Driver:
         self.skill.damp=clip(min(see,now+.2,self.skill.damp+.8*dt),.10,1.)
         old=self.light;self.light=old+dt if front<.3 else 0.
         return old<.15<=self.light
+    spun=False                                        # the car is going round
+    ordered=False                                     # a strategist gives this driver orders
+    foot=.3                                           # how far the driver dares to press without traction control
+    past=hands=();wheel=gas=brake=0.                        # what the car did in the last moments; where hands and feet are now
+    step=.025                                         # seconds between two calls of drive()
     wide=0.                                           # metres outside the line in a bend
+    bow=0.                                            # curvature that a move across the road adds to the path, 1/m
     hurt=0.                                           # how much the car suffers from damage or a crooked wheel, 0 to 1
     trim=0.                                           # steering that a crooked car needs to run straight, rad
     rooms=None;pause=0.                               # where a slide has room; metres to drive on after one that failed
     light=0.;busy=tried=False                         # seconds that the front tyres have been floating; a new plan is on its way
-    def misjudge(self,car):
-        """Smooth error in the driver's idea of the right speed."""
-        x=car.s/210+self.seed
-        def value(n):return judgement(n,int(self.seed*1e6))
+    def error(self,car,length,other=0):
+        """A smooth error over the road, one part in a hundred or so: larger with stress, worn tyres and less talent."""
+        x=car.s/length+self.seed+other;key=int(self.seed*1e6)+other
         i=math.floor(x);f=x-i;f=f*f*(3-2*f)
-        size=ERROR[car.mode]*(1+.7*max(0,car.stress-45)/55+.5*(100-car.life)/100+1.4*(1-self.talent))
-        return clip((value(i)*(1-f)+value(i+1)*f)*size,-.09,.045)          # nobody overlooks more than that
+        return (judgement(i,key)*(1-f)+judgement(i+1,key)*f)*ERROR[car.mode]*(1+.7*max(0,car.stress-45)/55+.5*(100-car.life)/100+1.4*(1-self.talent))
+    def misjudge(self,car):
+        """How far the driver's idea of the right speed is off."""
+        return clip(self.error(car,210.),-.09,DARE[self.skill.wetroad or max(car.depths)>0])          # nobody overlooks more than that
+    def believe(self,car):
+        """The grip that the driver thinks is there for the pedals, as a share of what the car has shown."""
+        return 1+clip(HUMAN['faith']*self.error(car,130.,7),-.12,.4)
     def goal(self,car):
         """Target speed here, a moment ahead of the car."""
         l=self.limit(car.mode);i=index(car.s);j=index(car.s+car.v*.18);best=min(l[i],l[j])
@@ -487,7 +541,7 @@ class Driver:
         brake=s.press(plan*clip(car.v-goal+1,0,1)+(car.v-goal-.2)*3.2) if car.v>goal-1 else 0.
         if goal<=.2 and car.v<3:return 0.,max(brake,.5)          # hold the car on a slope
         load=clip(1+car.v**2*CREST[i]/G,.4,1.2)
-        used=max(abs(car.ay),car.v*car.v*abs(ARC[i]))/(s.corner(car.v)*self.feel*load)
+        used=max(abs(car.ay),car.v*car.v*abs(ARC[i]))/(s.corner(car.v)*self.feel*load*self.believe(car))
         spare=math.sqrt(max(.03,1-min(1,used)**2))
         return min(gas,.12+spare),min(brake,s.press(s.brakes(car.v)*s.spare(car,ARC[i],goal,self.feel*load)),s.pedal)
     def hand(self,car,v):
@@ -495,10 +549,63 @@ class Driver:
         if car.gear<1 or car.speed<5:return 0
         turns=[0.]+[self.skill.ratios[n]*v*1.3 for n in range(1,len(self.skill.ratios))]
         return next((n for n in range(1,len(turns)) if turns[n]<.95*self.skill.redline),len(turns)-1)
+    def delay(self,car):
+        """Seconds until the driver feels a slide and the hands begin to move."""
+        h=dict(HUMAN,**ALERT) if self.skill.wetroad else HUMAN;return max(h['least'],h['react']+h['slow']*(.95-self.talent)*10+h['stress']*max(0.,car.stress-40)/60)
+    def foresee(self,b,r,hands,v,grip):
+        """How the car turns and slides when the front wheels follow these angles: two axles with the grip and the slip at the limit that this car has shown."""
+        s=self.skill;front,rear=1/s.peak,1/s.rear;a=.58*WHEELBASE;c=WHEELBASE-a;d=self.step/2;turn=TURNING*grip/WHEELBASE
+        for wheel in hands:
+            for _ in (0,1):
+                x=clip((wheel-self.trim-b-a*r/v)*front,-1.,1.);y=clip((c*r/v-b)*rear,-1.,1.)
+                x*=3-3*abs(x)+x*x;y*=3-3*abs(y)+y*y          # force of each axle, as a share of its best
+                b+=(grip*(.42*x+.58*y)/v-r)*d;r+=turn*(x-y)*d
+        return b,r
+    def look(self,car):
+        # What the car should be doing after the last movements of the hands.
+        s=self.skill;late=HANDS[s.wetroad]['answer'];v=max(car.v,4.);grip=s.corner(v);_,_,_,_,_,b,r=self.past[-1] if self.past else (0.,)*5+(car.beta,car.rate)
+        turn=clip(self.wheel*v/(WHEELBASE+s.extra(v)*v*v),-grip/v,grip/v);r+=(turn-r)*min(1.,self.step/late)
+        b+=(1.17*r/v-s.rear*r*v/grip-b)*min(1.,self.step/late/1.3)
+        now=(car.beta,car.rate,car.ay,car.slips,car.angles,b,r);n=max(1,round(self.delay(car)/self.step))
+        self.past=(self.past+(now,))[-14:];self.hands=(self.hands+(self.wheel,))[-14:];p=self.past
+        if not self.sliding and not s.wetroad:
+            # The trials have shown where this car's tyres let go on a dry road, so the driver can follow that in mind. From the slide felt last, through what the hands have done since, to where the car should be by now.
+            k=max(-len(p),-1-n);then=p[k];b,r=then[0],then[1]
+            if car.ahead>6 and abs(b)<1.:b,r=self.foresee(b,r,self.hands[k+1:],v,grip)
+            return Sight(car,then[:5]+then[:2],now[:5]+(b,r),KNOW)
+        if not self.sliding:return Sight(car,p[max(-len(p),-1-n)],now,HUMAN['lead'])
+        # In a drift the driver waits for the slide, and follows how the car turns under its own path.
+        n=max(1,round(HUMAN['expect']/self.step));seen=Sight(car,p[max(-len(p),-1-n)],now,0.);d=n*self.step
+        older=p[max(-len(p),-1-2*n)];seen.rate+=HUMAN['swing']*(seen.rate-older[1]);seen.beta+=d*(seen.ay/v-seen.rate);seen.yaw=car.yaw+car.beta-seen.beta
+        return seen
     def drive(self,car,goal,target,heading):
+        """One control step of a person: late to feel, and with hands and feet that take time to move."""
+        seen=self.look(car);wheel,gas,brake=self.think_ahead(seen,goal,target,heading);h=HUMAN;own=HANDS[self.skill.wetroad];d=self.step
+        # Without traction control the right foot does its work: it feeds in the power, and comes back when the rear wheels spin.
+        if not self.skill.tc and not self.sliding:
+            spin=max(seen.slips[2:]);self.foot=clip(min(self.foot,gas+.25)+(FOOT[0] if spin<FOOT[1] else -FOOT[2]*(spin-FOOT[1]))*d,.1,1.);gas=min(gas,self.foot)
+        # Pulling away: a foot that hears the rear wheels spin gives less gas, most of all while the car still has to turn.
+        if car.v<14 and gas>.15 and not self.sliding:
+            spin=max(seen.slips[2:]);gas=max(.12,gas*clip(1.3-spin/.45,.1,1))
+        # In a slide the front tyres pull the wheel towards the way the car goes, at once. The hands let part of that happen, and add what they mean to do.
+        if not self.sliding and car.ahead>4:
+            free=clip((abs(seen.beta)-own['notice'])/.08,0,1)*own['loose']
+            wheel+=free*(clip(car.beta+.58*WHEELBASE*car.rate/car.speed,-.7,.7)-wheel)
+        # The wheel goes light at once when the front tyres pass their peak: more lock than that gives nothing, and throws the car the other way when the rear grips again.
+        if not self.sliding and car.ahead>8:
+            free=car.beta+.58*WHEELBASE*car.rate/car.speed;m=HANDS[self.skill.wetroad]['light']*self.skill.peak+abs(self.trim);wheel=clip(wheel,free-m,free+m)
+        most=math.radians(h['fling' if self.sliding else 'hands'])/h['rack']*d;self.wheel=clip(wheel,self.wheel-most,self.wheel+most)
+        self.gas=clip(gas,self.gas-h['up'][0]*d,self.gas+h['down'][0]*d);self.brake=clip(brake,self.brake-h['up'][1]*d,self.brake+h['down'][1]*d)
+        return self.wheel,self.gas,self.brake
+    def think_ahead(self,car,goal,target,heading):
         """Steering, throttle and brake for one control step. `gear` is 0 while the gearbox shifts by itself."""
         self.gear=0;self.aim=target
-        i=index(car.s);self.skill.lean=1.;self.skill.lean=tilt(i,car.y,self.skill.corner(car.v)/G);ahead=ARC[index(car.s+car.v*.12)] if heading is not None else BEND[index(car.s+car.v*.12)]
+        # The car goes round: off the throttle, on the brake and hands still, until it stands or points down the road again.
+        round_=car.speed>3 and car.car.gear>=0 and car.ahead<.45*abs(car.side)
+        self.spun=car.speed>1.5 and (round_ or self.spun and not(abs(car.beta)<.2 and abs(car.rate)<.5 and car.ahead>0))
+        if self.spun:self.sliding=self.easing=False;self.extra=None;return 0.,0.,1.
+        i=index(car.s);self.skill.lean=1.;self.skill.lean=tilt(i,car.y,self.skill.corner(car.v)/G);ahead=ARC[index(car.s+car.v*PREVIEW)] if heading is not None else BEND[index(car.s+car.v*PREVIEW)]
+        ahead+=self.bow
         gas,brake=self.pedals(car,goal,i)
         if car.mode=='Save fuel' and car.v>12:
             # Short shifts keep the engine where it burns least per unit of work, and the car coasts towards a bend instead of braking late.
@@ -525,7 +632,7 @@ class Driver:
                 # Brake first. The bend must be tight and long enough to be worth it.
                 if self.rooms is None:self.rooms=rooms(self.skill)
                 inside=math.copysign(1,now)*(car.y+car.v*math.sin(car.yaw+car.beta-(heading or 0.))*.6)
-                self.sliding=car.s>self.since+self.pause and self.rooms[i] and now*soon>0 and abs(soon)>.007 and math.copysign(1,now)*ARC[index(car.s+25)]>.75*abs(now) and car.v<pace*SLIDE['enter'] and inside<ROOM_IN
+                self.sliding=car.s>self.since+self.pause and self.rooms[i] and now*soon>0 and abs(soon)>.007 and math.copysign(1,now)*ARC[index(car.s+25)]>.75*abs(now) and car.v<pace*SLIDE['enter'] and inside<HALF[i]-ROOM_IN
                 if self.sliding:self.pause=0.
                 if self.sliding:self.since=car.s;self.angle=want
             # Too fast to hold the angle, or cutting in with a fading one: end the slide and drive on, instead of powering towards the rail.
@@ -535,7 +642,7 @@ class Driver:
             if self.sliding:
                 # Where will the car be soon? Too close to an edge ends the slide, and so does a tail that does not come out.
                 there=car.y+car.v*math.sin(car.yaw+car.beta-(heading or 0.))*.8
-                if math.copysign(1,k)*there>4.6 and slip<.6*abs(want) or abs(there)>5.6 or car.s>self.since+14 and slip<.05 :self.sliding=False;self.pause=70.
+                if math.copysign(1,k)*there>HALF[i]-1.4 and slip<.6*abs(want) or abs(there)>HALF[i]-.4 or car.s>self.since+14 and slip<.05 :self.sliding=False;self.pause=70.
             if self.sliding:
                 self.gear=self.held=self.held or self.hand(car,pace);lean=SLIDE['lean']
                 coming=slip-math.copysign(1,k)*.25*(car.v*now-car.rate)        # body slip in a quarter of a second
@@ -565,7 +672,7 @@ class Driver:
                 brake*=clip(1-(slide-CATCH['from'])/.06,0,1);gas=max(min(gas,clip(CATCH['gas']-3*max(0,spin-CATCH['spin']),0,1)),clip(-4*spin,0,.35))     # the engine must not brake the rear wheels either
                 if abs(car.beta)>CATCH['lost']:gas,brake=0.,1.
         # A car that pulls to one side ends up beside the line. The hands learn the steady correction within some seconds.
-        if car.v>12 and abs(car.beta)<.08 and abs(target-car.y)<2.5:self.trim=clip(self.trim+.025*TRIM*clip(target-car.y,-1,1)*15/car.v,-.09,.09)
+        if car.v>12 and abs(car.beta)<.08 and abs(target-car.y)<2.5 and car.v*car.v*abs(ARC[i])<STRAIGHT:self.trim=clip(self.trim+.025*TRIM*clip(target-car.y,-1,1)*15/car.v,-.09,.09)
         # Wide of the line, with front tyres that can still give more: an understeering car needs more lock the closer it is to its limit.
         extra=self.extra
         if extra and self.wide>RUN[0] and abs(car.angles[0]+car.angles[1])/2<.8*self.skill.peak and abs(car.beta)<.08:

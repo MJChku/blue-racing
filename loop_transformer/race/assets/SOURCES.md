@@ -8,6 +8,7 @@
 | terrain.bin, ../elevation.json | [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen. Produced using Copernicus data and information funded by the European Union, EU-DEM layers. Built with tools/build_terrain.py. | Tile provenance pending, below |
 | saira.woff2, saira-italic.woff2 | [Saira](https://fonts.google.com/specimen/Saira) | [SIL OFL 1.1](SAIRA-OFL.txt), © 2020 The Saira Project Authors |
 | three.js | [three.js r180](https://github.com/mrdoob/three.js), bundled | [MIT](THREE-LICENSE.txt), © 2010–2025 Three.js Authors |
+| ../width.json | Measured with tools/build_width.py in the orthophotos DOP20 (0.2 m per pixel, flown 7 September 2023) along the OpenStreetMap centre line. � GeoBasis-DE / LVermGeoRP (2023), dl-de/by-2-0, https://www.lvermgeo.rlp.de [data processed]. Centre line � OpenStreetMap contributors. No picture is stored here. | [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
 | ../nordschleife.json, ../line.json | Circuit coordinates © OpenStreetMap contributors. tools/build_line.py computes the racing line from that geometry. [Attribution and data source](https://www.openstreetmap.org/copyright) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
 
 ## Terrain provenance

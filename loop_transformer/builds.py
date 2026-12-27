@@ -1,6 +1,7 @@
 """Workshop orders. Each is a choice of parts and adjuster positions; the workshop turns it into the steps that get a car there."""
 import json
 from collections import Counter
+import paint
 from parts.tables import *
 FL,FR,RL,RR=CORNERS;FRONT_,REAR_=CORNERS[:2],CORNERS[2:]
 def each(name,front,rear=None):
@@ -27,20 +28,20 @@ def measured(name):
     """The variants and adjusters of a fast build found by search; engine/PERFORMANCE.md has the measurements."""
     return json.loads((Path(__file__).resolve().parent/'engine'/f'{name}_setup.json').read_text())
 # `cost` compares with the standard car over the same two dry laps (engine/PERFORMANCE.md).
-BUILDS['track']=dict(name='Track day',note='Fast and stable. 571 kW, 94 kg lighter. Ideal lap 7:12.7, driven 7:34',cost=[
-    'Tyres: the tread wears about twice as fast, 0.47 mm in two laps instead of 0.21 mm.',
+BUILDS['track']=dict(name='Track day',note='Fast and stable. 568 kW, 94 kg lighter. Ideal lap 7:30.0, driven 7:46',cost=[
+    'Tyres: the tread wears about twice as fast, 0.44 mm in two laps instead of 0.21 mm.',
     'Fuel: 26 L for two laps instead of 22 L. The tank holds 40 L, enough for about three laps.',
-    'Brakes: the hottest disc reaches 522 °C, 96 °C cooler than standard.',
-    'Driving: easy. It finished all six practice races, with laps from 7:42 in Balanced and 7:34 in Push. The turbos are slow below 4,000 rpm, so keep the revs up.'],**measured('track'))
-BUILDS['qualifying']=dict(name='Qualifying',note='For one fast lap. 569 kW, 102 kg lighter. Ideal lap 7:00.8, driven 7:33',cost=[
-    'Driving: hard. The rear wheels point 0.04° outwards, which makes the tail nervous. It finished eleven of twelve practice races and crashed out of one in Push. It was no faster than Track day: laps from 7:43 in Balanced and 7:33 in Push.',
-    'Brakes: the hottest disc reaches 744 °C, 126 °C hotter than standard, and the pads wear more than twice as fast.',
-    'Tyres: the tread wears about twice as fast, 0.47 mm in two laps instead of 0.21 mm. The front pressure is low, so kerbs can damage a rim.',
-    'Fuel: it starts with 29 L and uses 25 L for two laps.'],**measured('qualifying'))
+    'Brakes: the hottest disc reaches 539 °C, about 110 °C cooler than standard.',
+    'Driving: easy. It finished all eight practice runs of two laps, with laps of 7:55 in Balanced and 7:46 in Push. The turbos are slow below 4,000 rpm, so keep the revs up.'],**measured('track'))
+BUILDS['qualifying']=dict(name='Qualifying',note='For one fast lap. 566 kW, 102 kg lighter. Ideal lap 7:26.5, driven 7:45',cost=[
+    'Driving: hard. It finished seven of eight practice runs of two laps and crashed out of one in Push. It is only one or two seconds a lap faster than Track day: 7:53 in Balanced and 7:45 in Push.',
+    'Brakes: the hottest disc reaches 768 °C, about 120 °C hotter than standard, and the pads wear more than twice as fast.',
+    'Tyres: the tread wears about twice as fast, 0.49 mm in two laps instead of 0.21 mm.',
+    'Fuel: it starts with 29 L and uses 26 L for two laps.'],**measured('qualifying'))
 # Why an order changes a part or an adjuster, by the first word of its id. Anything else shows the note of the new version.
 WHY=dict(tyre='More grip',rim='Less weight at the wheel, so the tyre follows the road better',bearing='Less rolling drag',disc='Takes more heat, and saves 6 kg at each wheel',caliper='More brake force at the rear',
     brake_duct='Keeps the discs cooler',duct_shutter='Closes the ducts a little for less drag and warmer brakes',turbo='More air at high revs',intercooler='Cooler air, so more boost without knock',injector='Feeds the extra power',
-    con_rod='Survives higher revs',valve_springs='The valves still close at higher revs',cam_intake='More air at high revs',cam_exhaust='More air at high revs',cam_timing_intake='Moves power towards high revs',cam_timing_exhaust='Moves power towards high revs',
+    con_rod='Survives higher revs',valve_spring='The valves still close at higher revs',cam_intake='More air at high revs',cam_exhaust='More air at high revs',cam_timing_intake='Moves power towards high revs',cam_timing_exhaust='Moves power towards high revs',
     header='Clears the exhaust at high revs',exhaust='Less back pressure and less weight',plenum='More air at high revs',throttle_body='More air at full throttle',air_filter='Less resistance to the air',piston='Higher compression for more torque',
     clutch='Holds the extra torque',drive_shaft='Carries the extra torque',flywheel='The engine revs up faster',crown_wheel='Taller gearing for the higher top speed',gear='Spaces the gears for the new power',shifter='Shorter gap in the drive at each shift',
     diff='Sets how much the rear wheels help each other out of bends',gear_case='Less weight',gear_oil_type='Less drag in the gearbox',battery='Less weight, low in the car',alternator='Less drag on the engine',fuel_tank='Less weight',seats='Less weight',
@@ -80,10 +81,14 @@ def plan(car,build):
         parts=[dict(ids=ids,name=PARTS[ids[0]]['name'],old=VARIANT[ids[0],a]['name'],new=VARIANT[ids[0],b]['name'],variant=b,why=WHY.get(k) if build in ('track','qualifying') and k in WHY else VARIANT[ids[0],b]['note']) for (k,a,b),ids in parts.items()],
         adjusters=[dict(ids=ids,name=ADJUST[ids[0]]['name'],old=a,new=b,unit=ADJUST[ids[0]]['unit'],why=WHY.get(k,'') if build in ('track','qualifying') else '') for (k,a,b),ids in knobs.items()],
         torques=[dict(part=part,name=name,torque=torque,count=n,own=own) for (own,name,torque),(n,part) in sorted(torques.items(),key=lambda x:(not x[0][0],-x[0][2]))],
+        paint=[car.coat(),copy.coat()] if copy.paint!=car.paint else None,
         sheet={k:[was.get(k),now['sheet'].get(k)] for k in SHEET})
 def do_build(self,op):
     """Turn this car into a build with real steps, whatever state it is in. The answer lists them in ops."""
-    variants,settings=target(op.get('id'));return self.do_service(dict(op='service',scope='all',limit=op.get('limit',.05),crew=op.get('crew',4),variants=variants,adjusters=settings,record=True))
+    b=op.get('id');variants,settings=target(b);out=self.do_service(dict(op='service',scope='all',limit=op.get('limit',.05),crew=op.get('crew',4),variants=variants,adjusters=settings,record=True))
+    coat=paint.clean(b['paint']) if isinstance(b,dict) and 'paint' in b else self.paint
+    if coat!=self.paint:self.paint=coat;out['changed']['paint']=self.coat();out['ops'].append(dict(op='paint',**self.coat()))
+    return out
 def operations(build):
     """The steps from the standard car to a build, for act()."""
     from assembly import Assembly

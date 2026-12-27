@@ -59,3 +59,4 @@ body:has(#result:not([hidden])) :is(#alert,#notes,.cluster,.timing,.where){displ
 @media(max-height:480px){#lobby{padding-block:10px}.pick{padding:4px 0}.pick h1{font-size:28px}.facts{margin-bottom:5px}.pick .setup>label,.pick fieldset,#garage{margin-bottom:6px}.pick fieldset span{padding-block:4px}.credit{font-size:11px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .sound{display:flex;align-items:center}#volume{width:0;opacity:0;padding:0;border:0;background:none;accent-color:#fff;transition:width .15s,opacity .15s}.sound:hover #volume,.sound:focus-within #volume{width:84px;opacity:1;margin-right:6px}@media(hover:none){#volume{display:none}}
+#seatHint{position:fixed;left:50%;bottom:190px;transform:translateX(-50%);margin:0;background:#05080cd9;border-radius:3px;padding:8px 14px;font-size:14px;max-width:88vw;width:max-content;text-align:center;pointer-events:none}#seatHint[hidden]{display:none}

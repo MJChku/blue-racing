@@ -37,7 +37,8 @@ void Car::state(State& o,double time)const{
  o.rack_force[0]=rack_force;o.steering_torque[0]=rack_force*s.rack_per_rad[0];
  o.coolant_temp[0]=coolant.temperature-273.15;o.oil_temp[0]=oil.temperature-273.15;
  o.coolant_leak_area[0]=core_opening;o.coolant_remaining[0]=std::max(0.,s.coolant_mass[0]-water_lost);
- std::copy(gasket_gap,gasket_gap+2,o.gasket_gap);
+ std::copy(gasket_gap,gasket_gap+2,o.gasket_gap);std::copy(valve_bent,valve_bent+8,o.valve_bent);std::copy(valve_burnt,valve_burnt+8,o.valve_burnt);
+ std::copy(ring_scored,ring_scored+8,o.ring_scored);std::copy(rod_failed,rod_failed+8,o.rod_failed);std::copy(bearing_worn,bearing_worn+13,o.bearing_worn);
  o.fuel[0]=fuel;o.fuel_burn[0]=burn;o.engine_health[0]=health;
  std::copy(damage,damage+8,o.damage);for(auto& j:joints)o.separated[0]+=j.broken;
  std::copy(crush,crush+8,o.crush_energy_j);o.contact_heat_j[0]=heat;o.elastic_energy_j[0]=elastic_energy()+shell_elastic+rail_elastic;

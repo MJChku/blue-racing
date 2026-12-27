@@ -4,6 +4,7 @@ from multiprocessing import Pool
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
 from arena import Room,Journal,secret,LINE,index
+from circuit import rail_left,rail_right
 def case(c):
     s,side,speed,angle,traffic=c;random.seed(1)
     with tempfile.TemporaryDirectory() as tmp:room=Room(True,Journal(Path(tmp)/'r.db'));a=room.join('A',secret(),False);b=room.join('B',secret(),False)
@@ -16,8 +17,9 @@ def case(c):
     t0=None
     while room.t<35:
         a.direct=(clip_(side*angle-a.yaw)*.6*1.0,.25 if a.speed<speed else 0.,0.);room.step()
-        if abs(a.y)>7.6 and a.speed<1.2 or room.t>14 and a.speed<.15:break
-        if abs(a.y)>7.4:a.direct=(side*.3,0.,1.)
+        near=(rail_right if side>0 else rail_left)[index(a.s)]-2.4                    # metres from the middle at which the nose meets the rail
+        if abs(a.y)>near and a.speed<1.2 or room.t>14 and a.speed<.15:break
+        if abs(a.y)>near-.2:a.direct=(side*.3,0.,1.)
     if traffic:b.gone=False;b.car=None;b.car=room.world.car_add(b.spec,a.s-190.,LINE[index(a.s-190.)],40.);[room.world.car_joint(b.car,j,y) for j,y in b.joints.items()];b.refresh(room.world)
     a.direct=None;start=(a.s,a.y,math.degrees(a.yaw));t0=room.t;a.events.clear();b.events.clear();log=[];gears=set();passed=began=None
     while room.t<t0+45 and a.s<start[0]+250:

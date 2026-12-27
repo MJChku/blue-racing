@@ -1,0 +1,16 @@
+/* One cylinder as it is built, for engine_cylinder(): X(name, count). SI. [4] is inlet 1, inlet 2, exhaust 1, exhaust 2; [2] is inlet, exhaust. */
+X(rpm,16) /* crank speeds of the result rows */
+X(bore,1) X(crank_radius,1) X(rod_length,1)
+X(clearance,1) /* volume over the piston at dead centre, m^3 */
+X(ring_gap,2) /* top and second ring, cold end gap m; -1 without the ring */
+X(ring_heat,1) /* boost over that of the standard engine, absolute: heat into the rings */
+X(bore_growth,1) /* expansion of the bore, 1/K */
+X(scored,1) /* 0 to 1, scoring of piston and bore */
+X(slide_mass,1) X(pin_mass,1) /* kg moving with the piston, and with the crank pin inside the cap */
+X(rod_clamp,1) X(rod_yield,1) /* N, both rod bolts */
+X(valve_state,4) /* 1 held, 0 no valve in its seat, -1 nothing holds the valve up */
+X(valve_driven,4) /* 1 when the cam reaches it */
+X(valve_mass,4) X(valve_rate,4) X(valve_load,4) /* moving mass kg, spring N/m, and N on the seat */
+X(valve_play,4) /* warm lash m; negative keeps the valve off its seat */
+X(valve_diameter,2) X(cam_half,2) /* cam rad */ X(cam_lift,2) X(cam_centre,2) /* crank rad after firing dead centre */
+X(pocket,2) /* m between closed valve and piston at dead centre */

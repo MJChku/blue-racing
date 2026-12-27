@@ -34,7 +34,7 @@ FAMILIES = dict(wheel='rim.fl.s1', arm='lower_front.fl.inner', damper='damper.fl
 
 
 def snapshot(source, dest):
-    names = ['assembly.py', 'damage.py', 'builds.py', 'workshop.py', 'statics.py']
+    names = ['assembly.py', 'paint.py', 'damage.py', 'builds.py', 'workshop.py', 'statics.py', 'internals.py']
     def read():
         paths = [Path(x) for x in names]
         for folder in ('parts', 'physics', 'engine'):
@@ -297,6 +297,8 @@ def adjust(i):
         hi = 60  # below catalogue tank capacity
     if p == 'map_esc_limit':
         configs['map_esc'] = 100
+    if p in ('main_shell','rod_shell') and i.endswith('u'):
+        configs[i[:-1]+'l'] = 0  # or the crew makes up for it with the other half
     builds = [Build({**configs, i:x}) for x in (lo, hi)]
     name = i
     def measure(f, sign, unit, tol=1e-8, conditional=False):
@@ -426,6 +428,20 @@ def adjust(i):
         yield measure(drag,-1 if p=='map_esc_limit' else 1,'sum front disc deg C',.001,True)
     elif p=='diff_preload':
         yield measure(diff_speed,-1,'rad/s',.001,True)
+    elif p in ('piston_trim','rod_trim'):
+        yield measure(lambda b:b.scale['mass'],-1,'kg')
+    elif p in ('ring_top','ring_second'):
+        # A wider end gap lets more gas past, most at low revs.
+        yield measure(lambda b:b.spec['torque_nm'][0],-1,'N m')
+    elif p in ('main_shell','rod_shell'):
+        # A thicker shell leaves a thinner film, which drags more.
+        yield measure(lambda b:b.spec['engine_friction'][0]+3000*b.spec['engine_friction'][1],1,'N m')
+    elif p=='thrust_washer':
+        # Without play the crank is clamped between its washers once it is hot.
+        yield measure(lambda b:b.spec['engine_friction'][0],1,'N m')
+    elif p=='shim':
+        # A thicker shim takes the lash away until the valve no longer shuts: compression is lost where the gas has most time to leave.
+        yield measure(lambda b:b.spec['torque_nm'][0],-1,'N m')
     else:
         raise AssertionError('Missing adjuster protocol '+i)
 
@@ -472,6 +488,10 @@ def rod_compliance(car,k,j):
 
 
 
+def garage_float(car,i):
+    """Crank speeds up to which the spring holds valve i on its cam."""
+    q=i.split('.')[1];return [car.owner.cylinder(int(q[0]))['float_rpm'][garage.VALVES.index(q[1:])]]
+
 def part(i, version):
     p,_,tail=i.partition('.')
     k=CORNERS.index(tail) if tail in CORNERS else 0
@@ -481,6 +501,8 @@ def part(i, version):
     name=f'{i}/{version}'
     b=Build(variants={i:version})
     dm=other['mass']-base['mass']
+    if p=='rim' and 'tyre' in after:      # the tyre that this rim takes is wider, and heavier in proportion
+        tyre=VARIANT['tyre.'+tail,PARTS['tyre.'+tail]['default']];dm+=tyre['mass']*(after['tyre']/{'f':.265,'r':.305}[tail[0]]-1)
     if dm:
         yield match(name+' scale change',b.scale['mass']-STOCK.scale['mass'],dm,.0002,'kg')
     def compare(f,sign,unit,conditional=False,tol=1e-8):
@@ -556,7 +578,18 @@ def part(i, version):
         coast=p=='diff' and before['coast']!=after['coast'] and before['power']==after['power']
         key='coast' if coast else 'power' if p=='diff' else 'plates' if p=='diff_plates' else 'viscous'
         yield compare(lambda car:diff_speed(car,not coast),-np.sign(after[key]-before[key]),'rad/s',True,.003)
-    elif p in ('cam_intake','cam_exhaust','downpipe','air_filter','plenum','exhaust','header','throttle_body'):
+    elif p=='engine_oil_type':
+        # Thicker oil drags more at high revs, where no metal touches.
+        yield compare(lambda car:car.spec['engine_friction'][1],np.sign(after['at100']-before['at100']),'N m min')
+    elif p in ('cam_intake','cam_exhaust'):
+        # A longer cam fills the cylinders better at the top, a shorter one worse.
+        yield compare(lambda car:car.spec['torque_nm'][13],np.sign(after['half']-before['half']),'N m',True)
+    elif p=='valve_spring':
+        # The mean force under the tappet is spring force (inertia cancels over a turn), so a stiffer spring rubs more.
+        yield compare(lambda car:car.spec['engine_friction'][1]*1e3,np.sign(after['wire']-before['wire']),'mN m/rpm',True)
+    elif p=='valve':
+        yield compare(lambda car:min(garage_float(car,i)),np.sign(base['mass']-other['mass']),'rpm',True)
+    elif p in ('downpipe','air_filter','plenum','exhaust','header','throttle_body'):
         yield compare(lambda car:chamber(car,'velocity')[2],np.sign(after['high']-before['high']),'m/s',True)
     elif p in ('radiator','oil_cooler','thermostat'):
         key='open' if p=='thermostat' else 'area'
@@ -611,7 +644,7 @@ def part(i, version):
             yield compare(lambda car:steady(car.world(40),4,gas=1,gear=4)['oil_temp'],
                           -np.sign(after['flow']-before['flow']),'deg C',True)
     elif p in ('piston','head_gasket','alternator'):
-        key={'piston':'compression','head_gasket':'thick','alternator':'drag'}[p]
+        key={'piston':'dome','head_gasket':'thick','alternator':'drag'}[p]
         sign=np.sign(after[key]-before[key])*(1 if p=='piston' else -1)
         yield compare(lambda car:chamber(car,'velocity','low')[2],sign,'m/s',True,.0001)
     elif p in ('crankshaft','flywheel','crank_pulley','clutch'):
@@ -630,13 +663,6 @@ def part(i, version):
                     .745*(after['size']-before['size']),.001,'kg')
     elif p=='bump_stop':
         yield compare(lambda car:max(bump_trace(car,k,.26)),-np.sign(after['rate']-before['rate']),'m',True,.0002)
-    elif p=='valve_springs':
-        a=Build({'map_limiter':9400},{'valve_springs.r':version,'valve_springs.l':version})
-        z=Build({'map_limiter':9400})
-        def ceiling(car):
-            return max(steady(car.world(19.5),1.1,gas=1,gear=1)['rpm'],
-                       steady(car.world(19.5),1.2,gas=1,gear=1)['rpm'])
-        yield delta(name+' matched banks',ceiling(z),ceiling(a),np.sign(after['limit']-before['limit']),'rpm',20,True)
     elif not dm:
         raise AssertionError(f'No functional measurement for equal-mass variant {name}')
 
@@ -768,6 +794,8 @@ def family(label):
         for g in group:
             tighten(owner,g,min(t,1.))
             if t>1:owner.act(dict(op='torque',id=g,tool=wrench(g,t,True),target=t))
+        for g in 4*group if s['part'].startswith('head_bolts') and 1<t<=s['torque'] else ():      # rounds: they share a gasket and let each other go
+            owner.act(dict(op='torque',id=g,tool=wrench(g,t,True),target=t))
         state=owner.state()['screws'][f]
         joint=owner.installed_joint(j)
         F=owner.friction(j)

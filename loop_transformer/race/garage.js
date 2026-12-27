@@ -1,14 +1,16 @@
 // The garage: take the car apart, turn its screws and put it back. The server owns the car's state; this draws it.
 import * as T from './assets/three.js'
-import {Livery,crush,press} from './car.js'
+import {Livery,crush,press,TRIM,trimOf} from './car.js'
 import {version,shapes as shapesOf,learnWings,dentsOf,shoved,glaze,glassHarm,OUTSIDE} from './look.js'
+import {FITTED,pieces as shaped,replaced,stretch,stretched} from './shell.js'
 import {partMesh,finishes,headKind,headMesh,shankMesh} from './partmesh.js'
-import {buildRoom,handTool,TRAY,MATS} from './workshop.js'
+import {buildRoom,handTool,TRAY,MATS,BENCH} from './workshop.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),TAU=Math.PI*2,clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const el=(tag,o={},...kids)=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(o))k==='class'?e.className=v:k==='text'?e.textContent=v:k.startsWith('on')?e[k]=v:k.startsWith('aria-')?v!=null&&e.setAttribute(k,String(v)):v===true?e.setAttribute(k,''):v!==false&&v!=null&&e.setAttribute(k,v);e.append(...kids.filter(x=>x!=null&&x!==false));return e}
 const metre=x=>x>.2?x/1000:x                      // thread data is in millimetres
 const num=(x,n=1)=>typeof x!=='number'?String(x):(Math.abs(x)>=1000?Math.round(x).toLocaleString('en'):String(+x.toFixed(Math.abs(x)>=100?0:n)))
 const say=k=>String(k).replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())
+const weigh=m=>m<.1?num(m*1000,1)+' g':num(m,2)+' kg'
 const HIGH=1.02,LOW=0
 const UP=V(0,1,0)
 const span=s=>s<90?Math.round(s)+' seconds':s<5400?Math.round(s/60)+' minutes':Math.floor(s/3600)+' h '+Math.round(s%3600/60)+' min'
@@ -43,7 +45,10 @@ export async function createGarage(host,view,post,noise=null){
    for(let i=0;i<I.count;i++)b.i.push(start+I.getX(i))
   }
   const visit=(o,owner)=>{if(skip(o))return;owner=claimed.get(o.name)||owner
-   if(o.isMesh){const a=o.geometry.attributes;put(owner,o.material,a.position,a.normal,a.uv,o.geometry.index,m.multiplyMatrices(shift,o.matrixWorld))}
+   if(o.isMesh){
+    const a=o.geometry.attributes,I=o.geometry.index,by=new Map([[owner,I]]);m.multiplyMatrices(shift,o.matrixWorld)
+    if(owner&&o.name===TRIM){by.clear();for(let i=0;i<I.count;i+=3){v.fromBufferAttribute(a.position,I.getX(i)).applyMatrix4(o.matrixWorld);const k=trimOf(v.y,v.z);if(!by.has(k))by.set(k,[]);by.get(k).push(I.getX(i),I.getX(i+1),I.getX(i+2))}}
+    for(const [k,l] of by)put(k,o.material,a.position,a.normal,a.uv,Array.isArray(l)?new T.Uint32BufferAttribute(l,1):l,m)}
    for(const c of o.children)visit(c,owner)}
   visit(view.model,'')
   // Lamps drawn by the view belong to the lamp parts when the catalogue has them; split each by side.
@@ -53,7 +58,8 @@ export async function createGarage(host,view,post,noise=null){
   return got
  }
  const model=fromModel(),F=finishes(),box=new T.Box3(),mat4=new T.Matrix4(),unit=V(1,1,1)
- const indexed=(d,c)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(d.p,3));g.setAttribute('normal',new T.Float32BufferAttribute(d.n,3));g.setAttribute('uv',new T.Float32BufferAttribute(d.u,2));g.setAttribute('harm',new T.BufferAttribute(new Float32Array(d.p.length/3),1));g.setAttribute('web',new T.BufferAttribute(new Float32Array(d.p.length/3*2),2));g.setIndex(d.i);if(c)g.translate(-c.x,-c.y,-c.z);return g}
+ const spots=(P,c)=>{const s=new Float32Array(P.length);for(let i=0;i<s.length;i+=3){s[i]=P[i]+c.x;s[i+1]=P[i+1]+c.y+kit.low;s[i+2]=P[i+2]+c.z+axle}return new T.BufferAttribute(s,3)}   // places on the whole car, for the pattern of the paint
+ const indexed=(d,c)=>{const g=new T.BufferGeometry();g.setAttribute('spot',spots(d.p,V()));g.setAttribute('position',new T.Float32BufferAttribute(d.p,3));g.setAttribute('normal',new T.Float32BufferAttribute(d.n,3));g.setAttribute('uv',new T.Float32BufferAttribute(d.u,2));g.setAttribute('harm',new T.BufferAttribute(new Float32Array(d.p.length/3),1));g.setAttribute('web',new T.BufferAttribute(new Float32Array(d.p.length/3*2),2));g.setIndex(d.i);if(c)g.translate(-c.x,-c.y,-c.z);return g}
  const compact=d=>{const at=new Map(),o={p:[],n:[],u:[],i:[]};for(const i of d.i){let k=at.get(i);if(k===undefined){at.set(i,k=o.p.length/3);o.p.push(d.p[i*3],d.p[i*3+1],d.p[i*3+2]);o.n.push(d.n[i*3],d.n[i*3+1],d.n[i*3+2]);o.u.push(d.u[i*2],d.u[i*2+1])}o.i.push(k)}return o}
  const a0=V()
  function adopt(p,owner){
@@ -64,10 +70,19 @@ export async function createGarage(host,view,post,noise=null){
   const c=box.getCenter(V());for(const [material,d] of by){const g=indexed(compact(d),c);p.mesh.push(g);p.plain.push({material,geometry:g});queue(livery.get(material),g,p,true)}
   p.rest.copy(c);p.turn.identity();return true
  }
+ // Panels in shapes of our own, see shell.js, and what the long tail does to the others.
+ const cloth=n=>{const is=m=>n?m.name.startsWith(n):!m.name;for(const by of model.values())for(const m of by.keys())if(is(m))return m;return kit.body.find(p=>is(p.m)).m},cutOut=new Map(),drawnOut=new Map()
+ const fitted=(p,v)=>{
+  const key=p.id+' '+v,at=p.home?.[0]||p.rest;if(!cutOut.has(key))cutOut.set(key,shaped(kit,p.id,v).map(([n,g])=>{const d={p:[...g.attributes.position.array],n:[...g.attributes.normal.array],u:[...g.attributes.uv.array],i:[...g.index.array]};for(let i=0;i<d.p.length;i+=3){d.p[i+1]-=kit.low;d.p[i+2]-=axle}return {material:cloth(n),geometry:indexed(d,at)}}))
+  return cutOut.get(key)
+ }
+ const lengthen=(g,c)=>{if(!drawnOut.has(g)){const s=stretched(g,[c.x,c.y+kit.low,c.z+axle]);if(s!==g)s.setAttribute('spot',spots(s.attributes.position.array,c));drawnOut.set(g,s)}return drawnOut.get(g)}
+ const panelOf=(p,v,long)=>{const l=[...(FITTED.test(p.id)||replaced(p.id,v)?[]:p.plain),...(p.id?fitted(p,v):[])];return long?l.map(({material,geometry})=>({material,geometry:lengthen(geometry,p.home?.[0]||p.rest)})):l}
  adopt(shell,'')
  for(const d of book.parts){
-  const p={def:d,id:d.id,on:true,mesh:[],plain:[],explode:V(...(d.explode||[0,.2,0])),rest:V(...d.pos),turn:new T.Quaternion().setFromEuler(new T.Euler(...(d.rot||[0,0,0]))),screws:[],knobs:[],panel:false}
+  const p={def:d,id:d.id,on:true,move:1,mesh:[],plain:[],explode:V(...(d.explode||[0,.2,0])),rest:V(...d.pos),turn:new T.Quaternion().setFromEuler(new T.Euler(...(d.rot||[0,0,0]))),screws:[],knobs:[],panel:false}
   if(d.mesh?.glb||model.has(d.id))p.panel=adopt(p,d.id)
+  if(FITTED.test(d.id)){p.panel=true;p.turn.identity();for(const {material,geometry} of fitted(p,d.default)){p.mesh.push(geometry);queue(livery.get(material),geometry,p,true)}}
   if(!p.mesh.length)for(const {finish,geometry} of partMesh(d.mesh?.glb?{shape:'plate',size:[.3,.01,.2]}:d.mesh||{shape:'box'})){p.mesh.push(geometry);queue(F[finish]||F.steel,geometry,p)}
   parts.set(d.id,p)
  }
@@ -124,18 +139,18 @@ export async function createGarage(host,view,post,noise=null){
     }
    }
  }
- function seatHead(s,...near){
+ function seatHead(s,near,most=.012){
   cross.length=0;for(const p of near)if(p)crossings(p,s.pos,s.axis,-.03)
   if(!cross.length)return
   cross.sort((a,b)=>a[0]-b[0]);let inside=0,behind=-1;for(const [t,w] of cross)if(t>1e-4)inside+=w;else if(w>0)behind=t
-  if(inside>0){for(const [t,w] of cross)if(t>1e-4&&(inside-=w)<=0){if(t<.012)s.pos.addScaledVector(s.axis,t);return}}
+  if(inside>0){for(const [t,w] of cross)if(t>1e-4&&(inside-=w)<=0){if(t<most)s.pos.addScaledVector(s.axis,t);return}}
   else if(behind>-.012&&behind<-.0008)s.pos.addScaledVector(s.axis,behind)
  }
  book.fasteners.forEach((d,i)=>{
   const kind=headKind(d.head),m=inst[kind],p=parts.get(d.part)
   const s={def:d,id:d.id,i,k:m.used++,kind,mesh:m,part:p,pos:V(...d.pos),axis:V(...d.axis).normalize(),q:new T.Quaternion(),turns:d.turns,clamp:0,torque:0,good:1,shown:d.turns,
    flats:/torx|cross|slot/.test(kind)?.96*metre(d.diameter):metre(d.size||10),dia:metre(d.diameter||8),len:metre(d.length||25),pitch:(d.pitch||1.25)/1000,at:V(),out:false,move:1,from:V(),mark:'ok',twist:(i*2.4)%TAU}
-  seatHead(s,...[p,parts.get(d.onto)].filter(q=>q?.def.mesh?.glb));s.q.setFromUnitVectors(UP,s.axis);s.home=[s.pos.clone(),s.axis.clone()];screws.set(d.id,s);p?.screws.push(s)
+  seatHead(s,[p,parts.get(d.onto)].filter(q=>q?.def.mesh?.glb));s.q.setFromUnitVectors(UP,s.axis);s.home=[s.pos.clone(),s.axis.clone()];screws.set(d.id,s);p?.screws.push(s)
  })
  for(const d of book.adjusters){const a={def:d,id:d.id,value:d.default,part:parts.get(d.part),pos:V(...d.pos),axis:V(...(d.axis||[0,1,0])).normalize(),lock:d.lock};a.home=[a.pos.clone(),a.axis.clone()];knobs.set(d.id,a);a.part?.knobs.push(a)}
  const drivers={};for(const t of tools)drivers[t.id]=[[/torque/,'torque'],[/finger|by hand|^hand /,'hand'],[/ratchet/,'ratchet'],[/gun|impact/,'gun'],[/bar$/,'bar'],[/spanner|wrench/,'spanner'],[/driver|key/,'driver']].find(([r])=>r.test((t.id+' '+t.name).toLowerCase()))?.[1]||((t.heads||[]).length?'ratchet':'gauge')
@@ -144,11 +159,22 @@ export async function createGarage(host,view,post,noise=null){
  let active=false,exit=null,dirty=true,moving=true,shadow=true,explode=0,explodeTo=0,xray=false,isolate=null,height=HIGH,heightTo=HIGH,inspect=null
  let selected=null,screw=null,knob=null,hover=null,hoverScrew=null,tool=tools.find(t=>drivers[t.id]==='ratchet')||tools[0],setting=100,tab='part',query='',message='',clock=0,swing=0
  let many=false
+ // What stands on what, both ways, and the engine as a whole with the parts that close it.
+ const USERS=new Map([...parts.values()].map(p=>[p,[]]));for(const p of parts.values())for(const n of p.def.needs||[])USERS.get(parts.get(n))?.push(p)
+ const ENGINE=new Set([...parts.values()].filter(p=>p.def.group==='engine'&&!p.id.startsWith('engine_mount'))),RANK=new Map([...parts.values()].map((p,i)=>[p,i])),HUB=(parts.get('block')?.rest||V(0,.33,-.79)).clone(),STAND=V(BENCH.x,BENCH.y,BENCH.z)
+ // What a closed engine hides, and what is hidden once the tail of the car is over it: [parts, what covers them], with %s for the bank.
+ // Cams and tappets are in neither, as they show through gaps of the drawn engine and the vents of the tail. Measured, see engine/DESIGN.md.
+ const bankOf=id=>{const q=id.split('.')[1]||'';return q[0]==='l'||q[0]==='r'?q[0]:'13579'.includes(q[0])?'l':'r'}
+ const UNDER=[/^(valve|valve_seat|valve_seal|spring_seat|valve_spring|retainer|keeper|shim)\./,['cam_cover.%s','cam_intake.%s','cam_exhaust.%s','head.%s','block','timing_cover']],SHUT=[/^(piston|con_rod|main_cap|crankshaft|head_gasket|oil_pump|wrist_pin|pin_clip|ring_top|ring_second|ring_oil|rod_shell|rod_cap|main_shell|thrust_washer|oil_jet|oil_pickup)(\.|$)/,['rear_clam','block','head.%s','cam_cover.%s']]
+ for(const p of ENGINE)for(const [k,[r,l]] of [['under',UNDER],['shut',SHUT]])if(r.test(p.id)){const c=l.map(x=>parts.get(x.replace('%s',bankOf(p.id))));if(c.every(Boolean))p[k]=c}
+ let away=true             // from close by everything is drawn
+ let bench=false,roll=0,rollTo=0,lifted=0
+ const gauges=new Map((book.gauges||[]).map(g=>[g.id,g])),readings=new Map();let steps={}      // what was read in this visit, and what was done to this car, see garage.py
  const undo=[],ghosts=new T.Group(),hoverGhost=new T.Group();car.add(ghosts,hoverGhost)
  const rim=(color,strength)=>new T.ShaderMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,uniforms:{c:{value:new T.Color(color)},k:{value:strength}},
-  vertexShader:'varying vec3 n,v;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;v=-p.xyz;gl_Position=projectionMatrix*p;}',
+  vertexShader:'varying vec3 n,v;void main(){vec4 q=vec4(position,1.);vec3 m=normal;\n#ifdef USE_INSTANCING\nq=instanceMatrix*q;m=mat3(instanceMatrix)*m;\n#endif\nvec4 p=modelViewMatrix*q;n=normalMatrix*m;v=-p.xyz;gl_Position=projectionMatrix*p;}',
   fragmentShader:'uniform vec3 c;uniform float k;varying vec3 n,v;void main(){float f=1.-abs(dot(normalize(n),normalize(v)));gl_FragColor=vec4(c,k*(.16+.84*f*f));\n#include <colorspace_fragment>\n}'})
- const GLOW=rim('#4c93ff',.95),SOFT=rim('#ffffff',.42),FAINT=rim('#4c93ff',.2)
+ const GLOW=rim('#4c93ff',.95),SOFT=rim('#ffffff',.42),FAINT=rim('#4c93ff',.2),PIECE=rim('#45e08a',.9),PLACE=rim('#45e08a',.6);PLACE.depthTest=false
  const held={};let grip=null;const holder=new T.Group();car.add(holder)
  const collar=new T.Mesh(new T.TorusGeometry(1,.07,10,48).rotateX(Math.PI/2),new T.MeshBasicMaterial({color:'#4c93ff',transparent:true,opacity:.9,depthTest:false}));collar.renderOrder=5;collar.visible=false;car.add(collar)
 
@@ -170,53 +196,68 @@ export async function createGarage(host,view,post,noise=null){
  const trayAt=(i,o)=>o.set(TRAY.x+(i%TRAY.across+.5)*TRAY.cell,TRAY.y+.001,TRAY.z+(Math.floor(i/TRAY.across)+.5)*TRAY.cell)
  // The version, the settings, the damage and the dents of every part, as the car on the track shows them too.
  const scratch=new T.Quaternion(),onCar=new T.Matrix4(),undone=new T.Matrix4(),low=kit.low,bend=new T.Vector4(),spot=V()
- let dents={list:[],mended:{}}
+ let dents={list:[],mended:{}},coat={}
+ // The paint of the car, or one that is being tried on. Rims and calipers have a material of their own, so a new colour needs no new shapes.
+ const own={},stuffOf=f=>F[f]||(f[0]==='#'?own[f]??=new T.MeshStandardMaterial({metalness:.35,roughness:.36}):F.steel)
+ let dipped={}
+ function repaint(c=coat){
+  const {rims,calipers,...body}=c,was=dipped;dipped={...(rims?{rims:'#rims'}:{}),...(calipers?{calipers:'#calipers'}:{})}
+  livery.coat(body);if(rims)stuffOf('#rims').color.set(rims);if(calipers)stuffOf('#calipers').color.set(calipers)
+  dirty=true;return !was.rims!==!rims||!was.calipers!==!calipers
+ }
  // Geometry of one part with its dents, worked out in the frame of the whole car, so it bends exactly as on the track.
  function dented(geometry,p,blows,glass){
   onCar.compose(p.rest,p.turn,unit);onCar.elements[13]+=low;onCar.elements[14]+=axle;undone.copy(onCar).invert()
   const from=geometry.clone().applyMatrix4(onCar);let g=from;for(const b of blows)g=crush(g,from,b,glass);return g===from?geometry:g.applyMatrix4(undone)
  }
  function restyle(){
-  const look={variant:{},set:{},harm:{},dents:dents.list,mended:dents.mended},all=dentsOf(look,{low,mid:axle})
+  const look={variant:{},set:{},harm:{},dents:dents.list,mended:dents.mended,paint:dipped},all=dentsOf(look,{low,mid:axle})
   for(const p of parts.values()){if(p.variant)look.variant[p.id]=p.variant;const d=p.damage;if(d&&/^(bent|cracked|broken|burst)$/.test(d.kind)&&d.amount>=.05)look.harm[p.id]=[d.kind,Math.round(d.amount*10)/10]}
   for(const k of knobs.values())look.set[k.id]=k.value
+  const tail=look.variant.rear_clam==='longtail',tailOn=tail&&parts.get('rear_clam').on
+  if(tailOn!==!!shell.long){shell.long=tailOn;redraw(shell,panelOf(shell,'',tailOn).map(x=>({...x,material:livery.get(x.material)})));shadow=true}
   for(const p of parts.values()){
-   const v=version(p.def,look),h=look.harm[p.id],skin=p.panel||OUTSIDE.test(p.id.split('.')[0]);p.home??=[p.rest.clone(),p.turn.clone(),p.box.clone()]
+   const v=version(p.def,look),h=look.harm[p.id],skin=p.panel||OUTSIDE.test(p.id.split('.')[0]),kind=p.variant||p.def.default,long=p.panel&&(p.id==='rear_clam'?tail:tailOn);p.home??=[p.rest.clone(),p.turn.clone(),p.box.clone()]
    const middle=p.home[0],near=all.filter(b=>!b.spare.has(p.id)&&spot.copy(b.p).setY(b.p.y-low).setZ(b.p.z-axle).sub(middle)&&(skin?p.home[2].distanceToPoint(spot)<b.radius*2+.3:shoved(b,p.def,{low,mid:axle})>0)),marks=near.length?JSON.stringify(near.map(b=>[...b.p.toArray(),b.depth])):''
    // Where the part stands: its settings turn and shift it, and a blow pushes a casting as a whole.
-   const place=[v.turn,...v.move.toArray()].join()+(skin?'':marks),moved=place!==(p.place??'0,0,0,0'),shape=(v.mesh===p.def.mesh?'':JSON.stringify(v.mesh))+(v.coat||'')+(p.panel||v.harm?h||'':'')+(skin?marks:''),shaped=shape!==(p.shape??'')
-   if(!moved&&!shaped)continue
+   const place=[v.turn,...v.move.toArray()].join()+(skin?'':marks),moved=place!==(p.place??'0,0,0,0'),shape=(v.mesh===p.def.mesh?'':JSON.stringify(v.mesh))+(v.coat||'')+(p.panel||v.harm?h||'':'')+(skin?marks:'')+(p.panel?(shaped(kit,p.id,kind).length?kind:'')+(long?'L':''):''),reshaped=shape!==(p.shape??'')
+   if(!moved&&!reshaped)continue
    const pivot=v.pivot||middle,push=V();if(!skin)for(const b of near)push.addScaledVector(b.n,shoved(b,p.def,{low,mid:axle}))
    scratch.setFromAxisAngle(a0.set(1,0,0),v.turn);const shift=(from,to)=>to.copy(from).sub(pivot).applyQuaternion(scratch).add(pivot).add(v.move).add(push)
    shift(middle,p.rest);p.turn.copy(scratch).multiply(p.home[1]);p.q.copy(p.turn);p.place=place
-   if(shaped){
+   if(reshaped){
     p.shape=shape
-    if(!p.panel)redraw(p,shapesOf(p.def,v).map(({finish,geometry})=>({material:F[finish]||F.steel,geometry:skin&&near.length?dented(geometry,p,near,false):geometry})))
-    else redraw(p,p.plain.map(({material,geometry})=>{
-     const coat=v.coat&&/^Paint|^Interior/.test(material.name)&&[...livery.cache.keys()].find(m=>m.name.startsWith(v.coat)&&batches.has(livery.get(m))),glass=/^Glass/.test((coat||material).name)
+    if(!p.panel)redraw(p,shapesOf(p.def,v).map(({finish,geometry})=>({material:stuffOf(finish),geometry:skin&&near.length?dented(geometry,p,near,false):geometry})))
+    else redraw(p,panelOf(p,kind,long).map(({material,geometry})=>{
+     const other=v.coat&&/^Paint|^Interior/.test(material.name)&&[...livery.cache.keys()].find(m=>m.name.startsWith(v.coat)&&batches.has(livery.get(m))),glass=/^Glass/.test((other||material).name)
      if(near.length)geometry=dented(geometry,p,near,glass)
      if(h&&glass){
       geometry=geometry.clone();geometry.userData.ranges=new Map([[p.id,[[0,geometry.index.count]]]])
       glaze(geometry,p.id,glassHarm(p.id,h),all.map(b=>({...b,p:b.p.clone().setY(b.p.y-low).setZ(b.p.z-axle).sub(p.rest)})))
      }else if(h&&!all.length){geometry=geometry.clone();geometry.attributes.harm.array.fill(.55*h[1])}
-     return {material:livery.get(coat||material),geometry}
+     return {material:livery.get(other||material),geometry}
     }))
+    // A wide arch stands further out, and its screws with it.
+    if(FITTED.test(p.id)){const at=p.at.clone(),was=p.q.clone();p.at.copy(p.rest);p.q.copy(p.turn);for(const s of p.screws){s.pos.set(...s.def.pos);s.axis.copy(s.home[1]);seatHead(s,[p],.07);s.home[0].copy(s.pos)}p.at.copy(at);p.q.copy(was)}
    }
    for(const s of [...p.screws,...p.knobs]){
     shift(s.home[0],s.pos);s.axis.copy(s.home[1]).applyQuaternion(scratch);s.q?.setFromUnitVectors(UP,s.axis);s.dirty=true
+    if(long){const at=stretch([s.pos.x,s.pos.y+low,s.pos.z+axle]);s.pos.set(at[0],at[1]-low,at[2]-axle)}
     if(skin){const x=s.pos.x,y=s.pos.y+low,z=s.pos.z+axle;for(const b of near)if(press(b,x,y,z,bend)){s.pos.x+=bend.x;s.pos.y+=bend.y;s.pos.z+=bend.z}}
    }
    shadow=true
   }
  }
  function apply(changed,quick=false){
-  for(const [id,s] of Object.entries(changed.parts||{})){const p=parts.get(id);if(!p)continue;const on=Array.isArray(s)?s[0]:s.on;if(on!==p.on){p.on=on;if(!quick)setTimeout(hear,on?420:620,'down',p.def.mass,stuff(p));if(on)lift(p);p.move=quick?1:0;p.from=p.at.clone();p.fromQ=p.q.clone();shadow=true}p.variant=s.variant??p.variant;p.wear=s.wear??p.wear;p.damage=s.damage||null}
+  let turn_=0;for(const [id,r] of readings){const g=gauges.get(id);if([g.part,...(g.on||[]),...(g.off||[]),knobs.get(g.change)?.part?.id].some(x=>x in (changed.parts||{}))||g.change in (changed.adjusters||{}))r.old=true}
+  for(const [id,s] of Object.entries(changed.parts||{})){const p=parts.get(id);if(!p)continue;const on=Array.isArray(s)?s[0]:s.on;p.kit=!on&&!!s.kit&&parts.get(p.def.carrier)||null;if(p.kit)lift(p);if(on!==p.on){const late=quick||staged.length?0:Math.min(turn_++*.05,1.6);p.on=on;if(!quick&&turn_<9)setTimeout(hear,(on?420:620)+late*600,'down',p.def.mass,stuff(p));if(on)lift(p);p.move=quick?1:-late;p.from=p.at.clone();p.fromQ=p.q.clone();shadow=true}p.variant=s.variant??p.variant;p.wear=s.wear??p.wear;p.damage=s.damage||null}
   for(const [id,s] of Object.entries(changed.screws||{})){const f=screws.get(id);if(!f)continue;const [turns,force,torque,good]=s,out=turns<=0||f.part&&!f.part.on
    if(out!==f.out){f.out=out;f.move=quick?1:0;f.from.copy(f.at);f.twist=0}
    if(!quick&&!many){if(good<=0&&f.good>0)hear('snap',f.def.diameter);else if(turns>=f.def.turns!==f.turns>=f.def.turns)hear('seat',f.def.diameter)}
    f.turns=turns;f.clamp=force;f.torque=torque;f.good=good;if(quick||Math.abs(f.shown-turns)>30)f.shown=turns;f.dirty=true}
   for(const [id,v] of Object.entries(changed.adjusters||{})){const a=knobs.get(id);if(a)a.value=v}
   if(changed.dents)dents={list:changed.dents.list||dents.list,mended:changed.dents.mended||{}}
+  if(changed.paint){coat=Object.fromEntries(Object.entries(changed.paint).filter(([,v])=>v!=null));repaint()}
   restyle()
   for(const f of screws.values()){const out=f.turns<=0||f.part&&!f.part.on;if(out!==f.out){f.out=out;f.move=quick?1:0;f.from.copy(f.at)}f.mark=mood(f)[0]}
   moving=dirty=true
@@ -232,29 +273,45 @@ export async function createGarage(host,view,post,noise=null){
  /* ---------- drawing ---------- */
  const a=V(),b=V(),q=new T.Quaternion(),spin=new T.Quaternion(),scale=V(),ZERO=new T.Matrix4().makeScale(0,0,0),tint=new T.Color()
  let bare=null   // a part drawn as an outline only, because it covers its own selected screw
- const peek=new Set(),visible=p=>!peek.has(p)&&(p.on||p.damage?.kind!=='lost')&&(!isolate||isolate.has(p)),bared=()=>{const o=bare;bare=null;if(o)setPart(o)},unhide=()=>{for(const o of peek){peek.delete(o);setPart(o)}bared();moving=dirty=true}   // at once, as the sight test skips hidden parts
+ const peek=new Set(),visible=p=>!peek.has(p)&&(p.on||p.damage?.kind!=='lost')&&(!isolate||isolate.has(p))&&(!bench||!p.on||ENGINE.has(p)),bared=()=>{const o=bare;bare=null;if(o)setPart(o)},unhide=()=>{for(const o of peek){peek.delete(o);setPart(o)}bared();moving=dirty=true}   // at once, as the sight test skips hidden parts
+ const closed=l=>!!l&&l.every(c=>c.on&&c.move>=1&&c!==bare&&visible(c)&&!/^(broken|burst|cracked)$/.test(c.damage?.kind))
  function setPart(p){
-  mat4.compose(p.at,p.q,unit);const show=visible(p)&&p!==bare;if(show!==p.show){p.show=show;shadow=true}for(const [b,id] of p.inst){b.mesh.setMatrixAt(id,mat4);b.mesh.setVisibleAt(id,show)}
+  mat4.compose(p.at,p.q,unit);p.hid=away&&explode===0&&p.on&&p.move>=1&&p!==selected&&(closed(p.under)||!xray&&closed(p.shut));const show=visible(p)&&p!==bare&&!p.hid;if(show!==p.show){p.show=show;shadow=true}for(const [b,id] of p.inst){b.mesh.setMatrixAt(id,mat4);b.mesh.setVisibleAt(id,show)}
  }
  const ease=t=>t*t*(3-2*t)
  function seat(p,o){return o.copy(p.rest).addScaledVector(p.explode,explode*(p.fixed?0:1))}
+ // The frame everything on the car is drawn in: over the lift, or turned with the engine on its stand.
+ const home_=new T.Matrix4(),unturn=new T.Quaternion(),up_=V(0,1,0),FORE=V(0,0,1),out=v=>v.applyMatrix4(car.matrixWorld),into=v=>v.applyMatrix4(home_),outward=v=>v.applyQuaternion(car.quaternion),inward=v=>v.applyQuaternion(unturn)
+ function pose(){
+  if(lifted){const t=ease(lifted);car.quaternion.setFromAxisAngle(FORE,roll*t);car.position.copy(HUB).applyQuaternion(car.quaternion).negate();a0.copy(HUB).setY(HUB.y+height).lerp(STAND,t);car.position.add(a0)}
+  else{car.quaternion.identity();car.position.set(0,height,0)}
+  car.updateMatrixWorld();home_.copy(car.matrixWorld).invert();unturn.copy(car.quaternion).invert();up_.copy(UP).applyQuaternion(unturn)
+ }
+ // Work out a view as it will be once lift and stand have come to rest.
+ function atRest(f){const was=[roll,lifted];roll=rollTo;lifted=bench?1:0;pose();try{return f()}finally{[roll,lifted]=was;pose()}}
+ const goalQ=new T.Quaternion()
  function layout(dt){
   // Move whatever is not yet where it belongs. Returns false once everything rests.
   let busy=false;const step=dt*2.2,ex=explodeTo-explode
   if(Math.abs(ex)>.0005){explode+=ex*Math.min(1,dt*9);busy=shadow=true}else explode=explodeTo
   const h=heightTo-height;if(Math.abs(h)>.0005){height+=clamp(h*Math.min(1,dt*3),-.02,.02);busy=shadow=true}else height=heightTo
-  car.position.y=height;room.arms.position.y=height+.145;car.updateMatrixWorld()
+  const g=bench?1:0;if(lifted!==g){lifted=clamp(lifted+(g?1:-1)*dt*1.7,0,1);busy=shadow=true;if(!lifted)roll=rollTo=0}
+  const r=rollTo-roll;if(Math.abs(r)>.002){roll+=clamp(r*Math.min(1,dt*6),-.09,.09);busy=shadow=true}else roll=rollTo
+  pose();room.arms.position.y=(height+.145)*(1-ease(lifted))+.16*ease(lifted);room.stand.visible=lifted>0;room.hub.rotation.z=roll*ease(lifted)
   for(const p of parts.values()){
-   if(p.on||p.damage?.kind==='lost')seat(p,p.goal);else{p.goal.copy(lay(p).at);p.goal.y-=height}
-   if(p.move<1){p.move=Math.min(1,p.move+step*.75);const t=ease(p.move);p.at.lerpVectors(p.from,p.goal,t);p.at.y+=Math.sin(t*Math.PI)*.35;busy=shadow=true}else p.at.copy(p.goal)
+   if(p.on||p.damage?.kind==='lost')seat(p,p.goal);else if(p.kit)continue;else into(p.goal.copy(lay(p).at))
+   if(p.on)goalQ.copy(p.turn);else goalQ.copy(unturn).multiply(p.turn)
+   if(p.move<1){p.move=Math.min(1,p.move+step*.75);const t=ease(Math.max(0,p.move));p.at.lerpVectors(p.from,p.goal,t).addScaledVector(up_,Math.sin(t*Math.PI)*.35);p.q.slerpQuaternions(p.fromQ,goalQ,t);busy=shadow=true}else{p.at.copy(p.goal);p.q.copy(goalQ)}
    setPart(p)
   }
+  // What is still mounted on a part that is off lies there with it.
+  for(const p of parts.values())if(p.kit){const c=p.kit;p.move=1;scratch.copy(c.turn).invert();p.at.copy(p.rest).sub(c.rest).applyQuaternion(scratch).applyQuaternion(c.q).add(c.at);p.q.copy(c.q).multiply(scratch).multiply(p.turn);setPart(p)}
   setPart(shell);for(const f of screws.values())busy=setScrew(f,dt)||busy
   for(const k in inst){inst[k].instanceMatrix.needsUpdate=true;if(inst[k].instanceColor)inst[k].instanceColor.needsUpdate=true}shanks.instanceMatrix.needsUpdate=true
   return busy
  }
  function screwAt(f,o){
-  if(f.out){trayAt(f.i,o);o.y-=height;return o}
+  if(f.out)return into(trayAt(f.i,o))
   o.copy(f.pos).addScaledVector(f.axis,Math.max(0,f.def.turns-Math.min(f.shown,f.def.turns))*f.pitch)
   if(f.part&&explode)o.addScaledVector(f.part.explode,explode).addScaledVector(f.axis,explode*.10)
   return o
@@ -263,11 +320,11 @@ export async function createGarage(host,view,post,noise=null){
   let busy=false;const gap=f.turns-f.shown
   if(Math.abs(gap)>.002){f.shown+=Math.abs(gap)<.02?gap:gap*Math.min(1,dt*10);busy=true}else f.shown=f.turns
   screwAt(f,a)
-  if(f.move<1){f.move=Math.min(1,f.move+dt*2.4);const t=ease(f.move);b.lerpVectors(f.from,a,t);b.y+=Math.sin(t*Math.PI)*.22;a.copy(b);busy=true}
+  if(f.move<1){f.move=Math.min(1,f.move+dt*2.4);const t=ease(f.move);b.lerpVectors(f.from,a,t);b.addScaledVector(up_,Math.sin(t*Math.PI)*.22);a.copy(b);busy=true}
   f.at.copy(a)
-  const show=f.out?!isolate:(!f.part||visible(f.part))&&!(xray&&f.part?.panel)
+  const show=f.out?!isolate:(!f.part||visible(f.part)&&!f.part.hid)&&!(xray&&f.part?.panel)
   if(!show||broken(f)&&!f.out&&f.turns<=0){f.mesh.setMatrixAt(f.k,ZERO);shanks.setMatrixAt(f.i,ZERO);return busy}
-  q.copy(f.out?q.identity():f.q).multiply(spin.setFromAxisAngle(UP,-f.shown*TAU+f.twist))
+  q.copy(f.out?unturn:f.q).multiply(spin.setFromAxisAngle(UP,-f.shown*TAU+f.twist))
   // Heads are drawn on their key size; socket keys are smaller than the head around them.
   const w=f.flats;f.mesh.setMatrixAt(f.k,mat4.compose(a,q,scale.set(w,w,w)))
   const m=f.mark;f.mesh.setColorAt(f.k,tint.set(f.out||m==='ok'||m==='out'?'#ffffff':m==='bad'?'#ff5a48':'#ffb64a'))
@@ -279,6 +336,12 @@ export async function createGarage(host,view,post,noise=null){
   for(;i<group.children.length;i++)group.children[i].visible=false
   if(p){group.position.copy(p.at);group.quaternion.copy(p.q)}group.visible=!!p
  }
+ // The pieces that go on next, where they lie and where they belong. Equal pieces have one shape, so a set of them is one drawing.
+ const marks=new T.Group();car.add(marks);let marked=[],markKey=''
+ function mark_(list){const key=list.map(p=>p.id).join()+list.map(p=>p.shape||'').join('');if(key!==markKey){markKey=key;marked=list;for(const m of marks.children)m.dispose();marks.clear()
+   const by=new Map();for(const p of list)for(const g of p.mesh)by.set(g,[...(by.get(g)||[]),p])
+   for(const [g,ps] of by)for(const [material,here] of [[PIECE,true],[PLACE,false]]){const m=new T.InstancedMesh(g,material,ps.length);m.frustumCulled=false;m.raycast=()=>{};m.userData={ps,here};marks.add(m)}dirty=true}}
+ function placeMarks(){for(const m of marks.children){m.userData.ps.forEach((p,i)=>m.setMatrixAt(i,p.on?ZERO:m.userData.here?mat4.compose(p.at,p.q,unit):mat4.compose(seat(p,a),p.turn,unit)));m.instanceMatrix.needsUpdate=true}}
  function setXray(on){
   xray=on
   for(const b of batches.values())if(b.panel)ghostly(b,on)
@@ -297,7 +360,7 @@ export async function createGarage(host,view,post,noise=null){
   for(const n of ANGLES){const g=want[n]-eye[n];d+=Math.abs(g);eye[n]+=g*k}
   d+=eye.at.distanceTo(want.at);eye.at.lerp(want.at,k)
   stand(eye,camera.position)
-  camera.lookAt(eye.at);for(const p of room.posts){const on=p.userData.side*camera.position.x<.9;if(p.visible!==on){p.visible=on;shadow=true}}room.work.position.copy(camera.position);room.work.position.y+=.25;return d>.0006
+  camera.lookAt(eye.at);for(const p of room.posts){const on=p.userData.side*camera.position.x<.9;if(p.visible!==on){p.visible=on;shadow=true}}room.work.position.copy(camera.position);room.work.position.y+=.25;const f=camera.position.distanceTo(out(b.copy(HUB)))>1;if(f!==away){away=f;moving=true}return d>.0006
  }
  function focus(point,distance,axis){
   want.at.copy(point);want.dist=clamp(distance,.16,7);want.fov=wide()?36:44;home=false
@@ -307,16 +370,21 @@ export async function createGarage(host,view,post,noise=null){
   }dirty=true
  }
  // Look from outside the car, and hide whatever stands between the eye and the subject.
- const focusPart=p=>{const c=p.at.clone().add(p.box.getCenter(V()).applyQuaternion(p.q));focus(c.clone().add(car.position),Math.max(.35,p.radius*3.3*Math.max(1,.8/room_())),p.on?V(c.x*1.4,Math.max(.36,(c.y-.75)*1.7),c.z*.6+.05).normalize():UP);reveal(p,c,p.radius*.6)}
+ const focusPart=p=>{
+  if(p.on)rollFor(a0.copy(p.explode).normalize())
+  atRest(()=>{const c=(p.on&&p.move<1?p.rest:p.at).clone().add(p.box.getCenter(V()).applyQuaternion(p.on?p.turn:p.q)),way=bench?outward(p.explode.clone().normalize()).add(b.set(0,.25,0)):V(c.x*1.4,Math.max(.36,(c.y-.75)*1.7),c.z*.6+.05)
+   focus(out(c.clone()),Math.max(.35,p.radius*3.3*Math.max(1,.8/room_())),p.on?way.normalize():UP);reveal(p,c,p.radius*.6)})}
+ // On the stand the engine is turned so that the work is on top.
+ const rollFor=axis=>{if(!bench)return;const x=axis.x*Math.cos(rollTo)-axis.y*Math.sin(rollTo),y=axis.x*Math.sin(rollTo)+axis.y*Math.cos(rollTo);if(y<-.35){rollTo+=(x<0?-1:1)*Math.PI;rollTo-=TAU*Math.round(rollTo/TAU);moving=true}}
  // A screw that is out is worked on at its hole. Without its part it has none, and stays in the tray.
- const lying=f=>f.out&&!f.part?.on,hole=(f,o)=>f.out&&!lying(f)?o.copy(f.pos).addScaledVector(f.part.explode,explode):o.copy(f.at),up=f=>lying(f)?UP:f.axis
- const focusScrew=f=>{const at=hole(f,V());focus(at.clone().add(car.position),Math.max(.34,f.flats*17),up(f));const open=lying(f)||!f.part||clearest(f);reveal(f.part,at.addScaledVector(up(f),f.flats*.7),f.flats);if(!open){bare=f.part;setPart(bare)}}
+ const lying=f=>f.out&&!f.part?.on,hole=(f,o)=>f.out&&!lying(f)?o.copy(f.pos).addScaledVector(f.part.explode,explode):o.copy(f.at),up=f=>lying(f)?up_:f.axis
+ const focusScrew=f=>{if(!lying(f))rollFor(f.axis);atRest(()=>{const at=hole(f,V());focus(out(at.clone()),Math.max(.34,f.flats*17),lying(f)?UP:outward(f.axis.clone()));const open=lying(f)||!f.part||clearest(f);reveal(f.part,at.addScaledVector(up(f),f.flats*.7),f.flats);if(!open){bare=f.part;setPart(bare)}})}
  // Of a few places round the axis, stand at the first from which the screw's own part does not cover its head.
  const TRY=[[0,0],[-.9,0],[.6,0],[-.45,.45],[-.45,-.45],[1.2,.3],[-1.9,.3],[1.2,-.4],[-1.9,-.4]]
  function clearest(f){
   const y=want.yaw,p=want.pitch;hole(f,to).addScaledVector(f.axis,f.flats*.7)
   for(const [dy,dp] of TRY){
-   want.yaw=y+dy;want.pitch=clamp(p+dp,-1.2,1.35);side.copy(stand(want,from)).sub(car.position).sub(to);const d=side.length();side.divideScalar(d);if(side.dot(f.axis)<.3)continue
+   want.yaw=y+dy;want.pitch=clamp(p+dp,-1.2,1.35);into(side.copy(stand(want,from))).sub(to);const d=side.length();side.divideScalar(d);if(side.dot(f.axis)<.3)continue
    cross.length=0;crossings(f.part,to,side,.0005);if(!cross.some(c=>c[0]<d))return true
   }
   want.yaw=y;want.pitch=p;return false
@@ -325,23 +393,26 @@ export async function createGarage(host,view,post,noise=null){
  const room_=()=>clamp(Math.min(vw-free.r,vh-free.t-free.b)/vh,.35,1)
  // Stand just far enough away for the whole car to fit in the free area; widen the lens when the room is too small for that.
  const BODY=[];for(const x of [-1.02,1.02])for(const y of [.05,1.28])for(const z of [-2.3,2.3])BODY.push(V(x,y,z))
+ const BLOCK=[];for(const x of [-.42,.42])for(const y of [.2,.88])for(const z of [-.36,.36])BLOCK.push(V(x,y,z))
  function frameCar(){
-  want.at.set(0,heightTo+.55,0);want.yaw=wide()?.75:.42;want.pitch=.28;home=true
+  if(bench)want.at.copy(STAND);else want.at.set(0,heightTo+.55,0);want.yaw=wide()?.75:.42;want.pitch=.28;home=true
   const far=Math.min(8.1,5.6/(Math.cos(want.yaw)*Math.cos(want.pitch))),w=(vw-free.r)*.47,h=(vh-free.t-free.b)*.47,cy=Math.cos(want.yaw),sy=Math.sin(want.yaw),cp=Math.cos(want.pitch),sp=Math.sin(want.pitch)
-  const fits=(d,lens)=>BODY.every(c=>{const x=c.x,y=c.y-.55,z=c.z,k=lens/(d-(x*sy*cp+y*sp+z*cy*cp));return Math.abs((x*cy-z*sy)*k)<w&&Math.abs((y*cp-(x*sy+z*cy)*sp)*k)<h})
-  for(want.fov=wide()?36:44;;want.fov+=2){const lens=vh/2/Math.tan(want.fov*Math.PI/360);for(want.dist=4.6;want.dist<far&&!fits(want.dist,lens);)want.dist+=.1;if(want.dist<far||want.fov>=70)break}
+  const fits=(d,lens)=>(bench?BLOCK:BODY).every(c=>{const x=c.x,y=c.y-.55,z=c.z,k=lens/(d-(x*sy*cp+y*sp+z*cy*cp));return Math.abs((x*cy-z*sy)*k)<w&&Math.abs((y*cp-(x*sy+z*cy)*sp)*k)<h})
+  for(want.fov=wide()?36:44;;want.fov+=2){const lens=vh/2/Math.tan(want.fov*Math.PI/360);for(want.dist=bench?1.4:4.6;want.dist<far&&!fits(want.dist,lens);)want.dist+=.1;if(want.dist<far||want.fov>=70)break}
   moving=dirty=true
  }
  function whole(){isolate=null;unhide();explodeTo=0;frameCar()}
  const sight=new T.Raycaster(),from=V(),to=V(),side=V(),rise=V(),found=[]
  function reveal(p,point,size){
-  unhide();if(!p||explode>.3)return
-  stand(want,from).sub(car.position)
-  side.set(Math.cos(want.yaw),0,-Math.sin(want.yaw)).multiplyScalar(size);rise.set(0,size,0);car.updateMatrixWorld()
+  unhide();if(!p||explode>.3||FITTED.test(p.id))return   // arches and fins are always on the outside
+  into(stand(want,from))
+  inward(side.set(Math.cos(want.yaw),0,-Math.sin(want.yaw))).multiplyScalar(size);inward(rise.set(0,size,0));car.updateMatrixWorld()
+  // What was closed in shows once its cover is gone, and may stand in the way itself.
+  for(let round=0,n=-1;round<3&&peek.size>n;round++){n=peek.size;if(round)for(const o of parts.values())if(o.under||o.shut)setPart(o)
   for(const [i,j] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){
-   to.copy(point).addScaledVector(side,i).addScaledVector(rise,j);const d=to.distanceTo(from);sight.set(b.copy(from).add(car.position),to.sub(from).normalize());sight.far=d-(i||j?size*.4:0)-.0005
+   to.copy(point).addScaledVector(side,i).addScaledVector(rise,j);const d=to.distanceTo(from);sight.set(out(b.copy(from)),outward(to.sub(from).normalize()));sight.far=d-(i||j?size*.4:0)-.0005
    for(const m of batches.values()){if(m.panel&&xray)continue;found.length=0;m.mesh.raycast(sight,found);for(const h of found){const o=m.owner[h.batchId];if(o&&o!==p)peek.add(o)}}
-  }
+  }}
   // Large nuts beside the line of sight and small parts at the lens cover the view as well.
   to.copy(point).sub(from);const d=to.length();to.divideScalar(d)
   for(const f of screws.values()){if(!f.part||f.part===p||f.out)continue;b.copy(f.at).sub(from);const t=clamp(b.dot(to),0,d);if(t<d-.02&&b.addScaledVector(to,-t).length()<f.flats*.75+size*t/d)peek.add(f.part)}
@@ -364,13 +435,23 @@ export async function createGarage(host,view,post,noise=null){
  /* ---------- work ---------- */
  const jobs=[];let running=false,checkLater=0
  function note(t,kind=''){message=t;ui.note.textContent=t;ui.note.className='g-note '+kind;ui.note.hidden=!t;clearTimeout(note.t);if(t)note.t=setTimeout(()=>{ui.note.hidden=true},kind==='bad'?6500:3600)}
- function send(ops,{quiet=false,back=null}={}){return new Promise(done=>{jobs.push({ops,quiet,back,done});run()})}
+ // The bolts of a cylinder head share one gasket and let each other go. They go down in rounds, from the middle outwards, until the last round moves none.
+ function rounds(ops){
+  const out=[];for(let i=0;i<ops.length;){
+   const own=o=>o?.op==='torque'&&o.target>0&&screws.get(o.id)?.def.part.startsWith('head_bolts')?screws.get(o.id).def.part:'',head=own(ops[i]),l=[];if(!head){out.push(ops[i++]);continue}
+   while(own(ops[i])===head)l.push(ops[i++]);if(l.length<2){out.push(...l);continue}
+   const z=o=>screws.get(o.id).def.pos[2],mid=(Math.min(...l.map(z))+Math.max(...l.map(z)))/2;l.sort((x,y)=>Math.abs(z(x)-mid)-Math.abs(z(y)-mid));for(const k of [.4,.7,1,1,1,1])for(const o of l)out.push({...o,target:+(o.target*k).toFixed(3)})
+  }return out
+ }
+ function send(ops,{quiet=false,back=null}={}){return new Promise(done=>{jobs.push({ops:rounds(ops),quiet,back,done});run()})}
+ const heed=r=>{if(r.steps)steps=r.steps;for(const m of r.measured||[])readings.set(m.id,{...m,old:false})}
  async function run(){
   if(running)return;running=true
+  perform(true)
   while(jobs.length){
    const j=jobs.shift();ui.root.classList.toggle('working',!j.quiet)
    try{
-    many=j.ops.length>2;const r=await post(j.ops.length===1?{...j.ops[0]}:{ops:j.ops});apply(r.changed||{})
+    many=j.ops.length>2;const r=await post(j.ops.length===1?{...j.ops[0]}:{ops:j.ops});apply(r.changed||{});heed(r)
     if(j.back&&(r.done??1)>0){undo.push(j.back.slice(0,r.done??j.back.length));if(undo.length>200)undo.shift()}
     if(r.error)note(r.error,'bad');else if(r.message&&(!many||/broke|stretch|further/.test(r.message)))note(r.message,r.click?'click':'')
     if(r.click&&j.ops.length<3)click(r.torque||setting);j.done(r)
@@ -378,6 +459,42 @@ export async function createGarage(host,view,post,noise=null){
    clearTimeout(checkLater);checkLater=setTimeout(check,280)
   }
   running=false;ui.root.classList.remove('working');draw()
+ }
+ // An AI agent may work on the same car with its own key. Its steps arrive here and are shown one part after the other.
+ let mark=null,agents=0,said='',follow=true,touched=0,nextNews=0,asking=false;const staged=[]
+ function stage(changed){
+  const own={},rest={screws:{},adjusters:changed.adjusters||{},...(changed.dents?{dents:changed.dents}:{})}
+  for(const [id,x] of Object.entries(changed.parts||{}))own[id]={parts:{[id]:x},screws:{}}
+  for(const [id,x] of Object.entries(changed.screws||{})){const i=screws.get(id)?.part?.id;(own[i]||rest).screws[id]=x;if(!own[i])rest.on??=i}
+  for(const id of Object.keys(own))staged.push([id,own[id]])
+  if(changed.paint)staged.push([null,{paint:changed.paint}])
+  if(Object.keys(rest.screws).length||Object.keys(rest.adjusters).length||rest.dents)staged.push([rest.on||knobs.get(Object.keys(rest.adjusters)[0])?.part?.id,rest])
+ }
+ function perform(all){
+  while(staged.length){const [id,x]=staged.shift(),off=!parts.get(id)?.on;many=staged.length>3;apply(x);if(x.measured){heed(x);if(!all)draw()}
+   if(x.paint){if(!all&&follow&&performance.now()-touched>5000)whole();draw()}   // step back, so that the new paint is in the picture
+   if(!all){if(follow&&id&&parts.has(id)&&performance.now()-touched>5000){const p=parts.get(id);if(!staged.length&&(selected!==p||off&&p.on)&&(!bench||ENGINE.has(p)))select(p,{go:true});else if(selected!==p){selected=p;screw=knob=null}}break}}
+ }
+ let nextStep=0
+ async function listen_(){
+  const now=performance.now()
+  if(staged.length){
+   nextStep=Math.max(nextStep,now-400)                       // a slow picture still keeps up with the work
+   while(staged.length&&now>=nextStep){perform(false);nextStep+=Math.min(240,Math.max(8,(staged.length>40?800:2200)/(staged.length+1)))}
+   if(!staged.length){clearTimeout(checkLater);checkLater=setTimeout(check,200)}
+  }
+  if(asking||running||jobs.length||now<nextNews)return
+  asking=true
+  try{
+   const r=await post({op:'since',mark}),was=agents;if(!active||running||jobs.length)return   // my own work comes first; the same news waits
+   mark=r.mark;agents=r.agents
+   if(r.state){staged.length=0;undo.length=0;apply(r.state,true);heed(r);check()}
+   for(const n of r.news||[]){if(!n.agent)continue;if(n.say){said=n.say;drawAgent()}if(n.steps)steps=n.steps;if(n.measured)staged.push([gauges.get(n.measured[0].id)?.part,{measured:n.measured}]);if(n.changed){undo.length=0;stage(n.changed);clearTimeout(checkLater);checkLater=setTimeout(check,60)}}
+   if(was!==agents){drawAgent();draw()}
+  }catch{}finally{asking=false;nextNews=performance.now()+(agents?650:4000)}
+ }
+ function drawAgent(){
+  ui.agent.hidden=!agents||!said;ui.said.textContent=said;ui.follow.setAttribute('aria-pressed',String(follow))
  }
  async function check(){try{const old=inspect?.sheet;inspect=(await post({op:'inspect'})).inspect;if(JSON.stringify(old)!==JSON.stringify(inspect.sheet))before=old;draw()}catch(e){note(e.message,'bad')}}
  const hear=(kind,...a)=>{try{noise?.tool?.[kind]?.(...a)}catch{}}
@@ -410,25 +527,63 @@ export async function createGarage(host,view,post,noise=null){
    return o.op==='adjust'?unlocked(knobs.get(o.id),o.value):[o]}));if(r&&!r.error)note('Undone')
  }
  // Everything that holds this part, outermost first.
- function above(p,seen=new Set()){for(const x of parts.values())if(x.on&&!seen.has(x)&&x.def.needs?.includes(p.id)){seen.add(x);above(x,seen)}return seen}
+ function above(p,seen=new Set()){for(const x of USERS.get(p))if(x.on&&!seen.has(x)){seen.add(x);above(x,seen)}return seen}
  const loosenAll=p=>p.screws.filter(f=>!f.out&&!broken(f))
  async function bulk(p,out){
   const list=out?loosenAll(p):p.screws.filter(f=>mood(f)[0]!=='ok'&&!broken(f));if(!list.length)return note(out?'No screws are left in this part':'Every screw is at its torque')
   await send(list.flatMap(out?outOps:tighten),{back:list.map(undoScrew)})
  }
  const order=(set,next)=>{const out=[],seen=new Set(),go=p=>{if(seen.has(p)||!set.has(p))return;seen.add(p);next(p).forEach(go);out.push(p)};set.forEach(go);return out}
- const kids=p=>[...parts.values()].filter(x=>x.on&&x.def.needs?.includes(p.id)),needs=p=>(p.def.needs||[]).map(id=>parts.get(id)).filter(Boolean)
- async function takeOff(p){
+ const kids=p=>USERS.get(p).filter(x=>x.on),needs=p=>(p.def.needs||[]).map(id=>parts.get(id)).filter(Boolean)
+ async function takeOff(one){
   // Leaves first: whatever sits on this part comes off before it.
-  const list=order(new Set([p,...above(p)]),kids),ops=[],back=[]
+  const set=[one].flat(),p=set[0],many_=set.length>1,list=order(new Set(set.flatMap(x=>[x,...above(x)])),kids),ops=[],back=[]
   for(const x of list){for(const f of loosenAll(x)){ops.push(...outOps(f));back.push(undoScrew(f))}ops.push({op:'remove',id:x.id});back.push({op:'fit',id:x.id,...(x.variant?{variant:x.variant}:{})})}
   unhide();const r=await send(ops,{back});if(r&&!r.error)note(list.length>1?list.length+' parts are off. Undo puts them back as they were':p.def.name+' is off')
-  if(!p.on)focusPart({...p,at:lay(p).at.clone().setY(lay(p).at.y-height)})
+  if(bench)inSight(list.filter(x=>ENGINE.has(x)));else if(!p.on&&!many_)focusPart({...p,at:into(lay(p).at.clone())})
  }
  function under(p,seen=new Set()){for(const x of needs(p))if(!x.on&&!seen.has(x)){seen.add(x);under(x,seen)}return seen}
  async function putOn(p,variant){
   const list=order(new Set([p,...under(p)]),needs)
   const r=await send(list.map(x=>({op:'fit',id:x.id,...(x===p&&variant?{variant}:{})})),{back:list.map(x=>({op:'remove',id:x.id}))});if(r&&!r.error&&p.on)focusPart({...p,at:p.rest})
+ }
+ // ---------- what goes on next ----------
+ // Equal pieces of one stage of the work are one entry: 32 valves are fitted 32 times, but asked for once.
+ for(const p of parts.values())p.like=(p.def.sub||p.def.group)+'|'+p.id.split('.')[0]+'|'+JSON.stringify(p.def.mesh)
+ const NUMBERED=/ (cylinder|gear|from gear|number|front|rear|left|right|and|of|for)$/i
+ const called=ps=>{if(ps.length===1)return ps[0].def.name;const l=ps.map(p=>p.def.name.split(' ')),out=[];for(let i=0;i<l[0].length&&l.every(w=>w[i]===l[0][i]);i++)out.push(l[0][i]);let s=out.join(' ').split(',')[0].trim();while(NUMBERED.test(s))s=s.replace(NUMBERED,'');return s||ps[0].def.name.split(',')[0]}
+ const needsWork=p=>p.screws.filter(f=>!broken(f)&&mood(f)[0]!=='ok'&&mood(f)[1]!=='Stretched')
+ const canFit=p=>!p.on&&!p.kit&&needs(p).every(x=>x.on)&&!kids(p).length
+ const canRead=g=>(g.on||[]).every(i=>parts.get(i)?.on)&&(g.off||[]).every(i=>!parts.get(i)?.on)&&((g.off||[]).includes(g.part)||!!parts.get(g.part)?.on)
+ function nextOf(scope){
+  const all=new Map(),add=(kind,p,l)=>{const key=kind+'|'+p.like;if(!all.has(key))all.set(key,{key,kind,parts:[],screws:[],at:RANK.get(p)});const s=all.get(key);s.parts.push(p);s.screws.push(...l)}
+  for(const p of scope)if(p.on){const l=needsWork(p);if(l.length)add('screws',p,l)}else if(canFit(p))add('fit',p,[])
+  return [...all.values()].sort((x,y)=>(x.kind==='fit')-(y.kind==='fit')||x.at-y.at)
+ }
+ const fitOp=p=>({op:'fit',id:p.id,...(ruined(p)?{variant:p.variant||p.def.default,new:true}:{})})
+ // One operation for each piece, sent together. It stops at the first that is refused.
+ async function fitSet(ps){inSight(ps);const r=await send(ps.map(fitOp),{back:ps.some(ruined)?null:ps.map(p=>({op:'remove',id:p.id}))});if(r&&!r.error){const n=ps.reduce((n,p)=>n+needsWork(p).length,0);note((ps.length>1?ps.length+' pieces fitted, one by one.':ps[0].def.name+' fitted.')+(n?' '+plural(n,'screw')+' to tighten':''))}}
+ async function tightenSet(l){inSight([...new Set(l.map(f=>f.part))]);const r=await send(l.flatMap(tighten),{back:l.map(undoScrew)});if(r&&!r.error)note(plural(l.length,'screw')+' tightened to the specified torque')}
+ // Keep the view the owner has chosen as long as the work is in it.
+ function inSight(ps){
+  if(!ps.length)return;frameView();camera.updateMatrixWorld()
+  const x0=free.l||0,x1=vw-free.r,y0=free.t,y1=vh-free.b,seen=!moving||bench&&lifted===1&&roll===rollTo?ps.every(p=>{out(b.copy(p.rest));if(b.distanceTo(camera.position)>3.2)return false;b.project(camera);const x=(b.x+1)/2*vw,y=(1-b.y)/2*vh;return b.z<1&&x>x0&&x<x1&&y>y0&&y<y1}):false
+  if(!seen){if(ENGINE.has(ps[0])&&bench&&ps.length>40)frameCar();else lookAt(ps,false)}
+ }
+ function lookAt(ps,pick=true){
+  // A set: stand where all their places can be seen.
+  if(pick&&ps.length===1)return select(ps[0],{go:true})
+  if(bench&&!ps.every(p=>ENGINE.has(p)))toStand(false)
+  if(pick){selected=null;screw=knob=null}const way=V();for(const p of ps)way.add(a0.copy(p.explode).normalize());way.normalize();rollFor(way)
+  atRest(()=>{const box=new T.Box3();for(const p of ps)box.expandByPoint(p.rest);const c=box.getCenter(V());focus(out(c.clone()),clamp((box.getSize(V()).length()+ps[0].radius*2)*1.6+.3,.7,5.5),bench?outward(way.clone()).add(V(0,.25,0)).normalize():V(c.x*1.4+.2,Math.max(.36,(c.y-.75)*1.7),c.z*.6+.05).normalize());if(pick)reveal(ps[0],ps[0].rest,.02);else unhide()});moving=dirty=true;draw()
+ }
+ // Grade another shim or shell in: whatever stands on it comes off, and all goes back at the torque it had.
+ async function regrade(k,value,then=[]){
+  const p=k.part,list=order(new Set([...above(p)]),kids),ops=[]
+  for(const x of list){for(const f of loosenAll(x))ops.push(...outOps(f));ops.push({op:'remove',id:x.id})}
+  const refit=list.slice().reverse().flatMap(x=>[{op:'fit',id:x.id},...x.screws.filter(f=>f.clamp>0).map(f=>({op:'torque',id:f.id,tool:wrench(f).id,target:+f.torque.toFixed(2)}))]),old=k.value,set=v=>({op:'adjust',id:k.id,value:v})
+  const r=await send([...ops,set(value),...refit,...then]);if(!r||r.error)return
+  undo.push([...ops,set(old),...refit].reverse());draw();note(num(value,3)+' '+(k.def.unit||'')+' fitted'+(list.length?'. '+plural(list.length,'part')+' came off and went back on':''))
  }
  // What is still to do on the whole car, in one step each.
  const ruined=p=>!!p.damage&&p.damage.kind!=='repaired'
@@ -448,11 +603,11 @@ export async function createGarage(host,view,post,noise=null){
   return off||n||hurt?el('div',{class:'g-row'},hurt?button('Have the crew repair the car',()=>job({op:'service',scope:'all'}),{class:'g-main'}):null,off?button(off>1?'Fit all '+off+' missing parts':'Fit the missing part',fitAll):null,n?button('Torque '+plural(n,'screw'),torqueAll):null):null
  }
  // Another version on the car: off with everything in the way, in with the new one, and all back as it was.
- async function swap(p,variant){
-  const list=order(new Set([p,...above(p)]),kids),ops=[],old=p.variant
+ async function swap(one,variant){
+  const set=[one].flat(),p=set[0],list=order(new Set(set.flatMap(x=>[x,...above(x)])),kids),ops=[],old=new Map(set.map(x=>[x,x.variant||x.def.default]))
   for(const x of list){for(const f of loosenAll(x))ops.push(...outOps(f));ops.push({op:'remove',id:x.id})}
-  const refit=v=>list.slice().reverse().flatMap(x=>[{op:'fit',id:x.id,...(x===p?{variant:v}:{})},...x.screws.filter(f=>f.clamp>0).map(f=>({op:'torque',id:f.id,tool:wrench(f).id,target:+f.torque.toFixed(2)}))])
-  const back=[...ops,...refit(old)].reverse(),r=await send([...ops,...refit(variant)]);if(!r||r.error)return false;undo.push(back);note(p.def.name+': '+nameOf(p,variant)+' fitted');return true
+  const refit=v=>list.slice().reverse().flatMap(x=>[{op:'fit',id:x.id,...(old.has(x)?{variant:v||old.get(x)}:{})},...x.screws.filter(f=>f.clamp>0).map(f=>({op:'torque',id:f.id,tool:wrench(f).id,target:+f.torque.toFixed(2)}))])
+  const back=[...ops,...refit()].reverse(),r=await send([...ops,...refit(variant)]);if(!r||r.error)return false;undo.push(back);note(every(p.def.name,set.length)+': '+nameOf(p,variant)+' fitted');return true
  }
  const SIDES=[[/(^|[_.\-])fl(?=$|[_.\-])/,'fr'],[/(^|[_.\-])fr(?=$|[_.\-])/,'fl'],[/(^|[_.\-])rl(?=$|[_.\-])/,'rr'],[/(^|[_.\-])rr(?=$|[_.\-])/,'rl'],[/(^|[_.\-])l(?=$|[_.\-])/,'r'],[/(^|[_.\-])r(?=$|[_.\-])/,'l'],[/(^|[_.\-])left(?=$|[_.\-])/,'right'],[/(^|[_.\-])right(?=$|[_.\-])/,'left']]
  const twin=(id,map)=>{for(const [r,to] of SIDES)if(r.test(id)){const k=id.replace(r,(m,x)=>x+to);if(map.has(k))return map.get(k)}return null}
@@ -498,6 +653,7 @@ export async function createGarage(host,view,post,noise=null){
  /* ---------- selection ---------- */
  function select(p,{keep=false,go=false}={}){
   if(p?.fixed)p=null
+  if(p&&go&&bench&&!ENGINE.has(p)){toStand(false);note('Back at the car')}
   if(selected!==p)knob=null;if(p!==bare)bared();if(!p)unhide();selected=p;if(!keep)screw=null;if(p){tab='part';if(p.screws.length===0&&!p.knobs.length)knob=null}
   if(go&&p)focusPart(p);moving=dirty=true;draw()
  }
@@ -505,7 +661,13 @@ export async function createGarage(host,view,post,noise=null){
   screw=f;knob=null;owed=0;endTurn();if(f){if(f.part)select(f.part,{keep:true});tool=pickTool(f,f.torque);setting=f.def.torque;if(go)focusScrew(f);drawTools()}
   moving=dirty=true;draw()
  }
- function selectKnob(a,go=true){screw=null;knob=a;if(a){if(go)focus((a.part?.on?a.pos.clone():a.part.at.clone()).add(car.position),.7,a.part?.on?V(a.pos.x*1.2,.4,a.pos.z*.5+.05).normalize():UP);if(a.part)reveal(a.part,a.part.on?a.pos:a.part.at,.02)}dirty=true;draw()}
+ function selectKnob(a,go=true){screw=null;knob=a;if(a)atRest(()=>{if(go)focus(out(a.part?.on?a.pos.clone():a.part.at.clone()),.7,a.part?.on?bench?outward(a.part.explode.clone().normalize()):V(a.pos.x*1.2,.4,a.pos.z*.5+.05).normalize():UP);if(a.part)reveal(a.part,a.part.on?a.pos:a.part.at,.02)});dirty=true;draw()}
+ function toStand(on){
+  if(bench===on)return;bench=on;rollTo=on?0:rollTo;if(on&&selected&&!ENGINE.has(selected)){selected=screw=knob=null}
+  isolate=null;unhide();explodeTo=0;ui.explode.value=0;frameCar();ui.stand.textContent=on?'Back to the car':'Engine stand';ui.stand.setAttribute('aria-pressed',on);ui.lift.hidden=ui.xray.hidden=on;if(on&&xray)ui.xray.click();ui.rolls.hidden=!on;ui.all.textContent=on?'Whole engine':'Whole car';measure=true
+  if(on){tab='part';if(selected)focusPart(selected)}draw()
+ }
+ const rollBy=n=>{rollTo+=n;moving=dirty=true}
  const isolateTo=set=>{isolate=set&&set.size?set:null;moving=dirty=true;draw()}
 
  /* ---------- picking ---------- */
@@ -516,9 +678,9 @@ export async function createGarage(host,view,post,noise=null){
   // Screws are small, so compare on screen and only accept those in front.
   let f=null,score=touch?26:15
   for(const s of screws.values()){
-   if(s.out?isolate:s.part&&!visible(s.part)||xray&&s.part?.panel)continue
-   proj.copy(s.at).add(car.position);const d=proj.distanceTo(camera.position);if(d>far+.05+s.flats||d>3.4)continue
-   if(!s.out&&b.copy(camera.position).sub(proj).dot(s.axis)<-.3*d)continue
+   if(s.out?isolate:s.part&&(!visible(s.part)||s.part.hid)||xray&&s.part?.panel)continue
+   out(proj.copy(s.at));const d=proj.distanceTo(camera.position);if(d>far+.05+s.flats||d>3.4)continue
+   if(!s.out&&b.copy(camera.position).sub(proj).dot(outward(a.copy(s.axis)))<-.3*d)continue
    proj.project(camera);const r=s.flats/d*vh/(2*Math.tan(camera.fov*Math.PI/360)),e=Math.hypot((proj.x+1)/2*vw-x,(1-proj.y)/2*vh-y)-r*.8;if(e<score&&(r>2.2)){score=e;f=s}
   }
   return {part:best?.fixed?null:best,screw:f}
@@ -532,11 +694,14 @@ export async function createGarage(host,view,post,noise=null){
     el('div',{class:'g-view'},el('label',{class:'g-explode'},el('span',{text:'Explode'}),u.explode=el('input',{type:'range',min:0,max:1,step:.01,value:0,'aria-label':'Explode the car',oninput:e=>{explodeTo=+e.target.value;moving=dirty=true}})),
      u.xray=el('button',{text:'See through body','aria-pressed':'false',onclick:()=>{setXray(!xray);u.xray.setAttribute('aria-pressed',xray)}}),
      u.lift=el('button',{text:'Lower car',onclick:()=>{heightTo=heightTo?LOW:HIGH;want.at.y+=heightTo?HIGH:-HIGH;u.lift.textContent=heightTo?'Lower car':'Raise car';moving=dirty=true}}),
-     el('button',{text:'Whole car',onclick:()=>{u.explode.value=0;whole();select(null)}}))),
+     u.rolls=el('span',{class:'g-rolls',hidden:true},el('button',{text:'↺ Turn',title:'Turn the engine on its stand','aria-label':'Turn the engine to the left',onclick:()=>rollBy(Math.PI/4)}),el('button',{text:'Turn ↻',title:'Turn the engine on its stand','aria-label':'Turn the engine to the right',onclick:()=>rollBy(-Math.PI/4)})),
+     ENGINE.size?u.stand=el('button',{text:'Engine stand','aria-pressed':'false',onclick:()=>toStand(!bench)}):null,
+     u.all=el('button',{text:'Whole car',onclick:()=>{u.explode.value=0;whole();select(null)}}))),
    u.panel=el('aside',{class:'g-panel','aria-label':'Workbench'},u.handle=el('button',{class:'g-handle','aria-label':'Show or hide the panel',onclick:()=>{u.panel.classList.toggle('down');measure=dirty=true}}),
-    el('div',{class:'g-tabs',role:'tablist'},...[['part','Part'],['parts','All parts'],['car','Car and builds'],['order','Order']].map(([id,t])=>u['tab_'+id]=el('button',{role:'tab',text:t,onclick:()=>{tab=id;draw()}}))),u.body=el('div',{tabindex:-1,class:'g-body',role:'tabpanel'})),
+    el('div',{class:'g-tabs',role:'tablist'},...[['part','Part'],['parts','All parts'],['body','Body and paint'],['car','Car and builds'],['order','Order']].map(([id,t])=>u['tab_'+id]=el('button',{role:'tab',text:t,onclick:()=>{if(id==='body'&&tab!==id)whole();tab=id;draw()}}))),u.body=el('div',{tabindex:-1,class:'g-body',role:'tabpanel'})),
    u.tools=el('div',{class:'g-tools',role:'toolbar','aria-label':'Tools'}),
    u.dial=el('div',{class:'g-dial',role:'slider',tabindex:0,'aria-label':'Turn the screw','aria-valuemin':0,hidden:true}),
+   u.agent=el('div',{class:'g-agent',role:'status','aria-live':'polite',hidden:true},el('span',{class:'g-chip',text:'Agent'}),u.said=el('p',{}),u.follow=el('button',{text:'Follow',title:'Let the picture follow the agent’s work','aria-pressed':'true',onclick:()=>{follow=!follow;touched=0;drawAgent()}})),
    u.coach=el('section',{class:'g-coach','aria-label':'Short start','aria-live':'polite',hidden:true}),u.tip=el('div',{class:'g-tip',hidden:true}),u.note=el('div',{class:'g-note',role:'status','aria-live':'polite',hidden:true})))
   u.dial.innerHTML='<svg viewBox="-80 -80 160 160" aria-hidden="true"><circle r="78" class="hit"/><circle r="64" class="t"/><path class="s"/><path class="v"/><path class="m"/><g class="h"><circle r="11" cy="-64"/><path d="M-4 -67l4 -4 4 4M-4 -61l4 4 4 -4" transform="rotate(90 0 -64)"/></g></svg><p><strong></strong><span></span></p>'
   u.arc=u.dial.querySelector('.v');u.spec=u.dial.querySelector('.s');u.mark=u.dial.querySelector('.m');u.knob=u.dial.querySelector('.h');u.big=u.dial.querySelector('strong');u.small=u.dial.querySelector('span')
@@ -554,10 +719,11 @@ export async function createGarage(host,view,post,noise=null){
  const partLink=p=>el('button',{class:'g-link',text:p.def.name,onclick:()=>select(p,{go:true})})
  function partPanel(){
   const p=selected
+  if(!p&&bench)return enginePanel()
   if(!p)return [el('h3',{text:'Pick a part'}),el('p',{class:'g-soft',text:touch?'Tap a part or a screw on the car. Drag to look around, pinch to zoom, and use two fingers to move sideways.':'Click a part or a screw on the car. Drag to look around, scroll to zoom, and hold Shift to move sideways.'}),
-   el('p',{class:'g-soft',text:'To reach the mechanical parts, take a panel off or see through the body.'}),el('div',{class:'g-list'},...book.groups.map(groupRow)),...problems(6),coach?null:button('Show the short start',startCoach)]
+   el('p',{class:'g-soft',text:'To reach the mechanical parts, take a panel off or see through the body.'}),el('div',{class:'g-list'},...book.groups.map(groupRow)),...nextPanel([...parts.values()]),...problems(6),coach?null:button('Show the short start',startCoach)]
   const d=p.def,over=[...above(p)].filter(x=>x!==p),missing=(d.needs||[]).map(id=>parts.get(id)).filter(x=>x&&!x.on),left=loosenAll(p).length,vs=d.variants||[]
-  const out=[el('div',{class:'g-head'},el('p',{class:'g-soft',text:names.get(d.group)||d.group}),el('h3',{text:d.name}),el('p',{class:'g-soft',text:num(vs.find(v=>v.id===(p.variant||d.default))?.mass??d.mass,2)+' kg'+(p.on?'':p.damage?.kind==='lost'?' · lost':' · on the floor')+(wearText(p))})),
+  const out=[el('div',{class:'g-head'},el('p',{class:'g-soft',text:names.get(d.group)||d.group}),el('h3',{text:d.name}),el('p',{class:'g-soft',text:weigh(vs.find(v=>v.id===(p.variant||d.default))?.mass??d.mass)+(p.on?'':p.damage?.kind==='lost'?' · lost':' · on the floor')+(wearText(p))})),
    el('div',{class:'g-row'},button('Look closer',()=>focusPart(p)),button(isolate||peek.size||bare?'Show all':'Isolate',()=>{if(peek.size||bare){unhide();moving=dirty=true;draw()}else isolateTo(isolate?null:new Set([p]))}),twin(p.id,parts)?button('Copy to other side',()=>mirror(p)):null)]
   out.push(harmRow(p))
   if(p.on){
@@ -568,7 +734,10 @@ export async function createGarage(host,view,post,noise=null){
    if(missing.length)out.push(el('p',{class:'g-block'},'Sits on ',...missing.slice(0,4).flatMap((x,i)=>[i?', ':'',partLink(x)]),', which '+(missing.length>1?'are':'is')+' off'))
    const n=under(p).size;out.push(button(n?`Fit with ${n} part${n>1?'s':''} under it`:'Fit',()=>putOn(p),{class:n?'':'g-main'}))
   }
-  if(vs.length>1)out.push(el('h4',{text:'Versions'}),el('div',{class:'g-list'},...vs.map(v=>{const on=(p.variant||d.default)===v.id;return el('div',{class:'g-item'},el('div',{},el('b',{text:v.name}),el('small',{text:num(v.mass,2)+' kg'+(v.note?' · '+v.note:'')})),p.on?on?chip(['ok','Fitted']):button('Change',()=>swap(p,v.id),{'aria-label':'Change to '+v.name}):button(missing.length?'Blocked':'Fit',()=>putOn(p,v.id),{disabled:missing.length>0}))})),
+  if(!p.on){const like=[...parts.values()].filter(x=>x.like===p.like&&canFit(x));if(like.length>1&&like.includes(p))out.push(button('Fit all '+like.length+' equal pieces, one by one',()=>fitSet(like)))}
+  if(bench&&p.on&&outside([p]).length)out.push(el('p',{class:'g-soft',text:'In the car it is reached only once '+plural(outside([p]).length,'part')+' around the engine '+(outside([p]).length>1?'are':'is')+' off. The button above does that too.'}))
+  out.push(...gaugePanel(p))
+  if(vs.length>1)out.push(el('h4',{text:'Versions'}),el('div',{class:'g-list'},...vs.map(v=>{const on=(p.variant||d.default)===v.id;return el('div',{class:'g-item'},el('div',{},el('b',{text:v.name}),el('small',{text:weigh(v.mass)+(v.note?' · '+v.note:'')})),p.on?on?chip(['ok','Fitted']):button('Change',()=>swap(p,v.id),{'aria-label':'Change to '+v.name}):button(missing.length?'Blocked':'Fit',()=>putOn(p,v.id),{disabled:missing.length>0}))})),
    p.on&&over.length?el('p',{class:'g-soft',text:'A change takes off '+(over.length>1?'the '+over.length+' parts':'the part')+' in the way and puts '+(over.length>1?'them':'it')+' back at the same torque.'}):null,wanted(p)?el('p',{class:'g-block',text:'The order asks for '+nameOf(p,wanted(p))+'.'}):null)
   if(p.knobs.length)out.push(el('h4',{text:'Adjust'}),...p.knobs.map(knobRow),measured(p))
   if(screw?.part===p){const f=screw,m=mood(f),joint=inspect?.sheet?.joint_forces?.[f.def.joint];out.push(el('div',{class:'g-screw'},el('div',{class:'g-item'},el('b',{text:f.def.name}),chip(m)),el('p',{class:'g-soft',text:`${f.def.thread}, grade ${f.def.grade}, ${f.def.length} mm. Specified torque ${num(f.def.torque)} N·m.`+(f.def.lock&&f.def.lock!=='none'?' Lock: '+say(f.def.lock).toLowerCase()+'.':' No thread lock.')+(joint?' Joint clamp '+num(joint[0]/1000,1)+' kN. The faces start to slide at '+num(joint[1]/1000,1)+' kN of sideways force.':'')}),effect(f)?el('p',{class:'g-block',text:effect(f)}):null,
@@ -578,6 +747,7 @@ export async function createGarage(host,view,post,noise=null){
    out.push(el('h4',{text:'Screws'}),el('div',{class:'g-row'},button('Take all out',()=>bulk(p,true),{disabled:!left}),button('Torque all to spec',()=>bulk(p,false),{disabled:!p.on})),
     el('div',{class:'g-list'},...p.screws.map(f=>el('button',{class:'g-item'+(f===screw?' on':''),'data-screw':f.id,onclick:()=>selectScrew(f)},el('div',{},el('b',{text:f.def.name}),el('small',{text:f.def.thread+' · '+bit(f)+' · '+(f.clamp>0?num(f.torque)+' of ':'')+num(f.def.torque)+' N·m'})),chip(mood(f))))))
   }
+  if(d.sub){const s=nextOf(bench?ENGINE:parts.values())[0];if(s&&!s.parts.includes(p))out.push(el('h4',{text:'What goes on next'}),nextCard(s))}
   return out
  }
  // What this screw does to the car as it is now, in the words of the last inspection.
@@ -598,12 +768,15 @@ export async function createGarage(host,view,post,noise=null){
  }
  const sure=(text,ask,f)=>button(text,e=>{const b=e.target;if(b.dataset.sure)f();else{b.dataset.sure=1;b.textContent=ask;setTimeout(()=>{delete b.dataset.sure;b.textContent=text},3500)}})
  const wearText=p=>typeof p.wear==='number'&&p.wear>.005?' · '+Math.round(p.wear*100)+'% worn':''
+ let regradeTo=null
  function knobRow(a){
   const d=a.def,lock=a.lock&&screws.get(a.lock),tight=locked(lock),off=!a.part?.on,frozen=tight,digits=Math.min(2,(String(d.step||1).split('.')[1]||'').length)
-  const step=n=>setKnob(a,a.value+n*(d.step||1)),range=el('input',{type:'range',min:d.min,max:d.max,step:d.step||1,value:a.value,disabled:frozen,'aria-label':d.name,'data-knob':a.id,oninput:e=>{val.textContent=show(+e.target.value)},onchange:e=>setKnob(a,+e.target.value)})
+  const over=d.bare&&a.part?.on?above(a.part).size:0,step=n=>over?wish(a.value+n*(d.step||1)):setKnob(a,a.value+n*(d.step||1)),wish=v=>{v=+clamp(v,d.min,d.max).toFixed(4);regradeTo=v===a.value?null:[a.id,v];draw()},range=el('input',{type:'range',min:d.min,max:d.max,step:d.step||1,value:a.value,disabled:frozen,'aria-label':d.name,'data-knob':a.id,oninput:e=>{val.textContent=show(+e.target.value)},onchange:e=>over?wish(+e.target.value):setKnob(a,+e.target.value)}),wanted_=over&&regradeTo?.[0]===a.id?regradeTo[1]:null
+  if(wanted_!=null)range.value=wanted_
   const show=v=>num(v,Math.max(digits,0)).replace('-','−')+units(d,v),val=el('strong',{text:show(a.value)})
   return el('div',{class:'g-knob'+(a===knob?' on':'')},el('div',{class:'g-item'},el('button',{class:'g-link',text:d.name,onclick:()=>selectKnob(a)}),val),
    el('div',{class:'g-turn'},button('–',()=>step(-1),{disabled:frozen||a.value<=d.min,'aria-label':'Less: '+d.name}),range,button('+',()=>step(1),{disabled:frozen||a.value>=d.max,'aria-label':'More: '+d.name})),
+   over?el('div',{class:'g-row'},wanted_!=null?button('Fit '+show(wanted_)+': '+plural(over,'part')+' off and on again',()=>{regradeTo=null;regrade(a,wanted_)}):el('span',{class:'g-soft',text:'To change it, '+(over>1?over+' parts':'one part')+' above must come off.'})):null,
    lock&&!off?el('p',{class:tight?'g-lock':'g-lock free'},el('button',{class:'g-link',text:lock.def.name,onclick:()=>selectScrew(lock)}),tight?' is tight. ':a.def.kind==='thread'?' is loose. This setting creeps while you drive. ':' is loose. ',button(tight?'Loosen it':'Tighten it',()=>send(tight?[{op:'turn',id:lock.id,tool:pickTool(lock,lock.torque).id,turns:-Math.max(.5,lock.turns-lock.def.turns+.35)}]:inOps(lock),{back:[undoScrew(lock)]}))):null,off&&!frozen?el('p',{class:'g-soft',text:'Off the car'}):null,task?.set.has(a.id)&&Math.abs(task.set.get(a.id)-a.value)>1e-6?el('p',{class:'g-lock'},'The order asks for '+show(task.set.get(a.id))+'. ',button('Set it',()=>send(unlocked(a,task.set.get(a.id)),{back:unlocked(a,a.value)}))):null)
  }
  function problems(max=99){
@@ -638,16 +811,71 @@ export async function createGarage(host,view,post,noise=null){
   const facts=l=>{const o=el('dl',{class:'g-facts'});for(const [n,v] of l)o.append(el('dt',{text:n}),el('dd',{text:v}));return o}
   const whole=l=>facts(l.filter(([k])=>k in sheet).map(([k,n,u,m=1,d=0,i=0])=>[n,value(k,i,m,d)+(u?' '+u:'')]))
   const axle=l=>l.filter(([,k])=>k in sheet).map(([n,k,k2,m=1,d=0])=>[n,value(k,0,m,d),k2?value(k2,0,m,d):value(k,1,m,d)])
+  out.push(...agentPanel(),...stepsPanel())
   if(Object.keys(sheet).length)out.push(el('h4',{text:'Each corner'}),table(['FL','FR','RL','RR'],corner(CORNERS)),el('h4',{text:'Each axle'}),
    table(['Front','Rear'],axle([['Ride height (mm)','ride_front','ride_rear',1e3,1],['Downforce at 250 km/h (N)','downforce_250'],['Roll stiffness (N·m/°)','roll_stiffness'],['Roll centre height (mm)','roll_centre',0,1e3],['Track (mm)','track',0,1e3]])),
    el('h4',{text:'Whole car'}),whole([['total_mass','Mass','kg'],['front_share','Weight on front','%',100,1],['cross_share','Cross weight','%',100,1],['left_share','Weight on left','%',100,1],['brake_front','Brake force at front','%',100,1],['roll_share','Roll stiffness at front','%',100,1],['cg','Centre of mass height','mm',1e3,0,1],['power_kw','Power at the crank','kW'],['torque_nm','Torque at the crank','N·m'],['drag_area','Drag area','m²',1,2],['fuel_litres','Fuel','L',1,1]]))
   if(sheet.gear_speed)out.push(el('h4',{text:'Top speed in each gear (km/h)'}),table(sheet.gear_speed.map((_,i)=>i+1),[['',...sheet.gear_speed.map((_,i)=>value('gear_speed',i,1,0))]]))
   const fine=corner(FINE);if(fine.length)out.push(el('details',{class:'g-more'},el('summary',{text:'Suspension geometry and rates'}),table(['FL','FR','RL','RR'],fine)))
   out.push(el('h4',{text:'Service'}),el('p',{class:'g-soft',text:'Replaces worn and damaged parts, refits what is missing, and tightens every screw to its torque. Adjustments stay as they are.'}),el('div',{class:'g-row'},button('Service the car',()=>job({op:'service',scope:'all'})),
+   sure('Take it all apart','Every part on the floor?',()=>{undo.length=0;done=null;send([{op:'strip'}])}),
    sure('Back to factory build','Discard all my work?',()=>{undo.length=0;done=null;send([{op:'reset'}])})),
    done?.work.length?workList(done):null)
   out.push(...buildsPanel());return out
  }
+ /* ---------- an agent as mechanic ---------- */
+ let invited=null
+ function agentPanel(){
+  const copy=(t,name)=>button('Copy '+name,async e=>{const b=e.target;try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch{b.textContent='Select the text to copy it'}setTimeout(()=>{b.textContent='Copy '+name},2200)})
+  const line=(name,text,what)=>[el('b',{text:name}),el('code',{class:'g-code',tabindex:0,text}),el('div',{class:'g-row'},copy(text,what))],quote=x=>/[^\w./-]/.test(x)?"'"+x.replaceAll("'","'\\''")+"'":x
+  const run=invited&&quote(invited.python)+' '+quote(invited.program)
+  return [el('h4',{text:'Agent mechanic'}),el('p',{class:'g-soft',text:'An AI agent on this computer can take this car apart, build it up, tune it and test drive it. You see every step here. Its key opens only this garage.'}),
+   el('div',{class:'g-row'},button(invited?'New key':'Let an agent in',async()=>{try{invited=await post({op:'grant'});agents=invited.agents;nextNews=0;draw()}catch(e){note(e.message,'bad')}}),
+    agents?sure(agents>1?'Send '+agents+' agents away':'Send the agent away','Its key stops working. Sure?',async()=>{try{await post({op:'revoke'});agents=0;invited=null;said='';drawAgent();draw()}catch(e){note(e.message,'bad')}}):null),
+   ...(invited?[el('p',{class:'g-soft',text:'This key is shown once.'}),...line('Key',invited.key,'key'),...line('Claude Code',`claude mcp add slipstream -e SLIPSTREAM_KEY=${invited.key} -- ${run}`,'command'),
+    ...line('A local model with tool calls',`SLIPSTREAM_KEY=${invited.key} ${run} ask http://127.0.0.1:8080/v1 MODEL "Build me a car for the rain"`,'command')]:[])]
+ }
+ /* ---------- body and paint ---------- */
+ let picking=null,side_='paint',unfolded=''
+ const same=c=>book.paint.keys.every(k=>(c[k]??null)===(coat[k]??null)),titled=(list,id)=>book.paint[list].find(x=>x.id===id)
+ const paintText=c=>[titled('finishes',c.finish||'metallic').name.toLowerCase(),c.base||'standard colour',c.pattern&&titled('patterns',c.pattern).name.toLowerCase(),c.number!=null&&'number '+c.number,c.name&&'“'+c.name+'”'].filter(Boolean).join(', ')
+ const tryOn=o=>{if(repaint(Object.fromEntries(Object.entries({...coat,...o}).filter(([,v])=>v!=null&&v!==''))))restyle();moving=true}
+ async function paintIt(o){
+  tryOn(o);const r=await send([{op:'paint',...o}],{quiet:true,back:[{op:'paint',...Object.fromEntries(Object.keys(o).map(k=>[k,coat[k]??null]))}]});if(!r||r.error)tryOn({})
+ }
+ const COLOURS=[['#c8102e','Red'],['#e8590c','Orange'],['#f2b705','Yellow'],['#0b6b3a','Green'],['#1f5fe0','Blue'],['#12284c','Navy'],['#6a2bb8','Violet'],['#f4f5f6','White'],['#8a9096','Silver'],['#15171a','Black']]
+ function colourRow(key,name,hint,usual){
+  const set=coat[key],input=el('input',{type:'color',value:set||usual,'aria-label':name,onclick:e=>{picking=e.target},oninput:e=>{picking=e.target;tryOn({[key]:e.target.value})},onchange:e=>{picking=null;paintIt({[key]:e.target.value})},onblur:()=>{if(picking){picking=null;draw()}}})
+  return el('div',{class:'g-item g-paint'},el('div',{},el('b',{text:name}),el('small',{text:set||hint})),set?button('Standard',()=>paintIt({[key]:null}),{'aria-label':'Standard '+name.toLowerCase()}):null,input)
+ }
+ const choice=(name,list,now,key)=>[el('h4',{text:name}),el('div',{class:'g-row',role:'group','aria-label':name},...book.paint[list].map(x=>button(x.name,()=>paintIt({[key]:x.id}),{'aria-pressed':String(x.id===now)}))),el('p',{class:'g-soft',text:titled(list,now).note+(titled(list,now).mass?'. '+num(titled(list,now).mass,1)+' kg for the whole car.':'.')})]
+ function paintPart(){
+  const field=(key,name,o)=>el('label',{class:'g-item g-paint'},el('b',{text:name}),el('input',{type:'text',value:coat[key]??'','aria-label':name,onkeydown:e=>{if(e.key==='Enter')e.target.blur()},onchange:e=>{const v=e.target.value.trim();paintIt({[key]:v||null})},onblur:()=>draw(),...o}))
+  return [colourRow('base','Colour','The race gives you one until you choose','#1f5fe0'),
+   el('div',{class:'g-swatches',role:'group','aria-label':'Colours'},...COLOURS.map(([c,n])=>{const b=button('',()=>paintIt({base:c}),{'aria-label':n,title:n,'aria-pressed':String(coat.base===c)});b.style.setProperty('--c',c);return b})),
+   ...choice('Finish','finishes',coat.finish||'metallic','finish'),...choice('Pattern','patterns',coat.pattern||'plain','pattern'),
+   colourRow('second','Second colour',coat.pattern||coat.finish==='pearl'?'Chosen to stand out':'For patterns and pearl','#f2f3f4'),
+   el('h4',{text:'Signs'}),field('number','Start number',{inputmode:'numeric',maxlength:3,placeholder:'None'}),field('name','Team name',{maxlength:book.paint.longest,placeholder:'None'}),el('p',{class:'g-soft',text:'Everyone in the race sees them.'}),
+   el('h4',{text:'Wheels'}),colourRow('rims','Rims','As the maker finished them','#17181b'),colourRow('calipers','Calipers','As the maker finished them','#d8a800'),
+   Object.keys(coat).length?sure('Back to the paint of delivery','Take the paint off?',()=>paintIt(Object.fromEntries(book.paint.keys.map(k=>[k,null])))):null]
+ }
+ // Where the camera goes for a panel: yaw and pitch.
+ const SHELL=[['Nose',/^front_clam$/,.5,.42],['Tail',/^rear_clam$/,2.2,.3],['Front arches',/^arch\.f/,.8,.14],['Rear arches',/^arch\.r/,2.3,.14],['Doors',/^door\./,1.5,.1],['Roof',/^roof$/,.7,.6],['Dorsal fin',/^fin$/,2.1,.4],['Mirrors',/^mirror\./,.8,.2],['Front rims and tyres',/^rim\.f/,1.1,.08],['Rear rims and tyres',/^rim\.r/,2.0,.08],
+  ['Splitter',/^splitter$/,.4,.3],['Dive planes',/^canard/,.6,.14],['Front wing vents',/^vents$/,.4,.6],['Side skirts',/^skirt/,1.2,.12],['Rear wing',/^wing$/,2.5,.3],['Wing end plates',/^endplate/,2.2,.2],['Gurney flap',/^gurney$/,2.8,.3],['Diffuser',/^diffuser$/,2.8,.05]].map(([name,r,yaw,pitch])=>({name,yaw,pitch,parts:[...parts.values()].filter(p=>r.test(p.id))})).filter(x=>x.parts.length&&x.parts[0].def.variants?.length>1)
+ function shellPart(){
+  const s=inspect?.sheet,old=before,fact=(name,f,u,d)=>{if(!s)return [];const now=num(f(s),d),was=old?num(f(old),d):now;return [el('dt',{text:name}),el('dd',{},now+' '+u,was!==now?el('small',{text:' was '+was}):null)]}
+  return [s?el('dl',{class:'g-facts'},...fact('Mass',x=>x.total_mass,'kg',1),...fact('Drag area',x=>x.drag_area,'m²',3),...fact('Front downforce at 250 km/h',x=>x.downforce_250[0],'N',0),...fact('Rear downforce at 250 km/h',x=>x.downforce_250[1],'N',0)):null,
+   ...(inspect?.problems.length?problems(3):[]),
+   el('div',{},...SHELL.map(x=>{
+    const now=new Set(x.parts.map(p=>p.on?p.variant||p.def.default:'')),d=x.parts[0].def,off=x.parts.some(p=>!p.on),only=now.size===1&&!off?[...now][0]:null
+    return el('details',{class:'g-more g-shell',...(unfolded===x.name?{open:true}:{}),ontoggle:e=>{if(e.target.open&&unfolded!==x.name){unfolded=x.name;unhide();frameCar();want.yaw=x.yaw;want.pitch=x.pitch;draw()}else if(!e.target.open&&unfolded===x.name)unfolded=''}},
+     el('summary',{},x.name,el('small',{text:off?'Off the car':only?d.variants.find(v=>v.id===only).name:'Mixed'})),
+     el('div',{class:'g-list'},...d.variants.map(v=>el('div',{class:'g-item'},el('div',{},el('b',{text:v.name}),el('small',{text:num(x.parts.reduce((n,p)=>n+(p.def.variants.find(w=>w.id===v.id)?.mass||0),0),2)+' kg'+(v.note?' · '+v.note:'')})),v.id===only?chip(['ok','Fitted']):off?null:button('Change',()=>swap(x.parts,v.id),{'aria-label':'Change '+x.name.toLowerCase()+' to '+v.name})))),
+     off?button('Fit what is missing',fitAll):null)
+   }))]
+ }
+ function bodyPanel(){return [el('div',{class:'g-row g-switch',role:'group','aria-label':'Body and paint'},...[['paint','Paint'],['shell','Shell']].map(([id,t])=>button(t,()=>{side_=id;draw()},{'aria-pressed':String(side_===id)}))),...(side_==='paint'?paintPart():shellPart())]}
+
  /* ---------- builds and workshop orders ---------- */
  // An order lists what a build changes on this car. The crew can do it, or the owner ticks it off part by part.
  let mine=[],shown=null,task=null
@@ -666,10 +894,11 @@ export async function createGarage(host,view,post,noise=null){
  function endOrder(){task=null;try{localStorage.removeItem('garageOrder')}catch{}if(tab==='order')tab='car';draw()}
  const crew=b=>job({op:'build',...(b.own?{own:b.own}:{id:b.id})}).then(ok=>{if(ok){shown=null;if(task)endOrder();draw()}})
  function changes(plan){
-  const n=plan.parts.reduce((n,x)=>n+x.ids.length,0),k=plan.adjusters.reduce((n,x)=>n+x.ids.length,0),t=plan.torques.reduce((n,x)=>n+x.count,0),s=plan.sheet,row=(name,key,u,m=1,d=0,f=x=>x)=>{const [a,b]=s[key]||[];if(a==null||b==null)return null;const x=num(f(a)*m,d),y=num(f(b)*m,d);return x===y?null:[el('dt',{text:name}),el('dd',{},y+' '+u,el('small',{text:' now '+x}))]}
-  if(!n&&!k&&!t)return [el('p',{class:'g-soft',text:'This car already matches.'})]
+  const n=plan.parts.reduce((n,x)=>n+x.ids.length,0),k=plan.adjusters.reduce((n,x)=>n+x.ids.length,0),t=plan.torques.reduce((n,x)=>n+x.count,0),c=plan.paint,s=plan.sheet,row=(name,key,u,m=1,d=0,f=x=>x)=>{const [a,b]=s[key]||[];if(a==null||b==null)return null;const x=num(f(a)*m,d),y=num(f(b)*m,d);return x===y?null:[el('dt',{text:name}),el('dd',{},y+' '+u,el('small',{text:' now '+x}))]}
+  if(!n&&!k&&!t&&!c)return [el('p',{class:'g-soft',text:'This car already matches.'})]
   const list=(title,rows,open)=>rows.length?el('details',{class:'g-more',...(open?{open:true}:{})},el('summary',{text:title}),el('ul',{class:'g-changes'},...rows)):null
   return [el('dl',{class:'g-facts'},...[row('Mass','total_mass','kg'),row('Power','power_kw','kW'),row('Torque','torque_nm','N·m'),row('Downforce at 250 km/h','downforce_250','N',1,0,x=>x[0]+x[1]),row('Brake force at front','brake_front','%',100,1),row('Fuel','fuel_litres','L',1,1)].filter(Boolean).flat()),
+   c?el('p',{},el('b',{text:'Paint: '}),paintText(c[0])+' → '+paintText(c[1])):null,
    list(plural(n,'part')+' to change',plan.parts.map(x=>el('li',{},el('b',{text:every(x.name,x.ids.length)}),el('span',{text:x.old+' → '+x.new}),x.why?el('small',{text:x.why}):null)),true),
    list(plural(k,'adjuster')+' to set',plan.adjusters.map(x=>el('li',{},el('b',{text:every(x.name,x.ids.length)}),el('span',{text:reading(x.old,x.unit)+' → '+reading(x.new,x.unit)}),x.why?el('small',{text:x.why}):null))),
    list(plural(t,'screw')+' to torque',[true,false].flatMap(own=>{const l=plan.torques.filter(x=>x.own===own);return l.length?[el('li',{class:'g-soft',text:own?'On the changed parts':'On parts that come off to reach them, back to the same torque'}),...l.map(x=>el('li',{},el('b',{text:x.name+(x.count>1?' × '+x.count:'')}),el('span',{text:num(x.torque)+' N·m'})))]:[]}))].filter(Boolean)
@@ -677,7 +906,7 @@ export async function createGarage(host,view,post,noise=null){
  function buildRow(b){
   const open=shown?.key===(b.id||b.own);return el('div',{},el('div',{class:'g-item'},el('div',{},el('b',{text:b.name}),b.note?el('small',{text:b.note}):null),button(open?'Close':'See the order',()=>look_(b),{'aria-expanded':String(open),'aria-label':(open?'Close: ':'See the order: ')+b.name})),
    open?el('div',{class:'g-order'},b.cost?.length?el('div',{class:'g-block'},el('b',{text:'What it costs you'}),el('ul',{class:'g-problems'},...b.cost.map(x=>el('li',{text:x})))):null,...changes(shown.plan),
-    shown.plan.parts.length+shown.plan.adjusters.length+shown.plan.torques.length?el('div',{class:'g-row'},sure('The crew does it'+(shown.plan.seconds?' in '+span(shown.plan.seconds):''),'Change the car?',()=>crew(b)),button('I do it by hand',()=>byHand({...b,plan:shown.plan}))):null,
+    shown.plan.parts.length+shown.plan.adjusters.length+shown.plan.torques.length||shown.plan.paint?el('div',{class:'g-row'},sure('The crew does it'+(shown.plan.seconds?' in '+span(shown.plan.seconds):''),'Change the car?',()=>crew(b)),button('I do it by hand',()=>byHand({...b,plan:shown.plan}))):null,
     b.own?el('div',{class:'g-row'},sure('Delete this build','Delete it?',async()=>{try{mine=(await post({op:'drop',name:b.own})).mine;shown=null;draw()}catch(e){note(e.message,'bad')}})):null):null)
  }
  function buildsPanel(){
@@ -691,25 +920,108 @@ export async function createGarage(host,view,post,noise=null){
   const o=task,line=(ok,name,text,why,go)=>el('li',{class:ok?'done':''},el('button',{class:'g-link',text:(ok?'✓ ':'')+name,onclick:go}),el('span',{text}),!ok&&why?el('small',{text:why}):null)
   const ps=o.plan.parts.map(x=>{const left=x.ids.filter(i=>{const p=parts.get(i);return !p.on||(p.variant||p.def.default)!==x.variant});return {left:left.length,n:x.ids.length,el:line(!left.length,every(x.name,x.ids.length),x.new+(left.length&&left.length<x.ids.length?' · '+left.length+' to go':''),x.why,()=>select(parts.get(left[0]||x.ids[0]),{go:true}))}})
   const ks=o.plan.adjusters.map(x=>{const left=x.ids.filter(i=>Math.abs(knobs.get(i).value-x.new)>1e-6);return {left:left.length,n:x.ids.length,el:line(!left.length,every(x.name,x.ids.length),reading(x.new,x.unit)+(left.length&&left.length<x.ids.length?' · '+left.length+' to go':''),x.why,()=>{const k=knobs.get(left[0]||x.ids[0]);select(k.part,{go:true});selectKnob(k)})}})
-  const sum=l=>l.reduce((a,x)=>[a[0]+x.n-x.left,a[1]+x.n],[0,0]),[a,A]=sum(ps),[b_,B]=sum(ks),slack=[...screws.values()].filter(f=>f.part?.on&&mood(f)[0]!=='ok'),off=[...parts.values()].filter(p=>!p.on),all=a===A&&b_===B&&!slack.length&&!off.length
+  const sum=l=>l.reduce((a,x)=>[a[0]+x.n-x.left,a[1]+x.n],[0,0]),[a,A]=sum(ps),[b_,B]=sum(ks),slack=[...screws.values()].filter(f=>f.part?.on&&mood(f)[0]!=='ok'),off=[...parts.values()].filter(p=>!p.on),dry=!o.plan.paint||same(o.plan.paint[1]),all=dry&&a===A&&b_===B&&!slack.length&&!off.length
   return [el('h3',{text:'Order: '+o.name}),el('p',{class:'g-soft',text:all?'Finished. Every part, setting and torque matches the order.':`${a} of ${A} parts, ${b_} of ${B} settings. ${slack.length?plural(slack.length,'screw')+' not at the specified torque.':'Every fitted screw is at its torque.'}`}),
    all?button('Close the order',endOrder,{class:'g-main'}):el('div',{class:'g-row'},sure('The crew finishes it','Change the car?',()=>crew(o)),sure('Drop the order','Drop it? The car stays as it is',endOrder)),all?null:todo(),
+   dry?null:el('ul',{class:'g-changes'},line(false,'Paint',paintText(o.plan.paint[1]),'',()=>paintIt(o.plan.paint[1]))),
    ps.length?el('h4',{text:'Parts'}):null,ps.length?el('ul',{class:'g-changes'},...ps.sort((x,y)=>!x.left-!y.left).map(x=>x.el)):null,ks.length?el('h4',{text:'Settings'}):null,ks.length?el('ul',{class:'g-changes'},...ks.sort((x,y)=>!x.left-!y.left).map(x=>x.el)):null,
    off.length||slack.length?el('h4',{text:'To finish'}):null,el('ul',{class:'g-changes'},...off.slice(0,12).map(p=>line(false,p.def.name,'Off the car','',()=>select(p,{go:true}))),...[...new Set(slack.map(f=>f.part))].slice(0,12).map(p=>line(false,p.def.name,plural(p.screws.filter(f=>mood(f)[0]!=='ok').length,'screw')+' to torque','',()=>select(p,{go:true}))))].filter(Boolean)
  }
  function groupRow(g){
   const list=[...parts.values()].filter(p=>p.def.group===g.id),bad=list.reduce((n,p)=>n+p.screws.filter(f=>p.on&&mood(f)[0]!=='ok').length,0),off=list.filter(p=>!p.on).length
-  return el('div',{class:'g-item'},el('button',{class:'g-link',text:g.name,onclick:()=>{query='';shownGroup=g.id;tab='parts';open_();draw()}}),el('small',{text:off?off+' off':bad?bad+' loose':list.length+' parts'}),button('Isolate',()=>{isolateTo(new Set(list));const b=new T.Box3();for(const p of list)if(p.on)b.expandByPoint(p.at);if(!b.isEmpty())focus(b.getCenter(V()).add(car.position),Math.max(.9,b.getSize(V()).length()*1.7))}))
+  return el('div',{class:'g-item'},el('button',{class:'g-link',text:g.name,onclick:()=>{query='';shownGroup=g.id;tab='parts';open_();draw()}}),el('small',{text:off&&list.some(p=>p.def.sub)?(list.length-off)+' of '+list.length:off?off+' off':bad?bad+' loose':list.length+' parts'}),button('Isolate',()=>{isolateTo(new Set(list));const b=new T.Box3();for(const p of list)if(p.on)b.expandByPoint(p.at);if(!b.isEmpty())focus(out(b.getCenter(V())),Math.max(.9,b.getSize(V()).length()*1.7))}))
+ }
+ // ---------- the engine on its stand ----------
+ const outside=set=>{const l=new Set();for(const p of set)if(p.on)for(const x of above(p))if(!ENGINE.has(x))l.add(x);return [...l]}
+ const VERB={screws:'Tighten',fit:'Fit'}
+ function nextCard(s){
+  const n=s.parts.length,one=s.parts[0],m=s.screws.length,name=called(s.parts)
+  // What this step closes up: it has to be read, and right, before.
+  const ids=new Set(s.parts.map(p=>p.id)),last=s.kind==='fit'?[...gauges.values()].filter(g=>(g.off||[]).some(i=>ids.has(i))&&canRead(g)):[],unread=last.filter(g=>readings.get(g.id)?.old!==false),wrong=last.filter(g=>readings.get(g.id)?.old===false&&!readings.get(g.id).ok)
+  return el('div',{class:'g-next','data-next':s.key},el('b',{text:VERB[s.kind]+': '+name+(n>1?' × '+n:'')}),el('small',{text:(one.def.sub||names.get(one.def.group))+(s.kind==='screws'?' · '+plural(m,'screw')+' to the specified torque':needs(one).length?' · on '+needs(one).slice(0,2).map(x=>x.def.name.toLowerCase()).join(' and '):'')}),
+   wrong.length?el('p',{class:'g-block'},plural(wrong.length,'reading')+' out of range, and out of reach after this step: ',partLink(parts.get(wrong[0].part)),wrong.length>1?' and '+(wrong.length-1)+' more.':'.'):unread.length?el('p',{class:'g-block',text:'Measure first: '+[...new Set(unread.map(g=>g.name.split(',')[0].toLowerCase()))].join(', ')+(unread.length>1?' × '+unread.length:'')+'. It is out of reach after this step.'}):null,
+   el('div',{class:'g-row'},button('Show me',()=>{chosen=s.key;lookAt(s.parts)}),s.kind==='fit'?button(n>1?'Fit one':'Fit',()=>fitSet([one]),{class:n>1?'':'g-main'}):null,s.kind==='fit'?n>1?button('Fit all '+n+', one by one',()=>fitSet(s.parts),{class:'g-main'}):null:button(m>1?'Tighten all '+m:'Tighten it',()=>tightenSet(s.screws),{class:'g-main'})))
+ }
+ let chosen='',more=false
+ function nextPanel(scope){
+  const l=nextOf(scope);if(!l.length)return []
+  const s=l.find(x=>x.key===chosen)||l[0],rest=l.filter(x=>x!==s),few=more?rest:rest.slice(0,4)
+  return [el('h4',{text:'What goes on next'}),nextCard(s),rest.length?el('div',{class:'g-list'},...few.map(x=>el('button',{class:'g-item',onclick:()=>{chosen=x.key;lookAt(x.parts)}},el('div',{},el('b',{text:VERB[x.kind]+': '+called(x.parts)+(x.parts.length>1?' × '+x.parts.length:'')}),el('small',{text:x.parts[0].def.sub||names.get(x.parts[0].def.group)}))))):null,
+   rest.length>4?button(more?'Show fewer':'Show '+(rest.length-4)+' more that can be done now',()=>{more=!more;draw()}):null]
+ }
+ const WHO=[['you','you'],['agent','agent'],['crew','crew']],WORK=[['fitted','Parts fitted'],['removed','Parts taken off'],['tightened','Screws tightened'],['turns','Turns of a screw'],['measured','Measurements'],['adjusted','Settings changed']]
+ function stepsPanel(){
+  const sum=k=>WHO.reduce((n,[w])=>n+(steps[w]?.[k]||0),0),total=['fitted','removed','tightened','measured','adjusted'].reduce((n,k)=>n+sum(k),0)
+  return [el('h4',{text:'Work on this build'}),el('p',{class:'g-soft',text:total?num(total)+' steps since the car was delivered or last taken apart.':'Nothing has been done since the car was delivered or last taken apart.'}),
+   total?el('dl',{class:'g-facts'},...WORK.filter(([k])=>sum(k)).flatMap(([k,name])=>{const by=WHO.filter(([w])=>steps[w]?.[k]);return [el('dt',{text:name}),el('dd',{},num(sum(k),0),by.length>1||by[0][0]!=='you'?el('small',{text:' '+by.map(([w,t])=>t+' '+num(steps[w][k],0)).join(', ')}):null)]})):null]
+ }
+ function enginePanel(){
+  const on=[...ENGINE].filter(p=>p.on).length,out=outside(ENGINE),bolts=out.reduce((n,p)=>n+loosenAll(p).length,0),l=[...ENGINE].flatMap(p=>[...gauges.values()].filter(g=>g.part===p.id))
+  return [el('div',{class:'g-head'},el('h3',{text:'Engine on the stand'}),el('p',{class:'g-soft',text:on+' of '+ENGINE.size+' parts are fitted. Only the view changes: in your car nothing moves until you do a step.'}),bar(on/ENGINE.size)),
+   out.length?el('p',{class:'g-block'},'In the car, ',...out.slice(0,3).flatMap((x,i)=>[i?', ':'',partLink(x)]),(out.length>3?' and '+(out.length-3)+' more':'')+(out.length>1?' are':' is')+' still bolted to the engine. A part under them comes off only after they do.'):null,
+   out.length?button(`Free the engine: ${plural(out.length,'part')}, ${plural(bolts,'screw')}`,()=>takeOff(out)):null,
+   ...nextPanel(ENGINE),waits(),...toRead(l),...stepsPanel(),el('h4',{text:'All engine parts'}),stages([...ENGINE])]
+ }
+ // What cannot go on yet although nothing in the engine is left to do.
+ const waits=()=>{
+  if(nextOf(ENGINE).length)return null;const l=[...ENGINE].filter(p=>!p.on);if(!l.length)return null
+  const for_=[...new Set(l.flatMap(p=>[...under(p)]).filter(x=>!ENGINE.has(x)))];return el('p',{class:'g-block'},...l.slice(0,3).flatMap((p,i)=>[i?', ':'',partLink(p)]),(l.length>3?' and '+(l.length-3)+' more':'')+(l.length>1?' wait':' waits')+' for '+(for_.length>1?'parts':'a part')+' outside the engine: ',...for_.slice(0,3).flatMap((p,i)=>[i?', ':'',partLink(p)]),for_.length>3?' and '+(for_.length-3)+' more.':'.')
+ }
+ const bar=x=>{const b=el('div',{class:'g-bar'});b.style.setProperty('--x',(x*100).toFixed(1)+'%');return b}
+ // ---------- measuring ----------
+ const mm=(g,v)=>num(v,(String(g.step||.01).split('.')[1]||'').length).replace('-','−')+units(g,v),verdict=r=>r.old?['out','Read before the last change']:r.ok?['ok','In range']:['warn',r.value<r.low?'Below the range':'Above the range']
+ const blocked=g=>{const x=(g.on||[]).map(i=>parts.get(i)).find(p=>!p?.on),y=(g.off||[]).map(i=>parts.get(i)).find(p=>p?.on);return y?'Take off '+y.def.name.toLowerCase()+' first':x?'Fit '+x.def.name.toLowerCase()+' first':canRead(g)?'':'Fit '+parts.get(g.part).def.name.toLowerCase()+' first'}
+ const readAll=l=>send(l.map(g=>({op:'measure',id:g.id})),{quiet:true}).then(r=>{if(r&&!r.error&&l.length>1){const bad=l.filter(g=>readings.get(g.id)?.ok===false).length;note(plural(l.length,'measurement')+(bad?', '+bad+' out of range':', all in range'))}draw()})
+ function toRead(l){
+  const by=new Map();for(const g of l)if(canRead(g)){const k=g.id.split('.')[0]+g.tool;by.set(k,[...(by.get(k)||[]),g])}if(!by.size)return []
+  return [el('h4',{text:'Can be measured now'}),el('div',{class:'g-list'},...[...by.values()].map(l=>{const done=l.filter(g=>readings.get(g.id)?.old===false),bad=done.filter(g=>!readings.get(g.id).ok),first=bad[0]
+   return el('div',{class:'g-item g-wrap'},el('div',{},el('b',{text:l[0].name.split(',')[0]+(l.length>1?' × '+l.length:'')}),el('small',{text:l[0].tool+' · '+(done.length?done.length+' read'+(bad.length?', '+bad.length+' out of range':', all in range'):'not read yet')})),first?button('See the first',()=>select(parts.get(first.part),{go:true})):null,button(l.length>1?'Measure all':'Measure',()=>readAll(l)))}))]
+ }
+ function gaugePanel(p){
+  const l=[...gauges.values()].filter(g=>g.part===p.id||g.change&&knobs.get(g.change)?.part===p);return l.length?[el('h4',{text:'Measure'}),...l.map(gaugeCard)]:[]
+ }
+ function gaugeCard(g){
+  const r=readings.get(g.id),no=blocked(g),low=r?.low??g.low,high=r?.high??g.high,k=knobs.get(g.change),span=high-low||1,from=Math.min(low-span,r?r.value-span*.2:low),to=Math.max(high+span,r?r.value+span*.2:high),x=v=>((v-from)/(to-from)*100).toFixed(1)+'%'
+  const scale=el('div',{class:'g-scale','aria-hidden':'true'},el('i',{}),r?el('b',{}):null);scale.style.setProperty('--a',x(low));scale.style.setProperty('--b',x(high));if(r)scale.style.setProperty('--v',x(r.value));scale.dataset.k=r?verdict(r)[0]:''
+  const out=[el('div',{class:'g-item'},el('b',{text:g.name}),el('strong',{text:r?mm(g,r.value):'–'})),scale,el('p',{class:'g-soft',text:'Target '+mm(g,low)+' to '+mm(g,high)+' · '+g.tool}),r?chip(verdict(r)):null,g.effect?el('p',{class:'g-soft',text:g.effect}):null,
+   el('div',{class:'g-row'},button(r?'Measure again':'Measure',()=>readAll([g]),{disabled:!!no}),no?el('span',{class:'g-soft',text:no}):null)]
+  if(r&&!r.old&&k&&g.gain){
+   // What the sizes next to the best one would read.
+   const d=k.def,s=d.step||1,best=clamp(Math.round((k.value+((low+high)/2-r.value)/g.gain-d.min)/s),0,Math.round((d.max-d.min)/s)),n=above(k.part).size,sizes=[...new Set([-2,-1,0,1,2].map(i=>clamp(best+i,0,Math.round((d.max-d.min)/s))))].map(i=>+(d.min+i*s).toFixed(4)),size=v=>num(v,(String(s).split('.')[1]||'').length)+units(d,v)
+   out.push(el('p',{},el('b',{text:d.name.split(',')[0]}),' now '+size(k.value)+'. Another size would read:'),el('div',{class:'g-list'},...sizes.map(v=>{const read=r.value+(v-k.value)*g.gain,good=read>=low-1e-9&&read<=high+1e-9;return el('div',{class:'g-item'},el('div',{},el('b',{text:size(v)}),el('small',{text:'about '+mm(g,read)})),v===k.value?chip([good?'ok':'warn','Fitted']):good?button('Fit',()=>regrade(k,v,[{op:'measure',id:g.id}]),{disabled:!k.part?.on||k.lock&&locked(screws.get(k.lock)),'aria-label':'Fit '+size(v)}):chip(['out','Out of range']))})),
+    n&&d.bare?el('p',{class:'g-soft',text:'A change takes off the '+(n>1?n+' parts':'part')+' above and puts '+(n>1?'them':'it')+' back at the same torque.'}):null,k.lock&&locked(screws.get(k.lock))?el('p',{class:'g-lock',text:screws.get(k.lock).def.name+' is tight. Loosen it first.'}):null)
+  }else if(r&&!r.ok&&!g.change)out.push(el('p',{class:'g-soft',text:'It cannot be adjusted. Fit a new part.'}))
+  return el('div',{class:'g-gauge'},...out)
+ }
+ // ---------- long lists ----------
+ // Only the rows in view are in the page. A row that has the focus stays until it loses it.
+ const ROW=54
+ function long(rows){const box=el('div',{class:'g-long',role:'group'});box.live=new Map();box.set=l=>{box.rows=l;box.style.height=l.length*ROW+'px';for(const e of box.live.values())e.remove();box.live.clear();fill(box)};box.rows=rows;box.style.height=rows.length*ROW+'px';return box}
+ function fill(box){
+  if(!box.isConnected||!box.rows)return;const y=ui.body.getBoundingClientRect().top-box.getBoundingClientRect().top,from=clamp(Math.floor(y/ROW)-5,0,box.rows.length),to=clamp(Math.ceil((y+ui.body.clientHeight)/ROW)+5,0,box.rows.length)
+  for(const [i,e] of box.live)if((i<from||i>=to)&&!e.contains(document.activeElement)){e.remove();box.live.delete(i)}
+  let ref=box.firstChild;for(let i=from;i<to;i++){let e=box.live.get(i);if(!e){e=box.rows[i]();e.style.top=i*ROW+'px';e.dataset.row=i;box.live.set(i,e);while(ref&&+ref.dataset.row<i)ref=ref.nextSibling;box.insertBefore(e,ref)}else ref=e.nextSibling}
+ }
+ const fillAll=()=>{for(const b of ui.body.querySelectorAll('.g-long'))fill(b)}
+ ui.body.addEventListener('scroll',fillAll,{passive:true})
+ const partRow=p=>el('button',{class:'g-item'+(p===selected?' on':''),onclick:()=>select(p,{go:true})},el('div',{},el('b',{text:p.def.name}),el('small',{text:(p.def.sub||names.get(p.def.group)||'')+(p.screws.length?' · '+plural(p.screws.length,'screw'):'')})),harm(p)&&p.damage.kind!=='repaired'?chip(harm(p)):p.kit?chip(['out','On '+p.kit.def.name.split(',')[0].toLowerCase()]):!p.on?canFit(p)?chip(['next','Fits now']):chip(['out','Off']):p.screws.some(f=>mood(f)[0]!=='ok')?chip(['warn','Check screws']):null)
+ // The stages of the work, in the order of assembly. Each folds.
+ const folded=new Map()
+ function stages(list){
+  const by=new Map();for(const p of list){const k=p.def.sub||'Other parts';by.set(k,[...(by.get(k)||[]),p])}
+  const first=[...by].find(([,l])=>l.some(p=>!p.on))?.[0]
+  const rows=()=>[...by].flatMap(([name,l])=>{const on=l.filter(p=>p.on).length,loose=l.filter(p=>p.on&&needsWork(p).length).length,open=folded.get(name)??name===first
+   return [()=>{const e=el('button',{class:'g-item g-fold','aria-expanded':String(open),onclick:()=>{folded.set(name,!open);const i=e.dataset.row;box.set(rows());box.live.get(+i)?.focus({preventScroll:true})}},el('b',{text:name}),loose?chip(['warn',loose+' to tighten']):null,el('span',{class:'g-count',text:on+' of '+l.length}));e.style.setProperty('--x',(on/l.length*100).toFixed(1)+'%');return e},...(open?l.map(p=>()=>partRow(p)):[])]})
+  const box=long(rows());return box
  }
  let shownGroup=null
  function partsPanel(){
-  const find=el('input',{type:'search',placeholder:'Search parts and screws','aria-label':'Search parts and screws',value:query,oninput:e=>{query=e.target.value;list.replaceChildren(...rows())}}),list=el('div',{class:'g-list'})
-  const row=p=>el('button',{class:'g-item'+(p===selected?' on':''),onclick:()=>select(p,{go:true})},el('div',{},el('b',{text:p.def.name}),el('small',{text:(names.get(p.def.group)||'')+(p.screws.length?' · '+p.screws.length+' screws':'')})),harm(p)&&p.damage.kind!=='repaired'?chip(harm(p)):!p.on?chip(['out','Off']):p.screws.some(f=>mood(f)[0]!=='ok')?chip(['warn','Check screws']):null)
+  const find=el('input',{type:'search',placeholder:'Search parts and screws','aria-label':'Search parts and screws',value:query,oninput:e=>{query=e.target.value;list.replaceChildren(...rows());fillAll()}}),list=el('div',{class:'g-list'})
   const rows=()=>{
    const w=query.trim().toLowerCase().split(/\s+/).filter(Boolean),has=t=>w.every(x=>t.toLowerCase().includes(x))
-   if(w.length){const ps=[...parts.values()].filter(p=>has(p.def.name+' '+(names.get(p.def.group)||''))).slice(0,60),fs=[...screws.values()].filter(f=>has(f.def.name+' '+f.def.thread+' '+(f.part?.def.name||''))).slice(0,40)
-    return ps.length+fs.length?[...ps.map(row),...fs.map(f=>el('button',{class:'g-item',onclick:()=>selectScrew(f)},el('div',{},el('b',{text:f.def.name}),el('small',{text:f.def.thread+' · '+(f.part?.def.name||'')})),chip(mood(f))))]:[el('p',{class:'g-soft',text:'Nothing matches “'+query+'”.'})]}
-   if(shownGroup)return [button('All groups',()=>{shownGroup=null;draw()}),el('h4',{text:names.get(shownGroup)}),...[...parts.values()].filter(p=>p.def.group===shownGroup).map(row)]
+   if(w.length){const ps=[...parts.values()].filter(p=>has(p.def.name+' '+(p.def.sub||'')+' '+(names.get(p.def.group)||''))),fs=[...screws.values()].filter(f=>has(f.def.name+' '+f.def.thread+' '+(f.part?.def.name||'')))
+    return ps.length+fs.length?[el('p',{class:'g-soft',text:[ps.length&&plural(ps.length,'part'),fs.length&&plural(fs.length,'screw')].filter(Boolean).join(' and ')}),long([...ps.map(p=>()=>partRow(p)),...fs.map(f=>()=>el('button',{class:'g-item',onclick:()=>selectScrew(f)},el('div',{},el('b',{text:f.def.name}),el('small',{text:f.def.thread+' · '+(f.part?.def.name||'')})),chip(mood(f))))])]:[el('p',{class:'g-soft',text:'Nothing matches “'+query+'”.'})]}
+   if(shownGroup)return [button('All groups',()=>{shownGroup=null;draw()}),el('h4',{text:names.get(shownGroup)}),...(l=>l.some(p=>p.def.sub)?[stages(l)]:l.map(partRow))([...parts.values()].filter(p=>p.def.group===shownGroup))]
    return book.groups.map(groupRow)}
   list.append(...rows());return [find,list]
  }
@@ -744,11 +1056,16 @@ export async function createGarage(host,view,post,noise=null){
  function draw(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;if(active)drawNow()})}
  function drawNow(){
   const y=ui.body.scrollTop,was=ui.body.dataset.at,at=tab+(selected?.id||''),f=document.activeElement,mark=ui.body.contains(f)?[...ui.body.querySelectorAll('button,input')].indexOf(f):-1
+  if(mark>=0&&f===picking)return   // the colour chooser is open
   if(mark>=0&&/^(search|text)$/.test(f.type)&&(f.type==='search'||f.value))return
-  ui.body.replaceChildren(...(tab==='part'?partPanel():tab==='car'?carPanel():tab==='order'&&task?orderPanel():partsPanel()).filter(Boolean));ui.body.dataset.at=at;ui.body.scrollTop=was===at?y:0
-  if(mark>=0&&was===at)[...ui.body.querySelectorAll('button,input')][mark]?.focus({preventScroll:true})
+  const line=ui.body.contains(f)?f.closest?.('.g-long>*')?.dataset.row:null
+  ui.body.replaceChildren(...(tab==='part'?partPanel():tab==='car'?carPanel():tab==='body'?bodyPanel():tab==='order'&&task?orderPanel():partsPanel()).filter(Boolean));ui.body.dataset.at=at;ui.body.scrollTop=was===at?y:0;fillAll()
+  const next=tab==='part'&&!selected&&ui.body.querySelector('[data-next]')?.dataset.next,s=next&&next.startsWith('fit')&&nextOf(bench?ENGINE:parts.values()).find(x=>x.key===next);mark_(selected&&!selected.on&&!selected.kit?[selected]:s?s.parts:[])
+  const again=line!=null&&was===at&&ui.body.querySelector(`.g-long>[data-row="${line}"]`)
+  if(again)again.focus({preventScroll:true})
+  else if(mark>=0&&was===at)[...ui.body.querySelectorAll('button,input')][mark]?.focus({preventScroll:true})
   else if(mark>=0)ui.body.focus({preventScroll:true})
-  ui.tab_order.hidden=!task;for(const t of ['part','parts','car','order'])ui['tab_'+t].setAttribute('aria-selected',tab===t)
+  ui.tab_order.hidden=!task;for(const t of ['part','parts','body','car','order'])ui['tab_'+t].setAttribute('aria-selected',tab===t)
   const n=inspect?.problems?.length||0;ui.ready.textContent=!inspect?'Checking':inspect.ready===false?'Repairs needed to start':n?n+(n>1?' warnings':' warning'):'Ready to race';ui.ready.dataset.k=!inspect?'':inspect.ready===false?'bad':n?'warn':'ok'
   ui.undo.disabled=!undo.length;drawDial();if(coach)drawCoach()
  }
@@ -769,7 +1086,7 @@ export async function createGarage(host,view,post,noise=null){
  }
  let dialX=0,dialY=0
  function placeDial(){
-  if(ui.dial.hidden||!screw&&!knob)return;const s=screw||knob;proj.copy(screw?hole(s,a):s.part?.on?a.copy(s.pos).addScaledVector(s.part.explode,explode):s.part.at).add(car.position).project(camera)
+  if(ui.dial.hidden||!screw&&!knob)return;const s=screw||knob;out(proj.copy(screw?hole(s,a):s.part?.on?a.copy(s.pos).addScaledVector(s.part.explode,explode):s.part.at)).project(camera)
   dialX=(proj.x+1)/2*vw;dialY=(1-proj.y)/2*vh;ui.dial.style.transform=`translate(${dialX.toFixed(1)}px,${dialY.toFixed(1)}px)`;ui.dial.style.opacity=proj.z<1?'':0   // hiding it would drop the keyboard focus
   ui.knob.setAttribute('transform','rotate('+(swing*57.2958%360).toFixed(1)+')')
  }
@@ -778,7 +1095,7 @@ export async function createGarage(host,view,post,noise=null){
  const fingers=new Map();let moved=0,mode='',angle=0,pinch=0,share=0
  const bearing=e=>Math.atan2(e.clientY-dialY,e.clientX-dialX)
  // Clockwise on screen tightens when the head faces us; from behind it is mirrored.
- const facing=()=>{const s=screw||knob;return b.copy(camera.position).sub(car.position).sub(screw?hole(s,a):s.pos).dot(screw?up(s):s.axis)<0?-1:1}
+ const facing=()=>{const s=screw||knob;return into(b.copy(camera.position)).sub(screw?hole(s,a):s.pos).dot(screw?up(s):s.axis)<0?-1:1}
  function wind(d){ // d: radians, clockwise positive
   if(screw)turnBy(d/TAU*(Math.abs(screw.def.turns-screw.turns)>1.5?2.5:1))
   else if(knob){const s=knob.def;share+=d/TAU*(s.kind==='thread'?1:8);swing+=d;const n=Math.trunc(share/(s.kind==='thread'?Math.min(.25,1):1));if(n){share-=n*(s.kind==='thread'?.25:1);setKnob(knob,knob.value+n*(s.step||1))}dirty=true}
@@ -794,7 +1111,7 @@ export async function createGarage(host,view,post,noise=null){
   if((e.key==='Backspace'||e.key==='Delete')&&screw){e.preventDefault();send(outOps(screw),{back:[undoScrew(screw)]})}
  })
  const listen=(t,n,f,o)=>{const g=e=>{if(active)f(e)};t.addEventListener(n,g,o)}
- listen(canvas,'pointerdown',e=>{canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(fingers.size===1){moved=0;mode=e.button===2||e.button===1||e.shiftKey?'pan':'orbit'}else{mode='pinch';const [a,b]=fingers.values();pinch=Math.hypot(a.x-b.x,a.y-b.y)}})
+ listen(canvas,'pointerdown',e=>{touched=performance.now();canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(fingers.size===1){moved=0;mode=e.button===2||e.button===1||e.shiftKey?'pan':'orbit'}else{mode='pinch';const [a,b]=fingers.values();pinch=Math.hypot(a.x-b.x,a.y-b.y)}})
  const slide=(dx,dy)=>{const k=eye.dist*2*Math.tan(camera.fov*Math.PI/360)/vh;a.set(1,0,0).applyQuaternion(camera.quaternion);b.set(0,1,0).applyQuaternion(camera.quaternion);want.at.addScaledVector(a,-dx*k).addScaledVector(b,dy*k);want.at.set(clamp(want.at.x,-5.5,5.5),clamp(want.at.y,0,3),clamp(want.at.z,-4.5,4.5))}
  listen(canvas,'pointermove',e=>{
   const f=fingers.get(e.pointerId);if(!f){if(e.pointerType!=='touch'){px=e.clientX;py=e.clientY;ask=true}return}
@@ -832,21 +1149,21 @@ export async function createGarage(host,view,post,noise=null){
   const kind=screw&&drivers[tool.id];holder.visible=!!screw&&!broken(screw)&&using();if(!holder.visible)return
   if(!held[kind]){held[kind]=handTool(kind);held[kind].traverse(o=>{if(o.isMesh){o.material.transparent=true;o.material.opacity=.62}});holder.add(held[kind])}for(const k in held)held[k].visible=k===kind
   const top={socket:1.08,button:.46,torx:.56,hex:.62,nut:.75}[screw.kind]||.4
-  hole(screw,holder.position).addScaledVector(up(screw),screw.flats*top*.6);holder.quaternion.copy(lying(screw)?q.identity():screw.q).multiply(spin.setFromAxisAngle(UP,-swing+.6));const s=clamp(screw.flats/.017,.8,2);holder.scale.setScalar(s)
+  hole(screw,holder.position).addScaledVector(up(screw),screw.flats*top*.6);holder.quaternion.copy(lying(screw)?unturn:screw.q).multiply(spin.setFromAxisAngle(UP,-swing+.6));const s=clamp(screw.flats/.017,.8,2);holder.scale.setScalar(s)
  }
  function frame(dt){
-  if(!active)return;clock+=dt;fit();if(ask&&!mode)hoverNow()
+  if(!active)return;clock+=dt;listen_();fit();if(ask&&!mode)hoverNow()
   const cam=look(dt);if(cam)dirty=true
   if(moving){moving=layout(Math.min(dt,.05));dirty=true}
   if(holder.visible&&!using())dirty=true
   if(!dirty)return
   dirty=false;frameView();outlinePart(ghosts,selected,selected===bare?FAINT:GLOW);outlinePart(hoverGhost,hover!==selected&&!hoverScrew&&visible(hover||shell)?hover:null,SOFT)
-  const s=hoverScrew||screw;collar.visible=!!s||!!knob;if(s){const there=s===screw&&!lying(s);if(there)hole(s,collar.position);else collar.position.copy(s.at);collar.quaternion.copy(s.out&&!there?q.identity():s.q);collar.scale.setScalar(s.flats*1.05)}else if(knob){collar.position.copy(knob.part?.on?a.copy(knob.pos).addScaledVector(knob.part.explode,explode):knob.part.at);collar.quaternion.setFromUnitVectors(UP,knob.axis);collar.scale.setScalar(.03)}
-  toolInHand();renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=shadow;shadow=false
+  const s=hoverScrew||screw;collar.visible=!!s||!!knob;if(s){const there=s===screw&&!lying(s);if(there)hole(s,collar.position);else collar.position.copy(s.at);collar.quaternion.copy(s.out&&!there?unturn:s.q);collar.scale.setScalar(s.flats*1.05)}else if(knob){collar.position.copy(knob.part?.on?a.copy(knob.pos).addScaledVector(knob.part.explode,explode):knob.part.at);collar.quaternion.setFromUnitVectors(UP,knob.axis);collar.scale.setScalar(.03)}
+  placeMarks();toolInHand();renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=shadow;shadow=false
   renderer.render(scene,camera);placeDial()
  }
  async function open(done,{part=null}={}){
-  exit=done;const s=await post({op:'state'});apply(s.state,true);inspect=s.inspect;mine=s.mine||[];renderer.shadowMap.autoUpdate=false
+  exit=done;staged.length=0;mark=(await post({op:'since'})).mark;const s=await post({op:'state'});nextNews=0;apply(s.state,true);steps=s.steps||{};inspect=s.inspect;mine=s.mine||[];renderer.shadowMap.autoUpdate=false
   active=true;vw=0;host.hidden=false;document.body.classList.add('in-garage');canvas.style.touchAction='none';ui.panel.classList.toggle('down',!wide());moving=dirty=true;home=true;measure=true;drawTools();drawNow();fit();frameView();for(const n of ANGLES)eye[n]=want[n];eye.at.copy(want.at)
   if(part&&parts.has(part))select(parts.get(part),{go:true});else{let seen=null;try{seen=localStorage.getItem('garageStart')}catch{}if(!seen&&!coach&&canCoach()&&inspect?.ready)startCoach()}
   ui.back.focus({preventScroll:true})
@@ -857,7 +1174,7 @@ export async function createGarage(host,view,post,noise=null){
   active=false;host.hidden=true;document.body.classList.remove('in-garage');canvas.style.cursor=canvas.style.touchAction='';renderer.shadowMap.autoUpdate=true;view.setQuality(view.info().quality)
   const n=inspect?.problems?.length||0;exit?.(inspect?.ready===false?'Repairs needed to start':n?n+(n>1?' warnings':' warning')+' to look at':'Ready to race',{ready:inspect?.ready!==false,damaged:[...parts.values()].some(p=>p.damage&&p.damage.kind!=='repaired')})
  }
- return {open,close,frame,get active(){return active},parts,screws,knobs,book,
+ return {open,close,frame,next:()=>nextOf(bench?ENGINE:parts.values()).map(s=>({kind:s.kind,name:called(s.parts),parts:s.parts.map(p=>p.id),screws:s.screws.length})),stand:toStand,readings,get steps(){return steps},get active(){return active},parts,screws,knobs,book,
   // Handles for tests and for the console.
   go:{peek:()=>[...peek].map(p=>p.id),select:id=>select(parts.get(id),{go:true}),screw:id=>selectScrew(screws.get(id)),knob:id=>{const a=knobs.get(id);select(a.part);selectKnob(a)},explode:x=>{explodeTo=x;moving=dirty=true},xray:setXray,eye:o=>{Object.assign(want,o);dirty=true},turn:turnBy,end:endTurn,pick,dial:()=>[dialX,dialY],info:()=>renderer.info.render}}
 }

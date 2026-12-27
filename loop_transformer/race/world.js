@@ -1,7 +1,7 @@
 // The circuit and its surroundings: road, verges, rails, forest, signs, sky and light.
 // It is computed from the course, the terrain grid and a few textures when the page loads.
 import * as T from './assets/three.js'
-import {STEP,ROAD,RAIL,smooth,hash,noise} from './track.js'
+import {STEP,CROWN,KERB,smooth,hash,noise} from './track.js'
 
 const CHUNK=64
 const mix=(a,b,t)=>a+(b-a)*t
@@ -37,7 +37,7 @@ const RAIN={sun:[.40,.86,.31],key:'#dfe6ec',power:.32,fill:1.24,leaf:'#59646a',h
 // wet: water film 0..1, mean depth in mm, rain 0..1, clock. wetCar: place and heading of cars the road mirrors; wetHue: paint and brake light.
 export const air={hazeSun:{value:new T.Vector3(0,1,0)},hazeGlow:{value:new T.Color()},hazeBase:{value:0},wet:{value:new T.Vector4()},wetHaze:{value:new T.Color()},
  wetCars:{value:0},wetCar:{value:Array.from({length:8},()=>new T.Vector4())},wetHue:{value:Array.from({length:8},()=>new T.Vector4())},
- nearRoad:{value:new T.Vector4()},nearAt:{value:new T.Vector4()},nearWood:{value:new T.Vector2()},nearHue:{value:new T.Color()}},LEAF={value:new T.Color()}
+ nearRoad:{value:new T.Vector4()},nearAt:{value:new T.Vector4()},nearWood:{value:new T.Vector2()},nearHue:{value:new T.Color()},nearSide:{value:new T.Vector3()}},LEAF={value:new T.Color()}
 // Exponential haze that thins with height and brightens toward the sun.
 T.ShaderChunk.fog_pars_vertex='#ifdef USE_FOG\nvarying vec3 vHaze;\n#endif'
 T.ShaderChunk.fog_vertex='#ifdef USE_FOG\nvHaze=transpose(mat3(viewMatrix))*mvPosition.xyz;\n#endif'
@@ -129,11 +129,11 @@ const MIRROR=`
 uniform vec4 wet;uniform vec3 wetHaze;uniform int wetCars;uniform vec4 wetCar[8],wetHue[8];
 vec2 rings(vec2 p){vec2 sum=vec2(0.);for(int o=0;o<2;o++){vec2 q=p*(o==0?5.5:8.3)+float(o)*3.7,i=floor(q);float t=wet.w*(1.3+.5*h1(i))+h1(i+5.)*9.,k=floor(t);t-=k;
  if(h1(i+k*1.7)<wet.z*.85){vec2 d=q-i-.3-.4*vec2(h1(i+k),h1(i+k+3.));float l=length(d),w=l-t*.42;sum+=d/max(l,.02)*sin(w*46.)*exp(-w*w*170.)*(1.-t)*.22;}}return sum;}
-vec3 mirror(vec3 sky,vec3 at,vec3 ray,vec4 rim,float y,float along,float rough,float far){
- float across=dot(ray.xz,rim.xy),hand=across<0.?-1.:1.,run=1./max(abs(across),.004),up=max(ray.y,.0);
- float wood=(hand<0.?rim.z:rim.w)*smoothstep(260.,60.,(14.-y*hand)*run),h=up*(14.-y*hand)*run,top=wetCars<0?14.5:12.+5.*n1(vec2((along+run*13.*dot(ray.xz,vec2(-rim.y,rim.x)))*.16,hand));
+vec3 mirror(vec3 sky,vec3 at,vec3 ray,vec4 rim,vec2 rails,float y,float along,float rough,float far){
+ float across=dot(ray.xz,rim.xy),hand=across<0.?-1.:1.,run=1./max(abs(across),.004),up=max(ray.y,.0),steel=(hand<0.?rails.x:rails.y)-y*hand,trees=steel+4.;
+ float wood=(hand<0.?rim.z:rim.w)*smoothstep(260.,60.,trees*run),h=up*trees*run,top=wetCars<0?14.5:12.+5.*n1(vec2((along+run*13.*dot(ray.xz,vec2(-rim.y,rim.x)))*.16,hand));
  sky=mix(sky,wetHaze*vec3(.17,.20,.13),wood*smoothstep(top+1.5+9.*rough,top-1.5-9.*rough,h));
- float g=up*(10.-y*hand)*run;sky=mix(sky,wetHaze*.42,smoothstep(.22,.34,g)*smoothstep(1.02+rough,.92,g)*smoothstep(60.,15.,10.*run)*.8);
+ float g=up*steel*run;sky=mix(sky,wetHaze*.42,smoothstep(.22,.34,g)*smoothstep(1.02+rough,.92,g)*smoothstep(60.,15.,10.*run)*.8);
  if(far<90.)for(int i=0;i<wetCars;i++){
   vec4 c=wetCar[i],hue=wetHue[i];vec3 d=at-c.xyz;if(dot(d,d)>3600.)continue;float s=sin(c.w),k=cos(c.w);
   vec3 o=vec3(d.x*k-d.z*s,d.y,d.x*s+d.z*k),q=vec3(ray.x*k-ray.z*s,ray.y,ray.x*s+ray.z*k);
@@ -151,13 +151,14 @@ vec3 mirror(vec3 sky,vec3 at,vec3 ray,vec4 rim,float y,float along,float rough,f
 function roadMaterial(tex){
  const m=new T.MeshStandardMaterial({map:tex.road,normalMap:tex.roadN,normalScale:new T.Vector2(.9,.9),roughness:.93,envMapIntensity:.6})
  m.onBeforeCompile=s=>{
-  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 lane,rim;attribute float fall;varying vec4 vLane,vRim;varying vec3 vRoad;varying float vFall;')
-   .replace('#include <begin_vertex>','#include <begin_vertex>\nvLane=lane;vRim=rim;vRoad=position;vFall=fall;')
+  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 lane,rim,side;attribute vec3 dip;varying vec4 vLane,vRim,vSide,vRoad;varying vec2 vWorn;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\nvLane=lane;vRim=rim;vRoad=vec4(position,dip.x);vWorn=dip.yz;vSide=side;')
   s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-varying vec4 vLane,vRim;varying vec3 vRoad;varying float vFall;${NOISE}${MIRROR}
+varying vec2 vWorn;varying vec4 vLane,vRim,vSide,vRoad;   // vWorn: braking and cornering; vSide: crossfall, half width, rails left and right; vRoad.w: 0 to 1 from the foot to the top of the banked lane
+${NOISE}${MIRROR}
 float rubber,paint,tar,flood=0.,soaked=0.;`)
   .replace('#include <map_fragment>',`
-float y=vLane.x,along=vLane.y,far=length(vViewPosition),fine=smoothstep(95.,20.,far);
+float y=vLane.x,along=vLane.y,vFall=vSide.x,edge_=abs(y)-vSide.y,bank=vRoad.w,far=length(vViewPosition),fine=smoothstep(95.,20.,far);
 vec3 grain=texture2D(map,vMapUv).rgb,broad=texture2D(map,vMapUv.yx*.137+.31).rgb;
 float stone=dot(grain,vec3(.33))/.262,stain=dot(broad,vec3(.33))/.262;
 // Surfaces laid in different years; some cover only one half of the road.
@@ -182,30 +183,45 @@ tar*=smoothstep(140.,40.,far);
 diffuseColor.rgb=vec3(tone)*mix(1.,stone,mix(.35,.95,fine))*mix(1.,stain,.55)*vec3(1.,.995,.97);
 diffuseColor.rgb*=.86+.28*n1(vec2(y*.6,along*.03));
 // The banked lane of a Karussell: concrete slabs three metres long, with tarred joints and an edge worn round.
-float slab=vFall==0.?0.:smoothstep(.01,.05,abs(vFall))*step(y*sign(vFall),0.)*smoothstep(5.53,5.47,abs(y));
+float slab=vFall==0.?0.:smoothstep(.01,.05,abs(vFall))*smoothstep(-.01,.01,bank)*smoothstep(1.01,.99,bank);
 if(slab>0.){
- float n=floor(along/3.),j=abs(fract(along/3.+.5)-.5)*3.,seam=min(j,abs(abs(y)-2.75+.02*n1(vec2(along*2.,3.)))),wide=max(.012,fwidth(along)*.7);
- vec3 c=vec3(.225,.215,.195)*(.80+.34*h1(vec2(n,step(2.75,abs(y)))))*mix(1.,stone,.45*fine)*mix(1.,stain,.8)*(.80+.40*n1(vec2(y*1.7,along*.6)));
+ float n=floor(along/3.),j=abs(fract(along/3.+.5)-.5)*3.,seam=min(j,abs(3.3*(bank-.5)+.02*n1(vec2(along*2.,3.)))),wide=max(.012,fwidth(along)*.7);
+ vec3 c=vec3(.225,.215,.195)*(.80+.34*h1(vec2(n,step(bank,.5))))*mix(1.,stone,.45*fine)*mix(1.,stain,.8)*(.80+.40*n1(vec2(y*1.7,along*.6)));
  c*=1.-.30*smoothstep(.42,.75,n1(vec2(y*5.,along*.25)));c=mix(c,vec3(.018),.8*smoothstep(wide,wide*.3,seam)*min(1.,.02/wide+.25));
  c*=1.-.35*smoothstep(.20,.0,abs(y));diffuseColor.rgb=mix(diffuseColor.rgb,c,slab);tar*=1.-slab;
 }
-// Rubber on the driven line, two wheel tracks inside a broad dark band.
-float off=y-vLane.z;
-rubber=(exp(-pow((off-.80)/.36,2.))+exp(-pow((off+.80)/.36,2.)))*(.5+.5*n1(vec2(y*4.,along*.05)));
-rubber=clamp(rubber*.8+.55*exp(-pow(off/2.1,2.)),0.,1.);
-diffuseColor.rgb*=1.-.50*rubber;
+// Rubber on the racing line: two wheel tracks inside a broad dark band, darker where cars brake and corner than where they only roll.
+float off=y-vLane.z,busy=clamp(.38+.62*max(vWorn.x*1.2,vWorn.y),0.,1.);
+rubber=(exp(-pow((off-.80)/.33,2.))+exp(-pow((off+.80)/.33,2.)))*(.5+.5*n1(vec2(y*4.,along*.05)));
+rubber=clamp(rubber*.85+.55*exp(-pow(off/mix(1.5,1.9,busy),2.)),0.,1.)*busy;
+diffuseColor.rgb*=1.-.62*rubber;
+// Marks of tyres that locked before a bend or slid through it: pairs of stripes near the line, each some tens of metres long.
+if(max(vWorn.x,vWorn.y)>.25&&far<170.)for(int i=0;i<3;i++){
+ float f=float(i),span=mix(34.,71.,h1(vec2(f,4.))),run=along/span+f*.37,id=floor(run),t=fract(run),pick=h1(vec2(id,f+31.)),slid=h1(vec2(id,f+57.));
+ if(pick>mix(.92,.42,max(vWorn.x,vWorn.y*.75)))continue;
+ float y0=off-(slid-.5)*1.5-(pick-.3)*1.6*t*t*vWorn.y,front=step(.5,slid),w=mix(.15,.115,front),soft=max(.03,fwidth(y)*.8),d=abs(abs(y0)-.80);
+ float only=pick*7.;only=fract(only)<.4?step(0.,y0*(fract(only*3.)-.5)):1.;   // often one wheel only
+ diffuseColor.rgb*=1.-.55*only*smoothstep(w+soft,w-soft,d)*min(1.,w/soft)*smoothstep(0.,.08,t)*smoothstep(1.,.45+.4*slid,t)*(.7+.3*n1(vec2(y*30.,along*.7)))*smoothstep(170.,90.,far);
+}
 // Dust and moss collect where nobody drives.
-float dirt=smoothstep(4.6,6.3,abs(y)+.5*n1(vec2(along*.5,y)))*(1.-rubber);
+float dirt=smoothstep(-1.2,.25,edge_+.5*n1(vec2(along*.5,y)))*(1.-rubber);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.115,.105,.075)*(.7+.6*stone*.5),dirt*.55);
-paint=smoothstep(.075,.055,abs(abs(y)-5.70))*smoothstep(.18,.42,n1(vec2(y*14.,along*1.7))*.6+.55*stone*.5+.12);
+paint=smoothstep(.075,.055,abs(edge_+.30))*smoothstep(.18,.42,n1(vec2(y*14.,along*1.7))*.6+.55*stone*.5+.12);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.55,.52),paint*.92);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012),tar*.85);
+// Grass creeps over the edge of the tarmac, in the colours of the verge.
+if(edge_>-.35){
+ float turf=smoothstep(.03,.10,edge_+.05+.22*n1(vec2(along*1.9,sign(y)*5.))*n1(vec2(along*.21,sign(y)*9.))+.05*n1(vec2(along*9.,y*9.)));
+ float mid=n1(vRoad.xz*.11),wide=n1(vRoad.xz*.017);vec3 lawn=mix(vec3(.040,.058,.019),vec3(.078,.090,.036),wide*.8+.2*mid);
+ lawn=mix(lawn,vec3(.135,.120,.060),smoothstep(.55,.9,mid*.6+wide*.5)*.6);lawn=mix(lawn,vec3(.090,.080,.053),.3)*(.70+.62*n1(vec2(along*23.,y*31.)));
+ diffuseColor.rgb=mix(diffuseColor.rgb,lawn,turf);paint*=1.-turf;tar*=1.-turf;
+}
 // Past the range of the shadow map, trees still shade the road.
 diffuseColor.rgb*=1.-vLane.w*smoothstep(62.,96.,far)*smoothstep(.22,.62,n1(vec2(y*.22,along*.11))*.8+.25);
 if(wet.x>.004){
  // Water stands in hollows, along the kerbs and on the inside of bends; tyres push it off the driven line.
  float hollow=n1(vec2(along*.085,y*.36+3.))*.62+n1(vec2(along*.33,y*1.4))*.38,tracks=exp(-pow((off-.80)/.42,2.))+exp(-pow((off+.80)/.42,2.));
- float inner=smoothstep(1.5,4.5,abs(vLane.z))*smoothstep(.5,5.8,y*sign(vLane.z)),brim=smoothstep(4.3,5.9,abs(y));
+ float k=6./vSide.y,inner=smoothstep(1.5,4.5,abs(vLane.z)*k)*smoothstep(.5,5.8,y*k*sign(vLane.z)),brim=smoothstep(4.3,5.9,abs(y)*k);
  float depth=wet.y*(.30+2.4*smoothstep(.47,.76,hollow)+.9*brim+.7*inner)*(1.-.55*tracks*smoothstep(2.6,.5,wet.y))+.10*wet.z;
  // The stones stand about a millimetre proud of the gaps between them.
  float proud=mix(.75,1.35*stone-.55,.6*fine);flood=smoothstep(proud,proud+.75,depth);soaked=wet.x*smoothstep(-.02,.16,depth-.22*tracks*(1.-wet.z)*smoothstep(1.2,.2,wet.y));
@@ -215,7 +231,7 @@ if(wet.x>.004){
   .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
 if(soaked>0.){normal=normalize(mix(normal,nonPerturbedNormal,.55*soaked+.45*flood));if(wet.z>.01&&far<17.&&wetCars>=0){vec2 r=rings(vRoad.xz)*flood*smoothstep(17.,6.,far);normal=normalize(normal+(viewMatrix*vec4(r.x,0.,r.y,0.)).xyz);}}`)
   .replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>
-if(soaked>0.)radiance=mirror(radiance,vRoad,inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix),vRim,y,along,material.roughness,far);`)
+if(soaked>0.)radiance=mirror(radiance,vRoad.xyz,inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix),vRim,vSide.zw,y,along,material.roughness,far);`)
  }
  return hazy(m)
 }
@@ -223,24 +239,24 @@ function groundMaterial(tex){
  const m=new T.MeshStandardMaterial({map:tex.grass,roughness:1,envMapIntensity:.45})
  m.onBeforeCompile=s=>{
   s.uniforms.forest={value:tex.forest}
-  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 wood;varying vec3 vWood;varying vec3 vAt;')
+  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 wood;varying vec4 vWood;varying vec3 vAt;')
    .replace('#include <begin_vertex>','#include <begin_vertex>\nvWood=wood;vAt=position;')
   s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-uniform sampler2D forest;uniform vec4 wet;varying vec3 vWood;varying vec3 vAt;float bog=0.;${NOISE}`)
+uniform sampler2D forest;uniform vec4 wet;varying vec4 vWood;varying vec3 vAt;float bog=0.;${NOISE}`)
   .replace('#include <map_fragment>',`
 float far=length(vViewPosition),wide=n1(vAt.xz*.017),mid=n1(vAt.xz*.11),near_=n1(vAt.xz*.9);
 float blade=dot(texture2D(map,vAt.xz*.42).rgb,vec3(.33))/.16,clump=dot(texture2D(map,vAt.zx*.061).rgb,vec3(.33))/.16;
 vec3 lawn=mix(vec3(.040,.058,.019),vec3(.078,.090,.036),wide*.8+.2*mid);
 lawn=mix(lawn,vec3(.135,.120,.060),smoothstep(.55,.9,mid*.6+wide*.5)*.6);
 lawn*=mix(1.,blade,smoothstep(70.,8.,far)*.85+.1)*mix(1.,clump,.6)*(.80+.35*near_);
-// Worn dust at the road edge and under the rail.
-float side=vWood.y,worn=smoothstep(7.1,6.25,side+.8*mid)+.45*exp(-pow((side-10.)/.45,2.));
+// Worn dust in patches at the road edge and under the rail. vWood: forest, metres past the edge, shade, metres past the rail.
+float side=vWood.y,worn=smoothstep(.75,.15,side+.9*mid)+.45*exp(-pow(vWood.w/.45,2.));
 lawn=mix(lawn,vec3(.115,.098,.066)*(.6+.5*blade),clamp(worn,0.,1.)*.8);
 vec3 leaves=texture2D(forest,vAt.xz*.21).rgb*vec3(.62,.64,.46)*(.5+.6*mid);
 leaves=mix(leaves,vec3(.030,.048,.014)*blade,smoothstep(.45,.75,near_*.5+wide*.6)*.7);
 diffuseColor.rgb=mix(lawn,leaves,vWood.x);
 diffuseColor.rgb*=1.-vWood.z*smoothstep(62.,96.,far)*(.6+.4*mid);
-if(wet.x>.004){diffuseColor.rgb*=1.-.36*wet.x;bog=wet.x*smoothstep(.70,.90,mid*.55+near_*.35+.22*smoothstep(8.2,6.4,side)+.05*min(wet.y,3.))*smoothstep(70.,30.,far);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.022,.015),bog*.8);}`)
+if(wet.x>.004){diffuseColor.rgb*=1.-.36*wet.x;bog=wet.x*smoothstep(.70,.90,mid*.55+near_*.35+.22*smoothstep(2.2,.4,side)+.05*min(wet.y,3.))*smoothstep(70.,30.,far);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.022,.015),bog*.8);}`)
   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor,.72,wet.x),.16,bog);')
   .replace('#include <lights_fragment_maps>','#include <lights_fragment_maps>\nradiance*=1.-.55*bog;   // the trees stand in front of most of the sky')
  }
@@ -278,29 +294,29 @@ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.63,.64),vLane.z);diffuseColor.rg
 }
 
 /* ---------- layout ---------- */
-// Television camera posts, one every 240 m, just inside the guard rail.
+// Television camera posts, one every 240 m, a metre inside the guard rail.
 export const GAP=160,postAt=(track,k,out)=>{
  // Trackside cameras stand on the outside of a bend, where the view is open.
  const s=k*GAP+50,at=Math.floor(s/STEP);let b=0;for(let i=-8;i<9;i++)b+=track.bend[(at+i+track.n)%track.n]
- return track.at(s,(Math.abs(b)>.02?-Math.sign(b):hash(k,5)>.5?1:-1)*9,out)
+ const side=Math.abs(b)>.02?-Math.sign(b):hash(k,5)>.5?1:-1;return track.at(s,side*(track.rail(s,side)-1),out)
 }
 // What polished paint mirrors besides the sky: the forest, the rail and the road around the followed car, computed from where it is.
-// So the reflections stream over the body as it drives. nearRoad: direction, distance s, on; nearAt: a point on the centre line, and 1 where the cabin has no lamp; nearWood: forest left and right.
+// So the reflections stream over the body as it drives. nearRoad: direction, distance s, on; nearAt: a point on the centre line, and 1 where the cabin has no lamp; nearWood: forest left and right; nearSide: half width, rails left and right.
 export const AROUND=`
-uniform vec4 nearRoad,nearAt;uniform vec2 nearWood;uniform vec3 nearHue;
+uniform vec4 nearRoad,nearAt;uniform vec2 nearWood;uniform vec3 nearHue,nearSide;
 vec3 around(vec3 sky,vec3 at,vec3 ray,float rough){
- vec2 d=nearRoad.xy,o=vec2(-d.y,d.x),p=at.xz-nearAt.xz;float y=dot(p,o),across=dot(ray.xz,o),hand=across<0.?-1.:1.,high=at.y-nearAt.y,soft=.012+rough,far=1./max(abs(across),.012);
- float run=(15.-y*hand)*far,s=nearRoad.z+dot(p,d)+dot(ray.xz,d)*run,up=high+ray.y*run,wood=(hand<0.?nearWood.x:nearWood.y)*smoothstep(500.,150.,run);
+ vec2 d=nearRoad.xy,o=vec2(-d.y,d.x),p=at.xz-nearAt.xz;float y=dot(p,o),across=dot(ray.xz,o),hand=across<0.?-1.:1.,high=at.y-nearAt.y,soft=.012+rough,far=1./max(abs(across),.012),steel=hand<0.?nearSide.y:nearSide.z;
+ float run=(steel+5.-y*hand)*far,s=nearRoad.z+dot(p,d)+dot(ray.xz,d)*run,up=high+ray.y*run,wood=(hand<0.?nearWood.x:nearWood.y)*smoothstep(500.,150.,run);
  float top=1.5+wood*(9.+7.*n1(vec2(s*.12,hand*3.))+2.5*n1(vec2(s*.7,hand))),blur=.3+soft*run;
  sky*=2.1;   // the sky picture holds less light than a real sky
  sky=mix(sky,nearHue*vec3(.050,.066,.030)*(.45+1.1*n1(vec2(s*.45,up*.4)))*(.55+.6*clamp(up/top,0.,1.)),smoothstep(top+blur,top-blur,up)*smoothstep(700.,250.,run));
- float rail=high+ray.y*(10.-y*hand)*far;sky=mix(sky,nearHue*.17,smoothstep(.22,.34,rail)*smoothstep(1.04+soft*3.,.94,rail)*smoothstep(90.,25.,10.*far));
- float t=max(high,.05)/max(-ray.y,.002),side=abs(y+across*t);
- vec3 floor_=mix(vec3(.088),vec3(.070,.082,.034),smoothstep(6.,6.5,side));floor_+=.42*smoothstep(.16+soft*t,.05,abs(side-5.7));
- return mix(sky,nearHue*floor_*(1.-.55*smoothstep(1.6,.4,t)),smoothstep(0.,soft*1.5,-ray.y)*smoothstep(12.,9.,side));
+ float rail=high+ray.y*(steel-y*hand)*far;sky=mix(sky,nearHue*.17,smoothstep(.22,.34,rail)*smoothstep(1.04+soft*3.,.94,rail)*smoothstep(90.,25.,steel*far));
+ float t=max(high,.05)/max(-ray.y,.002),side=abs(y+across*t)-nearSide.x;
+ vec3 floor_=mix(vec3(.088),vec3(.070,.082,.034),smoothstep(0.,.5,side));floor_+=.42*smoothstep(.16+soft*t,.05,abs(side+.3));
+ return mix(sky,nearHue*floor_*(1.-.55*smoothstep(1.6,.4,t)),smoothstep(0.,soft*1.5,-ray.y)*smoothstep(steel+2.,steel-1.,side+nearSide.x));
 }`
 export function surround(track,s,y,light,on,lamp){
- const p=track.at(s,0,spot);air.nearRoad.value.set(p.tx,p.tz,s%2000,on?1:0);air.nearAt.value.set(p.x,p.y,p.z,lamp?0:1);air.nearWood.value.set(woods(s,-1),woods(s,1))
+ const p=track.at(s,0,spot);air.nearRoad.value.set(p.tx,p.tz,s%2000,on?1:0);air.nearAt.value.set(p.x,p.y,p.z,lamp?0:1);air.nearWood.value.set(woods(s,-1),woods(s,1));air.nearSide.value.set(track.half(s),track.rail(s,-1),track.rail(s,1))
  const L=LIGHTS[light];air.nearHue.value.set(L.key).multiplyScalar((L.power*L.sun[1]+L.fill*1.6)/3.14)
 }
 const spot={}
@@ -311,12 +327,15 @@ function woods(s,side){
  return smooth(.34,.47,.62*noise(s/310+7*side+50,3.3)+.38*noise(s/88+90,side*4+9)-open)
 }
 const fenced=(track,i,side)=>{
+ if(track.pitAt(i%track.n*STEP,side,4))return false   // the crew climbs over the rail here
  // Catch fences stand outside the fast bends and at the start.
  const b=track.bend[i%track.n]*side,s=i*STEP
  return b<-.0055||s<260||s>track.length-340||noise(s/170,side*3+20)>.69
 }
 // One upright card for every plant. It turns to the viewer, and to the sun when it casts its shadow.
 const sprites=()=>{const p=[],uv=[],i=[];[0,.33,.68,1].forEach((y,k)=>{p.push(-.5,y,0,.5,y,0);uv.push(0,y,1,y);if(k){const a=k*2-2;i.push(a,a+1,a+3,a,a+3,a+2)}});return geometry(p,i,{uv:[uv,2]})}
+// Marshal posts stand every 760 m, on this side.
+const hutAt=i=>hash(i,8)>.5?1:-1
 const BREEZE={value:0}
 function plantMaterials(tex){
  const atlas=toward=>s=>{
@@ -380,29 +399,33 @@ const signPaint=()=>lettering((c,w,h)=>{
 /* ---------- build ---------- */
 // How far the ground beside each station belongs to this part of the circuit, and not to another one or to the far side of the same bend.
 // Both parts meet there at one height: lift is what this side must add. Index: station * 2, + 1 on the right.
-const SIDES=[ROAD+.3,7.6,9.4,10.9,12.4,14.5,18,24,33,46,64,92]
+// Rows of the land strip: two between the tarmac and the rail, one just inside it, the others behind it.
+const BEHIND=[1.2,2.5,4.5,8,14,23,36,54,82],ROWS=BEHIND.length+3
+const rowAt=(track,s,side,j)=>{const h=track.half(s),r=track.rail(s,side),gap=r-h;return j>2?r+BEHIND[j-3]:j?r-(j===1?gap*.6:Math.min(.6,gap*.2)):h+Math.min(.3,gap*.2)}
 function seams(track){
- const n=track.n,limit=new Float32Array(n*2).fill(1e9),lift=new Float32Array(n*2),p={},ground=y=>track.ground(track.at(p.s,y,p).x,p.z)
+ const n=track.n,limit=new Float32Array(n*2).fill(1e9),lift=new Float32Array(n*2),from=new Float32Array(n*2),p={},ground=y=>track.ground(track.at(p.s,y,p).x,p.z)
  for(let i=0;i<n;i++)for(const side of [-1,1]){
   p.s=i*STEP
   const foreign=y=>{track.at(p.s,side*y,p);return track.nearest(p.x,p.z,y).d<y*.985-.35}
-  let near=SIDES[0]
-  for(const y of SIDES){
+  const inner=track.rail(p.s,side)+1.2;let near=0
+  for(let j=0;j<ROWS;j++){const y=rowAt(track,p.s,side,j)
    if(foreign(y)){
     let far=y;for(let k=0;k<5;k++){const m=(near+far)/2;foreign(m)?far=m:near=m}
-    const k=i*2+(side>0);limit[k]=near;lift[k]=(ground(side*(near+.7))-ground(side*(near-.7)))/2;break
+    const k=i*2+(side>0);limit[k]=near;from[k]=Math.min(inner,near*.8);lift[k]=(ground(side*(near+.7))-ground(side*(near-.7)))/2;break
    }
    near=y
   }
  }
- const rise=(k,d)=>lift[k]&&lift[k]*smooth(Math.min(10.9,limit[k]*.8),limit[k],d)
+ const rise=(k,d)=>lift[k]&&lift[k]*smooth(from[k],limit[k],d)
  return {limit,rise,ground(x,z){const q=track.nearest(x,z);return track.ground(x,z)+(q.i<0?0:rise(q.i*2+(q.side>0),q.d))}}
 }
 export function buildWorld(track,tex,group){
  const chunks=[],n=track.n,p={},q={}
  const road=roadMaterial(tex),land=groundMaterial(tex),kerb=kerbMaterial(),steel=steelMaterial()
  const paint=hazy(new T.MeshStandardMaterial({map:roadPaint(),transparent:true,opacity:.78,roughness:.8,polygonOffset:true,polygonOffsetFactor:-2,depthWrite:false}))
- const signs=hazy(new T.MeshStandardMaterial({map:signPaint(),roughness:.55,side:T.DoubleSide})),props=hazy(new T.MeshStandardMaterial({vertexColors:true,roughness:.75}))
+ // Seen from behind, a board is bare metal, not mirrored writing.
+ const bare=new T.MeshStandardMaterial({map:signPaint(),roughness:.55,side:T.DoubleSide});bare.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\nif(!gl_FrontFacing)diffuseColor.rgb=vec3(.30,.31,.32);')}
+ const signs=hazy(bare),props=hazy(new T.MeshStandardMaterial({vertexColors:true,roughness:.75}))
  const galv=hazy(new T.MeshStandardMaterial({color:'#7f8586',metalness:.5,roughness:.55}))
  // Chain link drawn in the shader: crisp wires close up, an even veil once they are finer than a pixel.
  const mesh=new T.MeshLambertMaterial({color:'#6b7377',transparent:true,side:T.DoubleSide,depthWrite:false});mesh.defines={USE_UV:''}
@@ -411,47 +434,54 @@ vec2 link=vec2(vUv.x+vUv.y,vUv.x-vUv.y)*8.,wide=fwidth(link),off=abs(fract(link)
 diffuseColor.a*=mix(max(on.x,on.y),.15,smoothstep(.25,.7,max(wide.x,wide.y)));`)}
  hazy(mesh)
  const plants=plantMaterials(tex),card=sprites()
- const lanes=[-ROAD-.35,-ROAD-.08,-ROAD,-5,-3,-1,1,3,5,ROAD,ROAD+.08,ROAD+.35],bowl=[-ROAD-.35,-ROAD-.08,-ROAD,-5.5,-5.5,-4.2,-2.8,-1.4,0,0,1.4,2.8,4.2,5.5,5.5,ROAD,ROAD+.08,ROAD+.35],soil=seams(track)
+ // Rows across the road: [share of the half width, metres past the edge].
+ const skirt=[[1,0],[1,.08],[1,.35]],across=inner=>[...skirt.map(([a,b])=>[-a,-b]).reverse(),...inner.map(a=>[a,0]),...skirt]
+ const lanes=across([-.83,-.5,-.17,.17,.5,.83])
+ // The same from the low side of a banking, with the foot and the top of the lane twice for sharp folds: distance from the centre line.
+ const bowl=(s,j)=>{const h=track.half(s);if(j<3||j>12)return j<3?-h-skirt[2-j][1]:h+skirt[j-13][1];const w=track.lane(s),foot=track.lip-h,top=foot+w;return j<9?foot+w*[0,0,1/3,2/3,1,1][j-3]:mix(top,h,(j-8)/5)}
+ const soil=seams(track)
  const postShape=new T.BoxGeometry(.09,1,.14),place=new T.Matrix4(),turn=new T.Quaternion(),upright=new T.Quaternion(),up=new T.Vector3(0,1,0),pos3=new T.Vector3(),size3=new T.Vector3(),tint=new T.Color()
  const noonX=LIGHTS.Noon.sun[0],noonZ=LIGHTS.Noon.sun[2]
  // How far the forest between a point beside the road and the sun shades it.
  const shade=(s,y,at)=>{const toward=(noonX*-at.tz+noonZ*at.tx)>0?1:-1,reach=Math.abs(noonX*-at.tz+noonZ*at.tx);return woods(s,toward)*smooth(.1,.55,reach)*smooth(-9,7,y*toward)*.62}
  for(let first=0;first<n;first+=CHUNK){
   const count=Math.min(CHUNK,n-first),g=new T.Group(),near=new T.Group();g.add(near)
-  const strip=(offsets,each,out,idx,parts=1)=>{   // parts: rows for each station
-   const w=offsets.length,base=out.length/3
+  const strip=(w,offset,each,out,idx,parts=1)=>{   // w points at offset(s,j); parts: rows for each station
+   const base=out.length/3
    for(let k=0;k<=count*parts;k++){
     const s=(first+k/parts)*STEP
-    for(const y of offsets){track.at(s,y,p);each(p,y,s,Math.floor(first+k/parts)%n)}
+    for(let j=0;j<w;j++){const y=offset(s,j);track.at(s,y,p);each(p,y,s,Math.floor(first+k/parts)%n,j)}
     if(k<count*parts)for(let j=0;j<w-1;j++){const a=base+k*w+j,b=a+w;idx.push(a,a+1,b,a+1,b+1,b)}
    }
   }
   const add=(geo,mat,to=g,receive=true,cast=false)=>{const m=new T.Mesh(geo,mat);m.receiveShadow=receive;m.castShadow=cast;to.add(m);return m}
-  {const pos=[],idx=[],lane=[],uv=[],rim=[],fall=[];let banked=false;for(let k=0;k<=count;k++)if(track.fall[(first+k)%n])banked=true
-   strip(banked?bowl:lanes,(q,y,s,i)=>{pos.push(q.x,q.y+(Math.abs(y)>ROAD?-.05:.035*(1-(y/ROAD)**2)),q.z);fall.push(track.fall[i]);lane.push(y,s,track.line[i],shade(s,y,q));uv.push(y/1.9,s/1.9);rim.push(-q.tz,q.tx,woods(s,-1),woods(s,1))},pos,idx,banked?4:1)   // in the banking a straight of 4 m would cut the bend
-   add(geometry(pos,idx,{lane:[lane,4],uv:[uv,2],rim:[rim,4],fall:[fall,1]}),road)}
+  {const pos=[],idx=[],lane=[],uv=[],rim=[],wide=[];let low=0;for(let k=0;k<=count&&!low;k++)low=Math.sign(track.fall[(first+k)%n])   // side of the high edge
+   const w=low?16:lanes.length,last=w-3,row=low?(s,j)=>low*bowl(s,low>0?j:w-1-j):(s,j)=>lanes[j][0]*track.half(s)+lanes[j][1],dip=[]
+   strip(w,row,(q,y,s,i,j)=>{const h=track.half(s);dip.push(low?(low*y+h-track.lip)/track.lane(s):-9,track.local(track.braked,s),track.local(track.cornered,s))
+    pos.push(q.x,q.y+(j<2||j>last?-.05:CROWN*(1-(y/h)**2)),q.z);wide.push(track.local(track.fall,s),h,track.rail(s,-1),track.rail(s,1));lane.push(y,s,track.local(track.line,s),shade(s,y,q));uv.push(y/1.9,s/1.9);rim.push(-q.tz,q.tx,woods(s,-1),woods(s,1))},pos,idx,low?4:1)   // in the banking a straight of 4 m would cut the bend
+   add(geometry(pos,idx,{lane:[lane,4],uv:[uv,2],rim:[rim,4],side:[wide,4],dip:[dip,3]}),road)}
   {const pos=[],idx=[],wood=[],uv=[]
    for(const side of [-1,1]){
-    const offsets=SIDES.map(y=>y*side);if(side<0)offsets.reverse()
-    strip(offsets,(q,y,s,i)=>{
+    const turn=j=>side<0?ROWS-1-j:j,row=(s,j)=>side*rowAt(track,s,side,turn(j))
+    strip(ROWS,row,(q,y,s,i,j)=>{
      // Past the seam the strip turns straight down, so that no gap shows.
-     const k=i*2+(side>0),end=soil.limit[k],past=Math.abs(y)>end,deep=past&&SIDES[SIDES.indexOf(Math.abs(y))-1]>end,d=past?end:Math.abs(y)
+     const k=i*2+(side>0),end=soil.limit[k],past=Math.abs(y)>end,deep=past&&turn(j)>0&&rowAt(track,s,side,turn(j)-1)>end,out=(past?end:Math.abs(y))-track.rail(s,side),d=past?end:Math.abs(y)
      if(past)track.at(s,y=side*(end-.7),q)
      const h=track.ground(q.x,q.z)+soil.rise(k,d);if(past)track.at(s,y=side*(end+1.6),q)
      pos.push(q.x,h-(deep?5:past?.12:0),q.z);uv.push(q.x*.3,q.z*.3)
-     wood.push(Math.max(woods(s,side)*smooth(11.6,14.5,d)*smooth(70,40,d),wooded(q.x,q.z)*smooth(24,46,d)),d,shade(s,y,q))},pos,idx)
+     wood.push(Math.max(woods(s,side)*smooth(1.2,3.6,out)*smooth(60,30,out),wooded(q.x,q.z)*smooth(14,36,out)),d-track.half(s),shade(s,y,q),out)},pos,idx)
    }
-   add(geometry(pos,idx,{wood:[wood,3],uv:[uv,2]}),land)}
+   add(geometry(pos,idx,{wood:[wood,4],uv:[uv,2]}),land)}
   // Two stacked W-beams on posts, every 2 m so a crash can bend them.
   const shape=[[0,.30],[.08,.38],[.02,.455],[.08,.53],[0,.61],[0,.66],[.08,.74],[.02,.815],[.08,.89],[0,.97]],W=shape.length
   const rp=[],ri=[],rl=[],posts=[]
   for(const side of [-1,1]){
    const base=rp.length/3
    for(let k=0;k<=count*2;k++){
-    const s=(first+k/2)*STEP;track.at(s,side*(RAIL+.08),p)
+    const s=(first+k/2)*STEP,far=track.rail(s,side);track.at(s,side*(far+.08),p)
     for(const [o,h] of shape){rp.push(p.x+p.tz*side*o,p.y+h,p.z-p.tx*side*o);rl.push(h,s,0)}
     if(k<count*2)for(let j=0;j<W-1;j++){if(j===4)continue;const a=base+k*W+j,b=a+W;side>0?ri.push(a,b,a+1,a+1,b,b+1):ri.push(a,a+1,b,a+1,b+1,b)}
-    if(k<count*2)posts.push([s,side*(RAIL+.2),1.0,1])
+    if(k<count*2)posts.push([s,side*(far+.2),1.0,1])
    }
   }
   const rail=add(geometry(rp,ri,{lane:[rl,3]}),steel,g,true,true),half=rl.length/6,soft=[{mesh:rail,at:rl.map((v,i)=>i%3===2?(i/3<half?-1:1):v),slack:0}]
@@ -460,35 +490,36 @@ diffuseColor.a*=mix(max(on.x,on.y),.15,smoothstep(.25,.7,max(wide.x,wide.y)));`)
    for(const side of [-1,1])for(let k=0;k<count;k++){
     if(!fenced(track,first+k,side))continue
     const a=fp.length/3
-    for(const e of [0,1]){const s=(first+k+e)*STEP;track.at(s,side*(RAIL+.75),p);const y=track.ground(p.x,p.z);for(const h of [.05,3.1,3.55]){const lean=h>3.2?.32:0;fp.push(p.x+p.tz*side*lean,y+h,p.z-p.tx*side*lean);fu.push(s*2.2,h*2.2);fa.push(h,s,side)}}
-    fi.push(a,a+3,a+1,a+1,a+3,a+4,a+1,a+4,a+2,a+2,a+4,a+5);posts.push([(first+k)*STEP,side*(RAIL+.79),3.3,.7])
+    for(const e of [0,1]){const s=(first+k+e)*STEP;track.at(s,side*(track.rail(s,side)+.75),p);const y=track.ground(p.x,p.z);for(const h of [.05,3.1,3.55]){const lean=h>3.2?.32:0;fp.push(p.x+p.tz*side*lean,y+h,p.z-p.tx*side*lean);fu.push(s*2.2,h*2.2);fa.push(h,s,side)}}
+    fi.push(a,a+3,a+1,a+1,a+3,a+4,a+1,a+4,a+2,a+2,a+4,a+5);{const s=(first+k)*STEP;posts.push([s,side*(track.rail(s,side)+.79),3.3,.7])}
    }
    if(fi.length)soft.push({mesh:add(geometry(fp,fi,{uv:[fu,2]}),mesh,near,false),at:fa,slack:.62})}
   {const m=new T.InstancedMesh(postShape,galv,posts.length)
-   posts.forEach(([s,y,h,w],i)=>{track.at(s,y,p);turn.setFromAxisAngle(up,Math.atan2(p.tx,p.tz));m.setMatrixAt(i,place.compose(pos3.set(p.x,(Math.abs(y)>RAIL+.5?track.ground(p.x,p.z):p.y)+h/2-.06,p.z),turn,size3.set(w,h,w)))})
+   posts.forEach(([s,y,h,w],i)=>{track.at(s,y,p);turn.setFromAxisAngle(up,Math.atan2(p.tx,p.tz));m.setMatrixAt(i,place.compose(pos3.set(p.x,(h>2?track.ground(p.x,p.z):p.y)+h/2-.06,p.z),turn,size3.set(w,h,w)))})
    m.computeBoundingSphere();m.castShadow=true;near.add(m);soft.posts={mesh:m,list:posts,give:null}}
   // Kerbs on bends: a low rounded block with a dropped outer edge.
-  {const kp=[],kl=[],ki=[],rows=[[ROAD-.05,.028],[ROAD+.18,.060],[ROAD+.62,.072],[ROAD+.98,.045],[ROAD+1.06,-.05]],R=rows.length
+  {const kp=[],kl=[],ki=[],R=KERB.length
    for(const side of [-1,1])for(let k=0;k<count*2;k++){
     if(Math.abs(track.bend[Math.floor(first+k/2)%n])<.0075)continue
     const a=kp.length/3
-    for(const e of [0,1])for(const [y,h] of rows){const s=(first+k/2)*STEP+e*2;track.at(s,side*y,p);kp.push(p.x,p.y+h,p.z);kl.push(y-ROAD,s)}
+    for(const e of [0,1])for(const [y,h] of KERB){const s=(first+k/2)*STEP+e*2;track.at(s,side*(track.half(s)+y),p);kp.push(p.x,p.y+h,p.z);kl.push(y,s)}
     for(let j=0;j<R-1;j++)side>0?ki.push(a+j,a+j+1,a+j+R,a+j+1,a+j+R+1,a+j+R):ki.push(a+j,a+j+R,a+j+1,a+j+1,a+j+R,a+j+R+1)
    }
    if(ki.length)add(geometry(kp,ki,{lane:[kl,2]}),kerb)}
-  // Road paint: dense near the start and at popular corners, rare elsewhere.
+  // Road paint: dense near the start and at popular corners, rare elsewhere. Those at one place write the same way round, mostly for the driver.
   {const pos=[],uv=[],idx=[]
    for(let k=0;k<26;k++){
     const s=(first+hash(first,k)*count)*STEP,busy=noise(s/420,71)
     if(s<30||hash(k,first+9)>smooth(.42,.78,busy)*1.05)continue
-    const word=Math.floor(hash(first+k,12)*32),y=(hash(k,first+2)-.5)*7.4,w=1.1+hash(k,first+5)*1.6,l=w*(1.5+hash(first,k+3)*1.6),u=word%4/4,v=1-Math.floor(word/4)/8,flip=hash(k+4,first)>.2,rows=Math.ceil(l/1.5),a=pos.length/3
-    for(let i=0;i<=rows;i++)for(const e of [0,1]){track.at(s+l*i/rows,y+(e-.5)*w*1.7,p);pos.push(p.x,p.y+.035*(1-(y/ROAD)**2)+.012,p.z)
+    const word=Math.floor(hash(first+k,12)*32),half=Math.min(track.half(s),track.half(s+6)),w=Math.min(1.1+hash(k,first+5)*1.6,half*.5),y=(hash(k,first+2)-.5)*2*(half-.45-w*.85),l=w*(1.5+hash(first,k+3)*1.6),u=word%4/4,v=1-Math.floor(word/4)/8,flip=hash(Math.floor(s/90)+4,7)>.2,rows=Math.ceil(l/1.5),a=pos.length/3
+    for(let i=0;i<=rows;i++)for(const e of [0,1]){track.at(s+l*i/rows,y+(e-.5)*w*1.7,p);pos.push(p.x,p.y+CROWN*(1-((y+(e-.5)*w*1.7)/track.half(s+l*i/rows))**2)+.012,p.z)
      const f=i/rows;uv.push(u+(flip?e:1-e)*.25,v-.125+(flip?f:1-f)*.125);if(i<rows&&!e){const b=a+i*2;idx.push(b,b+1,b+2,b+1,b+3,b+2)}}
    }
    if(idx.length)add(geometry(pos,idx,{uv:[uv,2]}),paint,near)}
   // Signs and marshal posts.
   {const pos=[],uv=[],idx=[],bp=[],bc=[],bi=[],foot=[]
-   const board=(s,y,h0,h1,w,cell,face=0)=>{track.at(s,y,p);const gy=track.ground(p.x,p.z),a=pos.length/3,cx=face?p.tx:-p.tz,cz=face?p.tz:p.tx
+   // Every board turns its front to the reader: the driver coming up to it, or with face the road beside it.
+   const board=(s,y,h0,h1,w,cell,face=0)=>{track.at(s,y,p);const gy=track.ground(p.x,p.z),a=pos.length/3,to=-Math.sign(y),cx=face?p.tx*to:-p.tz,cz=face?p.tz*to:p.tx
     for(const [e,h] of [[-1,h0],[1,h0],[1,h1],[-1,h1]]){pos.push(p.x+cx*e*w/2,gy+h,p.z+cz*e*w/2);uv.push(e<0?cell[0]:cell[2],h===h0?cell[1]:cell[3]);foot.push(h,s,Math.sign(y))}
     idx.push(a,a+1,a+2,a,a+2,a+3)}
    const box=(x,y,z,tx,tz,sx,sy,sz,c)=>{const b=new T.BoxGeometry(sx,sy,sz),P=b.attributes.position,a=bp.length/3;tint.set(c)
@@ -496,13 +527,13 @@ diffuseColor.a*=mix(max(on.x,on.y),.15,smoothstep(.25,.7,max(wide.x,wide.y)));`)
    for(let k=0;k<count;k++){
     const i=first+k,s=i*STEP,b=track.bend[i%n]
     // Chevrons on the outside of tight bends.
-    if(Math.abs(b)>.0135&&i%4===0){const side=-Math.sign(b);board(s,side*(RAIL+.95),1.25,2.25,1.9,b>0?[.25,.5,.5,1]:[0,.5,.25,1],1)}
-    if(i%50===25){const m=Math.floor(i/50)%16,side=hash(i,2)>.5?1:-1;board(s,side*(RAIL+.45),1.05,1.65,.32,[.5+m%8*.0625,.75-Math.floor(m/8)*.25,.5625+m%8*.0625,1-Math.floor(m/8)*.25])}
-    if(noise(s/260,33)>.70&&i%3===0){const side=hash(Math.floor(s/260),1)>.5?1:-1,m=Math.floor(s/36)%8;board(s,side*(RAIL+.3),.06,.95,0,[0,0,0,0]);idx.length-=6
+    if(Math.abs(b)>.0135&&i%4===0){const side=-Math.sign(b);board(s,side*(track.rail(s,side)+.95),1.25,2.25,1.9,b>0?[.25,.5,.5,1]:[0,.5,.25,1],1)}
+    if(i%50===25){const m=Math.floor(i/50)%16,side=hash(i,2)>.5?1:-1;board(s,side*(track.rail(s,side)+.45),1.05,1.65,.32,[.5+m%8*.0625,.75-Math.floor(m/8)*.25,.5625+m%8*.0625,1-Math.floor(m/8)*.25])}
+    if(noise(s/260,33)>.70&&i%3===0){const side=hash(Math.floor(s/260),1)>.5?1:-1,m=Math.floor(s/36)%8;board(s,side*(track.rail(s,side)+.3),.06,.95,0,[0,0,0,0]);idx.length-=6
      // Banners hang on the rail, facing the road.
-     const a=pos.length/3-4;for(let e=0;e<4;e++){const f=e===0||e===3?0:1;track.at(s+f*7,side*(RAIL-.02),p);const h=e<2?.32:.95;pos.splice((a+e)*3,3,p.x,p.y+h,p.z);foot.splice((a+e)*3,2,h,s+f*7);const c=side>0?1-f:f;uv.splice((a+e)*2,2,(m%4+c)*.25,(e<2?0:.25)+(m<4?.25:0))}
-     idx.push(a,a+1,a+2,a,a+2,a+3)}
-    if(i%190===95){const side=hash(i,8)>.5?1:-1;track.at(s,side*(RAIL+2.6),p);const y=track.ground(p.x,p.z)
+     const a=pos.length/3-4;for(let e=0;e<4;e++){const f=e===0||e===3?0:1;track.at(s+f*7,side*(track.rail(s+f*7,side)-.02),p);const h=e<2?.32:.95;pos.splice((a+e)*3,3,p.x,p.y+h,p.z);foot.splice((a+e)*3,2,h,s+f*7);const c=side>0?1-f:f;uv.splice((a+e)*2,2,(m%4+c)*.25,(e<2?0:.25)+(m<4?.25:0))}
+     side>0?idx.push(a,a+2,a+1,a,a+3,a+2):idx.push(a,a+1,a+2,a,a+2,a+3)}
+    if(i%190===95){const side=hutAt(i);track.at(s,side*(track.rail(s,side)+2.6),p);const y=track.ground(p.x,p.z)
      box(p.x,y-.4,p.z,p.tx,p.tz,1.9,2.5,2.2,'#c9c7be');box(p.x,y+2.1,p.z,p.tx,p.tz,2.3,.12,2.7,'#3a3f42');box(p.x-(-p.tz)*side*.96,y+.95,p.z-p.tx*side*.96,p.tx,p.tz,.05,.8,1.5,'#11161a');box(p.x-(-p.tz)*side*.97,y+.35,p.z-p.tx*side*.97,p.tx,p.tz,.05,.5,2.0,'#d9540e')}
    }
    if(idx.length)soft.push({mesh:add(geometry(pos,idx,{uv:[uv,2]}),signs,near),at:foot,slack:.35})
@@ -510,7 +541,8 @@ diffuseColor.a*=mix(max(on.x,on.y),.15,smoothstep(.25,.7,max(wide.x,wide.y)));`)
   // Long grass at the foot of the rail and behind it.
   {const list=[]
    for(let k=0;k<count*4;k++)for(const side of [-1,1]){
-    const s=(first+k/4)*STEP+hash(k,first)*1.3,y=side*(hash(first,k+side)<.4?9.55+hash(k,side)*.5:10.3+hash(k+side,first)*2.6);track.at(s,y,p)
+    const s=(first+k/4)*STEP+hash(k,first)*1.3,y=side*(track.rail(s,side)+(hash(first,k+side)<.4?hash(k,side)*.5-.45:.3+hash(k+side,first)*2.6));track.at(s,y,p)
+    if(track.pitAt(s,side)&&y>track.rail(s,1)+.2)continue
     if(noise(p.x*.05,p.z*.05)<.33)continue
     list.push([p.x,soil.ground(p.x,p.z)-.05,p.z,.22+.34*hash(p.x,p.z),7])
    }
@@ -555,7 +587,7 @@ diffuseColor.a*=mix(max(on.x,on.y),.15,smoothstep(.25,.7,max(wide.x,wide.y)));`)
     const o=c.soft.posts;if(o)o.list.forEach(([at,y,h,w],i)=>{
      const d=at-s;if(y*side<0||d>width*2||d<-width*2)return
      const give=Math.min(depth,1.7)*Math.exp(-((d/width)**2))-(h>2?.62:0);o.give||=new Float32Array(o.list.length);if(give<.03||give<=o.give[i]+.02)return
-     o.give[i]=give;const ground=Math.abs(y)>RAIL+.5,lean=h>2?1.45*smooth(0,1,give):Math.min(1.35,give*.95);track.at(at,y,q);const base=(ground?track.ground(q.x,q.z):q.y)-.06
+     o.give[i]=give;const ground=h>2,lean=h>2?1.45*smooth(0,1,give):Math.min(1.35,give*.95);track.at(at,y,q);const base=(ground?track.ground(q.x,q.z):q.y)-.06
      // It turns about its foot, away from the road.
      turn.setFromAxisAngle(size3.set(q.tx*side,0,q.tz*side),lean).multiply(upright.setFromAxisAngle(up,Math.atan2(q.tx,q.tz)))
      o.mesh.setMatrixAt(i,place.compose(pos3.set(q.x-q.tz*side*Math.sin(lean)*h/2,base+Math.cos(lean)*h/2,q.z+q.tx*side*Math.sin(lean)*h/2),turn,size3.set(w,h,w)));o.mesh.instanceMatrix.needsUpdate=true
@@ -567,7 +599,7 @@ diffuseColor.a*=mix(max(on.x,on.y),.15,smoothstep(.25,.7,max(wide.x,wide.y)));`)
    for(const c of chunks){
     const from=c.first*STEP;if(s+reach<from||s-reach>from+c.count*STEP)continue
     for(const o of c.soft)if(o.base){o.mesh.geometry.attributes.position.array.set(o.base);o.give.fill(0);o.moved=true;const Q=o.mesh.geometry.attributes.lane;if(Q){for(let i=0;i<Q.count;i++)Q.setZ(i,0);Q.needsUpdate=true}}
-    const o=c.soft.posts;if(o?.give){o.give.forEach((g,i)=>{if(!g)return;const [at,y,h,w]=o.list[i];track.at(at,y,q);turn.setFromAxisAngle(up,Math.atan2(q.tx,q.tz));o.mesh.setMatrixAt(i,place.compose(pos3.set(q.x,(Math.abs(y)>RAIL+.5?track.ground(q.x,q.z):q.y)+h/2-.06,q.z),turn,size3.set(w,h,w)))});o.give.fill(0);o.mesh.instanceMatrix.needsUpdate=true}
+    const o=c.soft.posts;if(o?.give){o.give.forEach((g,i)=>{if(!g)return;const [at,y,h,w]=o.list[i];track.at(at,y,q);turn.setFromAxisAngle(up,Math.atan2(q.tx,q.tz));o.mesh.setMatrixAt(i,place.compose(pos3.set(q.x,(h>2?track.ground(q.x,q.z):q.y)+h/2-.06,q.z),turn,size3.set(w,h,w)))});o.give.fill(0);o.mesh.instanceMatrix.needsUpdate=true}
    }
   }
  }
@@ -578,31 +610,37 @@ function buildTerrain(track,land,group){
  const pos=[],idx=[],wood=[],uv=[],w=track.nx
  for(let j=0;j<track.nz;j++)for(let i=0;i<w;i++){
   const x=track.ox+i*track.cell,z=track.oz+j*track.cell,d=track.nearest(x,z,84).d
-  pos.push(x,track.dem(x,z)-(d<84?mix(7,.4,smooth(40,84,d)):.1),z);wood.push(wooded(x,z),99,0);uv.push(x*.3,z*.3)
+  pos.push(x,track.dem(x,z)-(d<84?mix(7,.4,smooth(40,84,d)):.1),z);wood.push(wooded(x,z),99,0,99);uv.push(x*.3,z*.3)
   if(i<w-1&&j<track.nz-1){const a=j*w+i;idx.push(a,a+w,a+1,a+1,a+w,a+w+1)}
  }
- group.add(new T.Mesh(geometry(pos,idx,{wood:[wood,3],uv:[uv,2]}),land))
+ group.add(new T.Mesh(geometry(pos,idx,{wood:[wood,4],uv:[uv,2]}),land))
 }
 
 function buildTrees(track,soil,plants,card,group){
  const cells=new Map(),size=256,posts=Array.from({length:Math.floor(track.length/GAP)},(_,k)=>postAt(track,k,{})),p={}
  // kind: 0-2 fir, 3 birch, 4-5 beech, 6 bush. r decides which plants the lower settings leave out.
+ const hut=(s,side)=>{const i=Math.floor(s/STEP/190)*190+95;return Math.abs(s-i*STEP)<5&&hutAt(i)===side}
  const put=(x,z,kind,h,wide,r)=>{
   const k=Math.floor(x/size)*4096+Math.floor(z/size);if(!cells.has(k))cells.set(k,[])
   cells.get(k).push({x,z,y:soil.ground(x,z)-h*.03-.1,h,w:h*wide,kind,r})
  }
  const species=(x,z,i)=>{const fir=noise(x/140+5,z/140)>.52,r=hash(x*1.3,z+i);return fir?(r<.86?Math.floor(r/.287):4):(r<.42?4:r<.80?5:r<.92?3:0)}
  const WIDE=[.50,.46,.50,.62,.86,.86,1.25]
- // Rows beside the road: hedge, forest edge, then deeper trees.
- const rows=[[12.0,1.6,2.3,1],[14.6,3,4.4,0],[19.5,4,5.6,0],[26,6,7.4,0],[35,8,10,0],[47,11,13.5,0],[61,10,17,0]]
+ // Rows beside the road, from the rail: hedge, forest edge, then deeper trees.
+ const rows=[[1.6,1.5,2.3,1],[2.7,2.2,4.1,0],[8.2,4,5.6,0],[14.5,6,7.4,0],[24,8,10,0],[36,11,13.5,0],[50,10,17,0]]
  rows.forEach(([from,depth,gap,bush],row)=>{
   for(let s=0;s<track.length;s+=gap)for(const side of [-1,1]){
-   const at=s+hash(s,row)*gap,d=from+hash(row,s+side)*depth,w=woods(at,side),r=hash(s*1.7,side+row)
+   const at=s+hash(s,row)*gap,past=from+hash(row,s+side)*depth,w=woods(at,side),r=hash(s*1.7,side+row)
+   if(past<10.5&&track.pitAt(at,side,3))continue
    if(r>(row>4?w*.9:w)*.98+(row===1?.035:.012))continue
-   track.at(at,side*d,p);const q=track.nearest(p.x,p.z,90)
-   if(q.d<from-.8||posts.some(c=>(c.x-p.x)**2+(c.z-p.z)**2<90))continue   // another part of the circuit, or a camera
+   track.at(at,side*(past+track.rail(at,side)),p)
+   const kind=bush?6:species(p.x,p.z,row),shrub=bush||row===1&&hash(p.z,p.x)<.45,tall=(11+hash(p.z,p.x)*10)*(kind===3?.8:1)
+   // The low branches of a fir end behind the rail.
+   if(!shrub&&kind<3&&past<tall*WIDE[kind]/2+.4)track.at(at,side*(tall*WIDE[kind]/2+.4+track.rail(at,side)),p)
+   const q=track.nearest(p.x,p.z,90)
+   if(q.past<from-.8||row<2&&hut(at,side)||posts.some(c=>(c.x-p.x)**2+(c.z-p.z)**2<90))continue   // another part of the circuit, or a camera
    if(bush)put(p.x,p.z,6,1.3+2.6*hash(p.x,p.z)**1.6,WIDE[6],hash(p.x,p.z+7)*.7)
-   else{const kind=species(p.x,p.z,row),edge=row===1&&hash(p.z,p.x)<.45;put(p.x,p.z,edge?6:kind,edge?3+3*hash(p.x,4):(11+hash(p.z,p.x)*10)*(kind===3?.8:1),edge?.95:WIDE[kind],hash(p.x,p.z+7))}
+   else put(p.x,p.z,shrub?6:kind,shrub?3+3*hash(p.x,4):tall,shrub?.95:WIDE[kind],hash(p.x,p.z+7))
   }
  })
  // Forest over the hills.
@@ -630,15 +668,15 @@ function buildTrees(track,soil,plants,card,group){
 function dress(track,group){
  // Start line and gantries.
  const line=hazy(new T.MeshStandardMaterial({roughness:.7,transparent:true,polygonOffset:true,polygonOffsetFactor:-2,depthWrite:false,map:lettering((c,w,h)=>{for(let i=0;i<24;i++)for(let j=0;j<4;j++){c.fillStyle=(i+j)%2?'#d9d9d4':'#17181a';c.fillRect(i*w/24,j*h/4,w/24,h/4)}},768,64)}))
- const pos=[],uv=[],p={};for(const k of [0,1])for(const e of [0,1]){track.at(k*1.8,mix(-5.6,5.6,e),p);pos.push(p.x,p.y+.045,p.z);uv.push(e,k)}
+ const pos=[],uv=[],p={};for(const k of [0,1])for(const e of [0,1]){track.at(k*1.8,(e*2-1)*(track.half(k*1.8)-.4),p);pos.push(p.x,p.y+.045,p.z);uv.push(e,k)}
  const start=new T.Mesh(geometry(pos,[0,1,2,1,3,2],{uv:[uv,2]}),line);start.receiveShadow=true;group.add(start)
  const dark=hazy(new T.MeshStandardMaterial({color:'#23272b',metalness:.6,roughness:.5})),q={}
  const banner=text=>hazy(new T.MeshStandardMaterial({roughness:.6,map:lettering((c,w,h)=>{c.fillStyle='#0b3fd1';c.fillRect(0,0,w,h);c.fillStyle='#fff'
   c.font='italic 800 84px Saira,Arial';c.textAlign='center';c.textBaseline='middle';c.fillText(text,w/2,h/2+5)},1024,128)}))
  for(const [s,text] of [[3,'SLIPSTREAM  /  NORDSCHLEIFE'],[9000,'BERGWERK'],[18700,'DÖTTINGER HÖHE']]){
-  track.at(s,0,q);const g=new T.Group();g.position.set(q.x,q.y,q.z);g.rotation.y=Math.atan2(q.tx,q.tz)
-  for(const x of [-10.9,10.9]){const leg=new T.Mesh(new T.BoxGeometry(.4,7.4,.4),dark);leg.position.set(x,3.7,0);leg.castShadow=true;g.add(leg)}
-  const beam=new T.Mesh(new T.BoxGeometry(22.2,1.5,.5),[dark,dark,dark,dark,banner(text),banner(text)]);beam.position.y=6.7;beam.castShadow=true;g.add(beam)
+  const right=track.rail(s,1)+.9,left=track.rail(s,-1)+.9;track.at(s,(right-left)/2,q);const g=new T.Group();g.position.set(q.x,q.y,q.z);g.rotation.y=Math.atan2(q.tx,q.tz)
+  for(const x of [-(left+right)/2,(left+right)/2]){const leg=new T.Mesh(new T.BoxGeometry(.4,7.4,.4),dark);leg.position.set(x,3.7,0);leg.castShadow=true;g.add(leg)}
+  const beam=new T.Mesh(new T.BoxGeometry(left+right+.4,1.5,.5),[dark,dark,dark,dark,banner(text),banner(text)]);beam.position.y=6.7;beam.castShadow=true;g.add(beam)
   group.add(g)
  }
 }

@@ -44,3 +44,22 @@
  .g-coach{top:calc(var(--edge) + 42px);width:clamp(168px,24vw,214px);max-height:calc(100vh - 2*var(--edge) - 84px);overflow:auto;padding:10px 12px;gap:5px}.g-coach h3{font-size:16px}.g-coach p{font-size:13px}
  .g-note{bottom:calc(var(--edge) + 42px);max-width:calc(100vw - var(--w) - 60px);padding:7px 12px;font-size:13px}}
 @media(max-height:520px) and (min-aspect-ratio:13/10),(max-width:760px){.g-tools .g-idle{display:none}}
+/* Body and paint. */
+#workshop .g-paint input[type=color]{width:52px;height:34px;padding:2px;flex:none;background:#ffffff14;border:1px solid var(--line);border-radius:3px;cursor:pointer}.g-paint>div{flex:1}#workshop .g-paint input[type=text]{width:170px;min-width:0;background:#ffffff14;border:1px solid var(--line);border-radius:3px;color:#fff;padding:7px 10px;font:inherit}
+.g-swatches{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}#workshop .g-swatches button{padding:0;height:30px;border-radius:3px;border:1px solid #ffffff45;background:var(--c)}#workshop .g-swatches [aria-pressed=true]{background:var(--c);outline:2px solid #fff;outline-offset:1px}
+.g-switch button{flex:1;padding:9px}.g-shell{border-bottom:1px solid #ffffff17}.g-shell summary small{float:right;color:var(--soft);font-weight:400;font-size:13px}.g-shell summary::after{content:"";display:block;clear:both}
+@media(max-width:760px){.g-swatches{grid-template-columns:repeat(5,1fr)}#workshop .g-swatches button{height:36px}.g-tabs button{padding:11px 3px;font-size:13px}}
+/* What an agent is doing, and how to let one in. */
+.g-agent{position:absolute;left:calc((100% - var(--w))/2);transform:translateX(-50%);top:calc(var(--edge) + 52px);display:flex;align-items:center;gap:12px;background:#05080ce0;border-radius:3px;padding:7px 8px 7px 14px;max-width:min(620px,calc(100% - var(--w) - 60px));pointer-events:auto}.g-agent[hidden]{display:none}.g-agent p{margin:0;font-size:14px}.g-agent button{font-size:12.5px;padding:4px 10px;flex:none}
+.g-code{display:block;font:12px/1.5 ui-monospace,Menlo,monospace;background:#05080c99;border:1px solid var(--line);border-radius:3px;padding:8px 10px;overflow-wrap:anywhere;user-select:all}
+@media(max-width:1180px){.g-agent{top:calc(var(--edge) + 94px)}}
+@media(max-width:760px){.g-agent{left:12px;right:12px;transform:none;max-width:none}}
+@media(max-height:520px) and (min-aspect-ratio:13/10){.g-agent{top:calc(var(--edge) + 42px)}}
+/* The engine on its stand: what goes on next, long lists that fold, and measuring. */
+.g-rolls{display:flex;gap:6px}.g-rolls[hidden]{display:none}.g-bar{height:4px;border-radius:2px;margin-top:9px;background:linear-gradient(90deg,#45e08a var(--x),#ffffff26 var(--x))}
+.g-next{border-left:2px solid #45e08a;padding-left:11px;display:grid;gap:7px}.g-next b{font-weight:600;font-size:16px}.g-chip.next::before{background:none;border:1.5px solid #45e08a}#workshop .g-next .g-main{padding:5px 12px}
+.g-long{position:relative}.g-long>*{position:absolute;left:0;right:0;height:54px;padding-top:0;padding-bottom:0}.g-long b,.g-long small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.g-long .g-item>div{flex:1}
+.g-fold>b{flex:1}.g-fold::before{content:"";width:0;height:0;border:5px solid transparent;border-left-color:var(--soft);margin-right:-3px;flex:none}.g-fold[aria-expanded=true]::before{transform:rotate(90deg) translate(2px,2px)}.g-count{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}.g-fold{background:linear-gradient(90deg,#45e08a var(--x),transparent var(--x)) left bottom/100% 2px no-repeat}
+.g-gauge{display:grid;gap:7px;padding-bottom:12px;border-bottom:1px solid #ffffff17}.g-gauge>.g-item{border:0;padding:0}.g-gauge strong{font:600 19px/1 Saira;font-variant-numeric:tabular-nums;white-space:nowrap}
+.g-wrap{flex-wrap:wrap}.g-wrap>div{flex:1 1 190px}
+.g-scale{position:relative;height:16px}.g-scale::before{content:"";position:absolute;left:0;right:0;top:6px;height:4px;border-radius:2px;background:#ffffff26}.g-scale i{position:absolute;left:var(--a);width:calc(var(--b) - var(--a));top:6px;height:4px;background:#45e08a}.g-scale b{position:absolute;left:var(--v);top:0;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:#fff}.g-scale[data-k=warn] b{background:var(--amber)}.g-scale[data-k=out] b{opacity:.45}

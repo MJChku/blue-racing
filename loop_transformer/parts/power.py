@@ -2,6 +2,7 @@
 import math
 from .book import turned,extra
 from .materials import plate_mass,rod_mass,density
+from . import internals
 CRANK=.235;FRONT,REAR=-.55,-1.03       # crank height, block ends
 BORES=[-.62,-.735,-.85,-.965]          # cylinder centres along Z
 BANKS=(('l',1,'left'),('r',-1,'right'))
@@ -12,68 +13,71 @@ def add(a,b):return [a[i]+b[i] for i in range(3)]
 UPRIGHT=[0,1,0];BACK=[0,0,-1];AHEAD=[0,0,1]
 
 def power(b):
-    b.group('engine','Engine');b.group('air','Turbochargers and air');b.group('cooling','Cooling');b.group('gearbox','Gearbox and final drive')
-    engine(b);air(b);cooling(b);gearbox(b)
+    b.group('engine','Engine');first=set(b.parts);b.group('air','Turbochargers and air');b.group('cooling','Cooling');b.group('gearbox','Gearbox and final drive')
+    engine(b);internals.sections(b,[i for i in b.parts if i not in first]);air(b);cooling(b);gearbox(b)
 
 def engine(b):
     E=lambda id,name,mass,pos,mesh,needs,**k:b.part(id,name,'engine',mass,pos,mesh,needs,**k)
-    E('block','Engine block',0,[0,.33,-.79],dict(shape='block',size=[.44,.35,.48],cylinders=8,bank=90,finish='cast'),['subframe_rear'],explode=[0,.9,0],size=[.44,.30,.48],variants=[('alloy','Aluminium block',70.,'',{}),('iron','Iron block',112.,'Strong and heavy',{})])
+    E('block','Engine block',0,[0,.33,-.79],dict(shape='block',size=[.44,.35,.48],cylinders=8,bank=90,finish='cast'),['subframe_rear'],explode=[0,.9,0],size=[.44,.30,.48],variants=[('alloy','Aluminium block',69.25,'',dict(growth=14e-6)),('iron','Iron block',111.25,'Strong and heavy. Its bores grow less, so the piston rings need more gap',dict(growth=10.5e-6))])
     for i,(x,z,n) in enumerate(((.30,-.62,'front left'),(-.30,-.62,'front right'),(.28,-1.24,'rear left'),(-.28,-1.24,'rear right'))):
         id=f'engine_mount.{i+1}';on='block' if i<2 else 'gear_case'
         b.part(id,f'{"Engine" if i<2 else "Gearbox"} mount, {n}','engine',0,[x,.27,z],dict(shape='bracket',size=[.09,.08,.07],bend='l',finish='alloy'),['subframe_rear'],rot=[0,0 if x>0 else math.pi,0],explode=[.4*(1 if x>0 else -1),.3,0],
                variants=[('race','Hard polymer mount',1.1,'',dict(rate=6e6)),('road','Rubber mount',1.5,'Comfortable, lets the engine move',dict(rate=1.4e6)),('solid','Solid mount',.9,'Passes every vibration on',dict(rate=4e7))])
         b.parts[id]['on']=on
         for d in (-1,1):b.screw(id,'subframe_rear' if i>1 else 'tub',[x+(.018+.018*d)*(1 if x>0 else -1),.242,z],[0,1,0],'M10x1.5',35,name='Mount bolt',joint=f'engine_mount.{i}',lock='patch')
-    b.part('crankshaft','Crankshaft','engine',0,[0,CRANK,-.79],dict(shape='shaft',radius=.030,length=.50,axis='z',finish='steel'),['block'],explode=[0,.2,0],variants=[('flat','Flat-plane crank',20.5,'Light, revs freely',dict(inertia=.052)),('cross','Cross-plane crank',24.,'Heavy counterweights',dict(inertia=.085))])
-    for i,z in enumerate((-.56,-.675,-.79,-.905,-1.02)):
-        b.part(f'main_cap.{i+1}',f'Main bearing cap {i+1}','engine',.62,[0,CRANK-.045,z],dict(shape='box',size=[.15,.05,.028],finish='iron'),['crankshaft'],explode=[0,-.25,0])
+    internals.block(b,E)
+    MAINS=(-.56,-.675,-.79,-.905,-1.02);internals.bottom(b,E,MAINS,CRANK)
+    b.part('crankshaft','Crankshaft','engine',0,[0,CRANK,-.79],dict(shape='shaft',radius=.030,length=.50,axis='z',finish='steel'),['block','thrust_washer.f','thrust_washer.r']+[f'main_shell.{i}u' for i in range(1,6)],explode=[0,.2,0],variants=[('flat','Flat-plane crank',19.7,'Light, revs freely',dict(inertia=.0475,fires=[0,1,6,3,2,5,4,7])),('cross','Cross-plane crank',23.2,'Heavy counterweights',dict(inertia=.0805,fires=[0,7,3,2,5,4,6,1]))])
+    for i,z in enumerate(MAINS):
+        b.part(f'main_cap.{i+1}',f'Main bearing cap {i+1}','engine',.62,[0,CRANK-.045,z],dict(shape='box',size=[.15,.05,.028],finish='iron'),['crankshaft',internals.lower_shell(b,E,i+1,z,CRANK)],explode=[0,-.25,0])
         b.spots(f'main_cap.{i+1}','block',[[x,CRANK-.075,z] for x in (-.055,.055)],[0,-1,0],'M12x1.75',90,name='Main cap bolt',load=.7,system='mains')
-    pistons=[('standard','Forged piston, 9.8:1',.44,'',dict(compression=9.8)),('high','Domed piston, 10.8:1',.47,'More torque, knocks sooner',dict(compression=10.8)),('low','Dished piston, 8.8:1',.42,'Accepts more boost',dict(compression=8.8))]
+        b.spots(f'main_cap.{i+1}','block',[[x,CRANK-.045,z] for x in (-.150,.150)],None,'M8x1.25',75,name='Main cap side bolt',load=.6,system='mains')
+    pistons=[('standard','Forged piston, 9.8:1',.322,'',dict(dome=1.177,pocket=5.5)),('high','Domed piston, 10.8:1',.352,'More torque, knocks sooner',dict(dome=6.969,pocket=5.6)),('low','Dished piston, 8.8:1',.302,'Accepts more boost',dict(dome=-6.101,pocket=6.5))]
     for n in range(8):
         s=1 if n%2==0 else -1;z=BORES[n//2]-(.010 if s<0 else 0);x,y=bank(s,.19);ax=[-s*.7071,-.7071,0]
         rad=math.pi/4*(1 if s>0 else -1)
         b.part(f'piston.{n+1}',f'Piston, cylinder {n+1}','engine',0,[x,y,z],dict(shape='rod',radius=.043,length=.052,finish='alloy'),[f'con_rod.{n+1}'],rot=[0,0,-rad],explode=[.35*s,.45,0],variants=pistons)
         x2,y2=bank(s,.10);big=bank(s,.025)
         b.part(f'con_rod.{n+1}',f'Connecting rod, cylinder {n+1}','engine',0,[x2,y2,z],dict(shape='rod',radius=.010,length=.15,ends='eye',finish='steel'),['crankshaft'],rot=[0,0,-rad],explode=[.28*s,.35,0],
-               variants=[('steel','Forged steel rod',.56,'',dict(limit=0)),('titanium','Titanium rod',.38,'Lighter, allows more revs',dict(limit=350))])
-        for d in (-1,1):b.screw(f'con_rod.{n+1}','crankshaft',[big[0]+ax[0]*.022+d*.0156,big[1]+ax[1]*.022-d*s*.0156,z],ax,'M8x1.25',45,name='Rod bolt',grade='12.9',load=.72,system=f'rod.{n+1}')
-        b.parts[f'piston.{n+1}']['needs'].append('block')
-        # A wrist-pin clip on each side holds the piston to the rod.
-        b.screw(f'piston.{n+1}',f'con_rod.{n+1}',[x,y,z+.044],AHEAD,'M22x1.5',6,name='Wrist pin plug',grade='8.8',head='socket',load=.06,system=f'rod.{n+1}',id=f'piston.{n+1}.pin')
-    E('oil_pump','Oil pump',2.3,[0,.17,-.60],dict(shape='housing',size=[.16,.07,.07],finish='alloy'),['main_cap.1','main_cap.2'],explode=[0,-.35,.2])
+               variants=[('steel','Forged steel rod',.42,'',{}),('titanium','Titanium rod',.24,'Lighter, so the rod bolts have less to hold at high revs',{})])
+        b.parts[f'piston.{n+1}']['needs'].append('block');internals.piston(b,E,n+1,s,[x,y,z],big,ax,z,rad)
+    E('oil_pump','Oil pump',1.95,[0,.17,-.60],dict(shape='housing',size=[.16,.07,.07],finish='alloy'),['main_cap.1','main_cap.2'],explode=[0,-.35,.2])
     b.spots('oil_pump','block',[[x,.133,z] for x in (-.06,.06) for z in (-.575,-.625)]+[[0,.133,-.60]],[0,-1,0],'M8x1.25',40,name='Oil pump bolt',grade='8.8',system='oilpump')
-    b.part('sump','Oil sump','engine',0,[0,.135,-.79],dict(shape='housing',size=[.30,.065,.48],ribs=6,flange=True,finish='cast'),['oil_pump']+[f'main_cap.{i}' for i in range(1,6)]+[f'con_rod.{i}' for i in range(1,9)],explode=[0,-.5,0],variants=[('baffled','Baffled dry sump',5.4,'',dict(oil=8.2)),('large','Large sump',7.0,'Carries more oil',dict(oil=10.5))])
+    internals.pickup(b,E)
+    E('sump_gasket','Sump gasket',.09,[0,.1685,-.79],dict(shape='group',parts=[dict(shape='box',size=[.018,.0015,.49],at=[x,0,0],finish='rubber') for x in (-.155,.155)]+[dict(shape='box',size=[.292,.0015,.018],at=[0,0,z],finish='rubber') for z in (-.236,.236)]),['oil_pickup'],explode=[0,-.46,0])
+    for i,x in enumerate((-.06,.06)):E(f'drain_washer.{i+1}',f'Copper washer, drain plug {i+1}',.003,[x,.1012,-.90],dict(shape='ring',radius=.011,inner=.0072,width=.0015,finish='gold'),['oil_pump'],explode=[0,-.56,0])
+    b.part('sump','Oil sump','engine',0,[0,.135,-.79],dict(shape='housing',size=[.30,.065,.48],ribs=6,flange=True,finish='cast'),['oil_pump','oil_pickup','sump_gasket','drain_washer.1','drain_washer.2']+[f'main_cap.{i}' for i in range(1,6)]+[f'rod_cap.{i}' for i in range(1,9)],explode=[0,-.5,0],variants=[('baffled','Baffled dry sump',5.4,'',dict(oil=8.2)),('large','Large sump',7.0,'Carries more oil',dict(oil=10.5))])
     b.spots('sump','block',[[x,.150,-.79+z] for x in (-.158,.158) for z in (-.22,-.147,-.073,0,.073,.147,.22)]+[[x,.150,-.79+z] for x in (-.05,.05) for z in (-.249,.249)],[0,-1,0],'M6x1',25,name='Sump bolt',grade='8.8',load=.55,joint='sump.0')
     for i,x in enumerate((-.06,.06)):b.screw('sump','sump',[x,.101,-.90],[0,-1,0],'M14x1.5',14,name='Drain plug',grade='8.8',head='socket',load=.25,system='oil',id=f'sump.drain{i+1}')
     b.adjust('oil_level','Engine oil','sump',[.12,.50,-.58],UPRIGHT,'fill','l',0,10,.1,8)
     E('oil_filter','Oil filter',0,[-.19,.19,-.62],dict(shape='rod',radius=.038,length=.09,axis='x',finish='gold'),['block'],explode=[-.4,-.1,0],variants=[('race','Steel mesh filter',.75,'',dict(flow=1.)),('paper','Paper filter',.65,'Restricts cold oil',dict(flow=.9))])
+    E('engine_oil_type','Engine oil grade',.05,[.12,.17,-.58],dict(shape='tank',radius=.03,length=.08,finish='plastic'),['block'],explode=[.5,-.1,.2],variants=[('w40','0W-40',.05,'',dict(at40=77.,at100=13.5)),('w30','5W-30',.05,'Less drag, a thinner film in the bearings',dict(at40=61.7,at100=11.)),('w60','10W-60',.05,'A thicker film for wide clearances and hot oil, more drag',dict(at40=160.,at100=22.7))])
     b.screw('oil_filter','block',[-.24,.19,-.62],[-1,0,0],'M22x1.5',16,name='Filter bolt',grade='8.8',load=.15,system='oil')
     for s,g,n in BANKS:
         x,y=bank(g,.30);rot=[0,0,-g*math.pi/4]
         ax=[g*.7071,.7071,0]
-        E(f'head_gasket.{s}',f'Head gasket, {n}',0,[*bank(g,.245),-.79],dict(shape='plate',size=[.15,.0015,.46],holes=4,finish='steel'),['block']+[f'piston.{i}' for i in range(1 if g>0 else 2,9,2)],rot=rot,explode=[.45*g,.55,0],
+        E(f'head_gasket.{s}',f'Head gasket, {n}',0,[*bank(g,.245),-.79],dict(shape='plate',size=[.15,.0015,.46],holes=4,finish='steel'),['block',f'head_dowel.{s}1',f'head_dowel.{s}2']+[f'{k}.{i}' for i in range(1 if g>0 else 2,9,2) for k in ('piston','rod_cap')],rot=rot,explode=[.45*g,.55,0],
           variants=[('mm10','1.0 mm',.30,'',dict(thick=1.)),('mm13','1.3 mm',.36,'Lowers compression a little',dict(thick=1.3)),('mm08','0.8 mm',.26,'Raises compression a little',dict(thick=.8))])
-        E(f'head.{s}',f'Cylinder head, {n}',20.5,[x,y,-.79],dict(shape='head',size=[.17,.1365,.47],cylinders=4,at=[0,.0128,0],finish='cast'),[f'head_gasket.{s}'],rot=rot,explode=[.55*g,.65,0],size=[.17,.11,.47],com=[x,y,-.79])
-        for z in (-.56,-.675,-.79,-.905,-1.02):
-            for d in (-.072,.072):
-                p=bank(g,.364,d);b.screw(f'head.{s}','block',[*p,z],ax,'M12x1.5',120,name='Head bolt',load=.7,joint=f'head.{0 if g>0 else 1}')
+        firsts=range(1 if g>0 else 2,9,2);zs=(-.56,-.675,-.79,-.905,-1.02)
+        E(f'head.{s}',f'Cylinder head, {n}',0,[x,y,-.79],dict(shape='head',size=[.17,.1365,.47],cylinders=4,at=[0,.0128,0],finish='cast'),[f'head_gasket.{s}'],rot=rot,explode=[.55*g,.65,0],size=[.17,.11,.47],com=[x,y,-.79])
+        inside,tappets=internals.valvetrain(b,E,bank,g,s,n,firsts,lambda c:BORES[(c-1)//2]-(.010 if g<0 else 0));bare=round(internals.HEAD-sum(inside)-.55-.10,3)
+        b.parts[f'head.{s}']['mass']=b.parts[f'head.{s}']['variants'][0]['mass']=bare
+        internals.head_bolts(b,E,bank,g,s,n,zs)
         for ci,(cam,d) in enumerate((('intake',-.045),('exhaust',.045))):
             p=bank(g,.375,d)
-            profiles=[('standard','Standard cam',2.4,'',dict(low=0.,high=0.)),('long','Long-duration cam',2.4,'Better at high revs, weak low down',dict(low=-.05,high=.045)),('torque','Short-duration cam',2.4,'Strong low down',dict(low=.035,high=-.05))]
-            E(f'cam_{cam}.{s}',f'{cam.capitalize()} camshaft, {n}',0,[*p,-.79],dict(shape='shaft',radius=.013,length=.46,axis='z',finish='steel'),[f'head.{s}'],explode=[.6*g+.05*d,.8,0],variants=profiles)
-            for i,z in enumerate((-.60,-.73,-.85,-.98)):
-                for e in (-1,1):q=bank(g,.40,d+.018*e);b.screw(f'cam_{cam}.{s}',f'head.{s}',[*q,z],ax,'M6x1',35,name='Cam cap bolt',load=.55,system=f'cam.{s}')
-            E(f'cam_sprocket_{cam}.{s}',f'{cam.capitalize()} cam sprocket, {n}',.7,[*p,-.535],dict(shape='gear',radius=.045,inner=.007,width=.012,teeth=36,axis='z',finish='steel'),[f'cam_{cam}.{s}'],explode=[.6*g,.8,.4])
+            profiles=[('standard','Standard cam',2.4,'10.0 mm lift, 227 degrees at 1 mm',dict(lift=.0100,half=72.)),('long','Long-duration cam',2.4,'11.5 mm lift, 252 degrees at 1 mm. Better at high revs, weak low down',dict(lift=.0115,half=80.)),('torque','Short-duration cam',2.4,'8.8 mm lift, 205 degrees at 1 mm. Gives up power at high revs',dict(lift=.0088,half=65.))]
+            E(f'cam_{cam}.{s}',f'{cam.capitalize()} camshaft, {n}',0,[*p,-.79],dict(shape='shaft',radius=.013,length=.46,axis='z',finish='steel'),[f'head.{s}',f'head_bolts.{s}',*(t for k,t in tappets if k==cam[0])],explode=[.6*g+.05*d,.8,0],variants=profiles)
+            caps=internals.cam_caps(b,E,bank,g,s,n,cam,d,(-.575,-.6775,-.7925,-.9075,-1.005))
+            E(f'cam_sprocket_{cam}.{s}',f'{cam.capitalize()} cam sprocket, {n}',.7,[*p,-.535],dict(shape='gear',radius=.045,inner=.007,width=.012,teeth=36,axis='z',finish='steel'),[f'cam_{cam}.{s}',caps[0]],explode=[.6*g,.8,.4])
             b.screw(f'cam_sprocket_{cam}.{s}',f'cam_{cam}.{s}',[*p,-.525],AHEAD,'M12x1.5',40,name='Sprocket bolt',load=.6,system=f'cam.{s}')
             lk=b.ring(f'cam_sprocket_{cam}.{s}',f'cam_{cam}.{s}',[*p,-.525],AHEAD,.026,3,'M6x1',16,name='Vernier screw',grade='8.8',head='socket',load=.55,system=f'cam.{s}')
             b.adjust(f'cam_timing_{cam}.{s}',f'{cam.capitalize()} cam timing, {n}',f'cam_sprocket_{cam}.{s}',[p[0],p[1]+.03,-.52],AHEAD,'hole','deg',-10,10,1,0,lk[0])
-        cs=[f'cam_{c}.{s}' for c in ('intake','exhaust')]
-        E(f'valve_springs.{s}',f'Valve springs, {n}',0,[*bank(g,.355),-.79],dict(shape='spring',radius=.012,wire=.003,length=.04,coils=6,finish='steel'),[f'head.{s}'],rot=rot,explode=[.58*g,.72,0],size=[.1,.04,.44],variants=[('standard','Standard springs',1.6,'',dict(limit=9000)),('race','Stiff race springs',1.8,'Safe to 9600 rpm, more friction',dict(limit=9600)),('light','Light springs',1.4,'Less friction, valves float early',dict(limit=8300))])
-        for c in cs:b.parts[c]['needs'].append(f'valve_springs.{s}')
-        E(f'cam_cover.{s}',f'Cam cover, {n}',1.9,[*bank(g,.425),-.79],dict(shape='housing',size=[.17,.05,.47],ribs=5,finish='red'),cs,rot=rot,explode=[.65*g,.95,0])
+        cs=[f'cam_cap_{c}.{s}{i}' for c in ('intake','exhaust') for i in range(1,6)]
+        E(f'cam_cover_gasket.{s}',f'Cam cover gasket, {n}',.05,[*bank(g,.4005),-.79],dict(shape='group',parts=[dict(shape='box',size=[.012,.0015,.46],at=[x,0,0],finish='rubber') for x in (-.079,.079)]),list(cs),rot=rot,explode=[.65*g,.9,0])
+        E(f'cam_cover.{s}',f'Cam cover, {n}',1.85,[*bank(g,.425),-.79],dict(shape='housing',size=[.17,.05,.47],ribs=5,finish='red'),[*cs,f'cam_cover_gasket.{s}'],rot=rot,explode=[.65*g,.95,0])
         for z in (-.585,-.70,-.82,-.93,-1.0):
             for d in (-.094,.094):b.screw(f'cam_cover.{s}',f'head.{s}',[*bank(g,.412,d),z],ax,'M6x1',28,name='Cam cover bolt',grade='8.8',load=.4,system='oil')
-        firsts=range(1 if g>0 else 2,9,2)
+        internals.gauges(b,firsts,s)
         for i,cyl in enumerate(firsts):
             z=BORES[i]-(.010 if g<0 else 0);p=bank(g,.33)
             E(f'plug.{cyl}',f'Spark plug, cylinder {cyl}',0,[*p,z],dict(shape='rod',radius=.007,length=.07,finish='ceramic'),[f'head.{s}'],rot=rot,explode=[.75*g,1.0,0],
@@ -88,15 +92,20 @@ def engine(b):
         q=bank(g,.36,-.10)
         E(f'fuel_rail.{s}',f'Fuel rail, {n}',.8,[*q,-.79],dict(shape='tube',radius=.011,inner=.008,length=.44,axis='z',finish='alloy'),[f'injector.{i}' for i in firsts],explode=[.35*g,1.15,0])
         b.spots(f'fuel_rail.{s}',f'head.{s}',[[q[0],q[1]+.012,z] for z in (-.65,-.77,-.88)],UPRIGHT,'M6x1',30,name='Fuel rail bolt',grade='8.8',system='fuel')
-    E('timing_chain','Timing chain',1.7,[0,.40,-.535],dict(shape='belt',path=[[0,-.14,0],[.25,.10,0],[.12,.13,0],[-.12,.13,0],[-.25,.10,0]],width=.012,thickness=.008,finish='steel'),[f'cam_sprocket_{c}.{s}' for c in ('intake','exhaust') for s in 'lr']+['crankshaft'],explode=[0,.6,.6])
-    b.screw('timing_chain','block',[.07,.33,-.53],AHEAD,'M8x1.25',30,name='Chain tensioner bolt',grade='8.8',system='chain')
-    b.screw('timing_chain','block',[-.07,.33,-.53],AHEAD,'M8x1.25',30,name='Chain guide bolt',grade='8.8',system='chain')
-    E('timing_cover','Timing cover',3.1,[0,.36,-.515],dict(shape='housing',size=[.50,.38,.03],flange=True,finish='cast'),['timing_chain'],explode=[0,.6,.8])
+    E('timing_chain','Timing chain',1.2,[0,.40,-.535],dict(shape='belt',path=[[0,-.14,0],[.25,.10,0],[.12,.13,0],[-.12,.13,0],[-.25,.10,0]],width=.012,thickness=.008,finish='steel'),[f'cam_sprocket_{c}.{s}' for c in ('intake','exhaust') for s in 'lr']+['crankshaft','head_bolts.l','head_bolts.r'],explode=[0,.6,.6])
+    for id,nm,x,screw in (('chain_tensioner','Chain tensioner',.052,'Chain tensioner bolt'),('chain_guide','Chain guide rail',-.052,'Chain guide bolt')):
+        E(id,nm,.34 if x>0 else .16,[x,.375,-.535],dict(shape='box',size=[.030,.09,.014],finish='steel' if x>0 else 'plastic'),['timing_chain'],explode=[0,.6,.7]);k=1 if x>0 else 2
+        b.screw(id,'block',[x,.355,-.527],AHEAD,'M8x1.25',30,name=screw,grade='8.8',system='chain',id=f'timing_chain.s{k}')
+        b.screw(id,'block',[x,.395,-.527],AHEAD,'M8x1.25',30,name=screw,grade='8.8',system='chain')
+    E('timing_cover_gasket','Timing cover gasket',.06,[0,.36,-.531],dict(shape='group',parts=[dict(shape='box',size=[.012,.34,.0015],at=[x,0,0],finish='rubber') for x in (-.236,.236)]+[dict(shape='box',size=[.46,.012,.0015],at=[0,y,0],finish='rubber') for y in (-.176,.176)]),['chain_tensioner','chain_guide'],explode=[0,.6,.75])
+    E('timing_cover','Timing cover',3.04,[0,.36,-.515],dict(shape='housing',size=[.50,.38,.03],flange=True,finish='cast'),['timing_chain','timing_cover_gasket'],explode=[0,.6,.8])
     b.spots('timing_cover','block',[[x*s,y,-.498] for s in (1,-1) for x,y in ((.05,.185),(.12,.22),(.17,.30),(.22,.38),(.23,.46),(.12,.50))],AHEAD,'M6x1',30,name='Timing cover bolt',grade='8.8',load=.5,system='oil')
-    E('crank_pulley','Crank damper',0,[0,CRANK,-.485],dict(shape='gear',radius=.075,inner=.009,width=.03,teeth=60,axis='z',finish='black'),['timing_cover'],explode=[0,0,1.],variants=[('damped','Damped pulley',2.6,'',dict(inertia=.008,harsh=0.)),('light','Light pulley',1.1,'Revs freely, hard on the crank',dict(inertia=.002,harsh=.04))])
+    E('crank_seal.f','Crank oil seal, front',.035,[0,CRANK,-.500],dict(shape='ring',radius=.032,inner=.022,width=.008,axis='z',finish='rubber'),['timing_cover','crankshaft'],explode=[0,0,.95])
+    E('crank_pulley','Crank damper',0,[0,CRANK,-.485],dict(shape='gear',radius=.075,inner=.009,width=.03,teeth=60,axis='z',finish='black'),['timing_cover','crank_seal.f'],explode=[0,0,1.],variants=[('damped','Damped pulley',2.6,'',dict(inertia=.008,harsh=0.)),('light','Light pulley',1.1,'Revs freely, hard on the crank',dict(inertia=.002,harsh=.04))])
     b.screw('crank_pulley','crankshaft',[0,CRANK,-.465],AHEAD,'M16x1.5',50,name='Crank bolt',load=.6,system='belt')
     fw=[('light','Light steel flywheel',5.2,'',dict(inertia=.030)),('standard','Dual-mass flywheel',10.5,'Smooth, slow to rev',dict(inertia=.085)),('alloy','Alloy flywheel',3.6,'Very quick to rev',dict(inertia=.019))]
-    E('flywheel','Flywheel',0,[0,CRANK,-1.055],dict(shape='gear',radius=.13,inner=.02,width=.018,teeth=110,axis='z',finish='steel'),['crankshaft','block'],explode=[0,0,-.25],variants=fw)
+    E('crank_seal.r','Crank oil seal, rear',.090,[0,CRANK,-1.040],dict(shape='ring',radius=.055,inner=.042,width=.009,axis='z',finish='rubber'),['block','crankshaft'],explode=[0,0,-.2])
+    E('flywheel','Flywheel',0,[0,CRANK,-1.055],dict(shape='gear',radius=.13,inner=.02,width=.018,teeth=110,axis='z',finish='steel'),['crankshaft','block','crank_seal.r'],explode=[0,0,-.25],variants=fw)
     b.ring('flywheel','crankshaft',[0,CRANK,-1.066],BACK,.038,8,'M10x1',28,name='Flywheel bolt',grade='12.9',lock='patch',load=.7,system='clutch')
     E('alternator','Alternator',0,[.23,.30,-.52],dict(shape='rod',radius=.055,length=.12,axis='z',finish='alloy'),['block'],explode=[.6,.1,.4],variants=[('standard','150 A alternator',5.1,'',dict(drag=1.)),('small','90 A alternator',3.4,'Less drag',dict(drag=.6))])
     b.spots('alternator','block',[[.18,.26,-.50],[.28,.26,-.50],[.23,.366,-.50]],AHEAD,'M8x1.25',60,name='Alternator bolt',grade='8.8',system='belt')
@@ -112,8 +121,9 @@ def engine(b):
     for g in range(1,7):
         b.adjust(f'map_up.{g}',f'Upshift from gear {g}','ecu',[.32,.42,.98],UPRIGHT,'map','rpm',5500,9300,50,8700)
         b.adjust(f'map_down.{g+1}',f'Downshift from gear {g+1}','ecu',[.32,.42,.98],UPRIGHT,'map','rpm',2500,7000,50,4800)
+    # Delivered like a race car: ABS and traction control on, stability control off. The gain above 0 turns it on.
     for id,n,u,lo,hi,st,d in (('abs','ABS','',0,1,1,1),('abs_slip_front','ABS slip, front','%',4,30,1,12),('abs_slip_rear','ABS slip, rear','%',4,30,1,10),('abs_release','ABS release rate','/s',2,30,1,14),('abs_apply','ABS reapply rate','/s',1,15,.5,6),
-                              ('tc','Traction control','',0,1,1,1),('tc_cut','Traction control cut rate','/s',2,30,1,12),('tc_return','Traction control return rate','/s',1,15,.5,4),('esc','Stability control gain','%',0,100,5,20),('esc_limit','Stability control threshold','deg/s',2,30,1,10),('esc_max','Stability control maximum brake','%',5,60,5,25)):
+                              ('tc','Traction control','',0,1,1,1),('tc_cut','Traction control cut rate','/s',2,30,1,12),('tc_return','Traction control return rate','/s',1,15,.5,4),('esc','Stability control gain','%',0,100,5,0),('esc_limit','Stability control threshold','deg',2,30,1,10),('esc_max','Stability control maximum brake','%',5,60,5,25)):
         b.adjust('map_'+id,n,'chassis_computer',[.32,.36,.98],UPRIGHT,'map',u,lo,hi,st,d)
     for g in range(1,8):b.adjust(f'map_tc_slip.{g}',f'Traction control slip, gear {g}','chassis_computer',[.32,.36,.98],UPRIGHT,'map','%',2,35,1,(12,12,11,11,10,10,10)[g-1])
 
@@ -122,7 +132,8 @@ def air(b):
     for s,g,n in BANKS:
         firsts=list(range(1 if g>0 else 2,9,2));p=bank(g,.32,.10);j=0 if g>0 else 1
         t=[.40*g,.36,-1.10];inlet=[.329*g,t[1]+.0855*g,-1.038]
-        A(f'header.{s}',f'Exhaust manifold, {n}',0,[p[0],p[1],-.79],dict(shape='group',parts=[dict(shape='pipe',path=[[0,0,z+.79],[.05*g,-.03,z+.79],[inlet[0]-p[0],inlet[1]-p[1],-.248]],radius=.018,flange=True,finish='titanium') for z in BORES]),[f'head.{s}'],explode=[.75*g,.1,0],size=[.086,.086,.466],com=[p[0]+.025*g,p[1]-.025,-.835],
+        A(f'header_gasket.{s}',f'Exhaust manifold gasket, {n}',.045,[p[0]+.002*g,p[1]-.002,-.79],dict(shape='group',parts=[dict(shape='ring',radius=.026,inner=.018,width=.0015,at=[0,0,z+.79],finish='steel') for z in BORES]),[f'head.{s}',f'head_bolts.{s}'],rot=[0,0,g*math.pi/4],explode=[.65*g,.1,0])
+        A(f'header.{s}',f'Exhaust manifold, {n}',0,[p[0],p[1],-.79],dict(shape='group',parts=[dict(shape='pipe',path=[[0,0,z+.79],[.05*g,-.03,z+.79],[inlet[0]-p[0],inlet[1]-p[1],-.248]],radius=.018,flange=True,finish='titanium') for z in BORES]),[f'head.{s}',f'head_bolts.{s}',f'header_gasket.{s}'],explode=[.75*g,.1,0],size=[.086,.086,.466],com=[p[0]+.025*g,p[1]-.025,-.835],
           variants=[('equal','Equal-length tubes',6.2,'',dict(low=0.,high=0.,time=0.)),('log','Cast log manifold',8.5,'Spools early, chokes at the top',dict(low=.03,high=-.05,time=-.06)),('long','Long tubes',7.1,'Best at high revs',dict(low=-.03,high=.03,time=.05))])
         for i,z in enumerate(BORES):
             for d in (-.03,.03):b.screw(f'header.{s}',f'head.{s}',[p[0]+.02*g,p[1]-.015,z+d],[g*.7071,-.7071,0],'M8x1.25',22,name='Manifold nut',grade='A4-70',head='nut',load=.5,joint='exhaust.0',size=12)
@@ -144,7 +155,8 @@ def air(b):
         b.screw(f'air_filter.{s}',f'turbo.{s}',[.525*g,.36-.055,-1.112],BACK,'M6x1',25,name='Filter clamp screw',grade='A4-70',load=.35,system='filter',size=7)
         A(f'downpipe.{s}',f'Downpipe, {n}',0,[.40*g,.34,-1.20],dict(shape='pipe',path=[[0,0,0],[-.05*g,-.04,-.20],[-.12*g,.10,-.45]],radius=.034,flange=True,finish='titanium'),[f'turbo.{s}'],explode=[.8*g,.1,-.7],variants=[('open','Open downpipe',2.4,'',dict(low=0.,high=0.)),('catalyst','With catalyst',4.6,'Cleaner, restricts flow',dict(low=-.01,high=-.045))])
         b.screw(f'downpipe.{s}',f'turbo.{s}',[.40*g,.395,-1.195],UPRIGHT,'M8x1.25',35,name='V-band clamp nut',grade='A4-70',head='nut',load=.45,joint='exhaust.0')
-    A('intake_manifold','Intake manifold',5.6,[0,.53,-.79],dict(shape='group',parts=[dict(shape='housing',size=[.22,.07,.46],ribs=8,finish='cast'),*extra(dict(shape='plate',size=[.29,.008,.46],at=[0,.014,0],finish='cast'))]),['head.l','head.r'],explode=[0,1.1,0])
+    for s,g,n in BANKS:A(f'intake_gasket.{s}',f'Intake manifold gasket, {n}',.04,[.128*g,.535,-.79],dict(shape='group',parts=[dict(shape='box',size=[.050,.0015,.44],at=[0,0,0],finish='rubber')]),[f'head.{s}',f'head_bolts.{s}'],rot=[0,0,-g*math.pi/4],explode=[.05*g,1.0,0])
+    A('intake_manifold','Intake manifold',5.6,[0,.53,-.79],dict(shape='group',parts=[dict(shape='housing',size=[.22,.07,.46],ribs=8,finish='cast'),*extra(dict(shape='plate',size=[.29,.008,.46],at=[0,.014,0],finish='cast'))]),['head.l','head.r','head_bolts.l','head_bolts.r','intake_gasket.l','intake_gasket.r'],explode=[0,1.1,0])
     b.spots('intake_manifold','head.l',[[.134,.553,z] for z in (-.575,-.6775,-.7925,-.9075,-1.005)],[-1,1,0],'M8x1.25',35,name='Intake manifold bolt',grade='8.8',joint='intake.0')
     b.spots('intake_manifold','head.r',[[-.134,.553,z] for z in (-.575,-.6775,-.7925,-.9075,-1.005)],[1,1,0],'M8x1.25',35,name='Intake manifold bolt',grade='8.8',joint='intake.0')
     A('plenum','Plenum',0,[0,.63,-.79],dict(shape='housing',size=[.26,.11,.46],finish='carbon'),['intake_manifold'],explode=[0,1.35,0],variants=[('standard','Standard plenum',3.1,'',dict(low=0.,high=0.,time=0.)),('large','Large plenum',3.9,'Better at high revs, slower',dict(low=-.015,high=.018,time=.03)),('small','Small plenum',2.5,'Quick response',dict(low=.012,high=-.02,time=-.03))])
@@ -170,7 +182,8 @@ def cooling(b):
     b.part('oil_cooler_lines','Oil cooler lines','cooling',1.1,[-.45,.24,-.60],dict(shape='group',parts=[dict(shape='hose',path=q,radius=.010,finish='black') for q in ([[-.31,.04,.02],[-.1,-.06,-.03],[.30,-.03,-.14]],[[-.31,.16,.02],[-.1,-.01,-.03],[.30,.01,-.18]])]),['oil_cooler','oil_filter'],explode=[-.7,-.2,.2],size=[.59,.10,.08],com=[-.495,.22,-.61])
     for i,(p,on) in enumerate((([-.758,.28,-.58],'oil_cooler'),([-.758,.40,-.58],'oil_cooler'),([-.15,.21,-.74],'block'),([-.15,.25,-.78],'block'))):b.screw('oil_cooler_lines',on,p,[1 if i<2 else -1,0,0],'M18x1.5',12,name='Oil line union',grade='7075',load=.3,system='oil')
     b.adjust('oil_thermostat','Oil thermostat plate','oil_cooler',[-.76,.34,-.47],AHEAD,'hole','%',20,100,10,100)
-    C('water_pump','Water pump',0,[-.13,.33,-.495],dict(shape='rod',radius=.055,length=.06,axis='z',finish='cast'),['timing_cover'],explode=[-.3,.2,.9],variants=[('standard','Belt pump',2.3,'',dict(flow=1.,drag=1.)),('high','High-flow pump',2.6,'Cools better at low revs, takes power',dict(flow=1.18,drag=1.5)),('electric','Electric pump',1.7,'No belt drag, less flow',dict(flow=.88,drag=.2))])
+    C('water_pump_gasket','Water pump gasket',.015,[-.13,.33,-.4985],dict(shape='ring',radius=.068,inner=.045,width=.0015,axis='z',finish='rubber'),['timing_cover'],explode=[-.3,.2,.8])
+    C('water_pump','Water pump',0,[-.13,.33,-.495],dict(shape='rod',radius=.055,length=.06,axis='z',finish='cast'),['timing_cover','water_pump_gasket'],explode=[-.3,.2,.9],variants=[('standard','Belt pump',2.3,'',dict(flow=1.,drag=1.)),('high','High-flow pump',2.6,'Cools better at low revs, takes power',dict(flow=1.18,drag=1.5)),('electric','Electric pump',1.7,'No belt drag, less flow',dict(flow=.88,drag=.2))])
     b.ring('water_pump','block',[-.13,.33,-.475],AHEAD,.063,6,'M6x1',45,name='Water pump bolt',grade='8.8',system='water')
     b.part('thermostat','Thermostat housing','cooling',0,[-.05,.50,-.52],dict(shape='rod',radius=.03,length=.05,axis='z',finish='alloy'),['block','timing_cover'],explode=[-.1,.8,.7],variants=[('c82','82 C thermostat',.4,'',dict(open=1.)),('c71','71 C thermostat',.4,'Opens early, slow to warm',dict(open=1.10)),('c92','92 C thermostat',.4,'Runs hot',dict(open=.88))])
     b.spots('thermostat','block',[[-.088,.50,-.50],[-.012,.50,-.50]],AHEAD,'M6x1',35,name='Thermostat bolt',grade='8.8',system='water')

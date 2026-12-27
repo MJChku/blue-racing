@@ -2,6 +2,7 @@
 import * as T from './assets/three.js'
 const std=(color,metalness,roughness,o={})=>new T.MeshStandardMaterial({color,metalness,roughness,...o})
 export const TRAY={x:3.35,y:.92,z:-2.55,cell:.032,across:34}      // screw organiser, open side up
+export const BENCH={x:0,y:1.14,z:.2}                                 // middle of an engine on its stand
 export const MATS=[{x:1.95,z:-1.75,w:2.7,d:4.9},{x:-4.65,z:-2.9,w:2.7,d:6}]  // where removed parts lie
 export function buildRoom(renderer,scene){
  const add=(g,m,x=0,y=0,z=0,o=scene)=>{const e=new T.Mesh(g,m);e.position.set(x,y,z);e.receiveShadow=true;o.add(e);return e},B=(w,h,d)=>new T.BoxGeometry(w,h,d)
@@ -29,11 +30,19 @@ export function buildRoom(renderer,scene){
  for(const s of [-1,1]){const lift=new T.Group();lift.userData.side=s;posts.push(lift);scene.add(lift);add(B(.30,3.3,.36),steel,s*1.62,1.65,-.1,lift).castShadow=true;add(B(.5,.03,.6),dark,s*1.62,.015,-.1,lift);add(B(.31,.05,.37),accent,s*1.62,3.1,-.1,lift)
   for(const q of [-1,1]){const l=Math.hypot(.86,.62),a=add(B(l,.07,.10),dark,s*1.13,-.075,-.1+q*.31,arms);a.rotation.y=-s*q*Math.atan2(.62,.86)*-1;a.castShadow=true;add(new T.CylinderGeometry(.06,.06,.07,24),accent,s*.72,-.02,-.1+q*.62,arms)}
   const c=add(B(.16,.34,.30),dark,s*1.44,-.05,-.1,arms);c.castShadow=true;c.userData.side=s;carriages.push(c)}
+ // Engine stand: a foot on wheels, a post behind the engine, and a head that turns with it.
+ const stand=new T.Group(),hub=new T.Group();stand.visible=false;stand.position.set(BENCH.x,0,BENCH.z);scene.add(stand);hub.position.y=BENCH.y;stand.add(hub);const red=std('#b3261e',.35,.42)
+ {const back=-.47;add(B(.09,BENCH.y+.02,.09),red,0,(BENCH.y+.02)/2+.06,back-.1,stand);add(B(.86,.07,.09),red,0,.1,back-.1,stand);for(const s of [-1,1]){add(B(.07,.06,1.02),red,s*.34,.1,back+.36,stand);const g=add(B(.05,.62,.05),red,s*.17,.36,back-.1,stand);g.rotation.z=s*.56;for(const z of [back-.1,back+.84]){const w=add(new T.CylinderGeometry(.045,.045,.035,20),dark,s*.34,.045,z,stand);w.rotation.z=Math.PI/2}}
+  const j=add(new T.CylinderGeometry(.055,.055,.2,28),steel,0,0,back-.06,hub);j.rotation.x=Math.PI/2;const k=add(new T.CylinderGeometry(.12,.12,.02,32),steel,0,0,back+.05,hub);k.rotation.x=Math.PI/2
+  for(const [x,y] of [[-.17,.1],[.17,.1],[-.17,-.13],[.17,-.13]]){const l=Math.hypot(x,y),m=add(B(l+.03,.03,.022),steel,x/2,y/2,back+.06,hub);m.rotation.z=Math.atan2(y,x);const f=add(new T.CylinderGeometry(.014,.014,.17,16),steel,x,y,back+.14,hub);f.rotation.x=Math.PI/2}
+  stand.traverse(o=>{o.castShadow=true})}
  // Light: soft room reflections, one key light with a shadow and a work light that follows the eye.
  const pm=new T.PMREMGenerator(renderer);scene.environment=pm.fromScene(scene,.02,.1,40,{position:new T.Vector3(0,1.5,0)}).texture;pm.dispose();scene.environmentIntensity=1.15
+ wall.emissive.set('#8fa3b8');wall.emissiveIntensity=.13   // lamps on the walls, so that black parts stand out before them
  const key=new T.SpotLight('#fff4e6',110,0,.72,.7,1.7);key.position.set(2.6,4.4,3.0);key.target.position.set(0,.8,0);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.bias=-.0002;key.shadow.normalBias=.012;key.shadow.camera.near=1;key.shadow.camera.far=9
- const work=new T.PointLight('#f2f6ff',5,7,1.4);scene.add(key,key.target,work,new T.HemisphereLight('#dfe8f2','#30343a',.55))
- return {arms,work,key,posts:[...posts,...carriages]}
+ const work=new T.PointLight('#f2f6ff',5,7,1.4);const back=new T.SpotLight('#dbe7ff',70,0,.62,.8,1.7);back.position.set(-2.6,4.3,-4.9);back.target.position.set(0,1.0,-1.5)   // from behind, for the edges of wing and tail
+ scene.add(key,key.target,back,back.target,work,new T.HemisphereLight('#dfe8f2','#30343a',.55))
+ return {arms,work,key,stand,hub,posts:[...posts,...carriages]}
 }
 // Hand tools, pointing down local -Y onto a screw head. They swing about Y.
 export function handTool(kind){

@@ -1,0 +1,108 @@
+"""Spins come from the tyres alone, and drivers feel them late, catch most of them and drive on after the rest."""
+import math,random,sys,tempfile,unittest
+from pathlib import Path
+import numpy as np
+import arena,driver
+from arena import Assembly,Car,Room,HALF,LENGTH,index,spot
+from driver import Driver,HUMAN,_Trial,_keep,learn,ring
+from engine import SPEC,pack
+
+def build(aids=True):
+    a=Assembly()
+    if not aids:
+        for k in('map_tc','map_esc'):a.act(dict(op='adjust',id=k,value=0))
+    spec=pack(a.spec());joints={spot(k):x for k,x in a.installed_joints().items()};return spec,joints,learn(spec,joints)
+
+def hands_still(kind,radius,aids):
+    """Hold a bend at 96 % of the grip, then make the mistake and leave the hands where they are. The most the car turns away from its course, in degrees."""
+    spec,joints,skill=build(aids);v=.96*math.sqrt(10.4*radius);t=_Trial(spec,joints,ring(radius),v);gear=Driver(skill).hand(t,v);most=0.
+    while t.t<2.5:held=_keep(t,1/radius,skill);t.go(held,.35 if t.v<v else .1,0,gear)
+    while t.t<12 and t.speed>3:
+        t.go(*dict(throttle=(held,1.,0.),brake=(held,0.,.35))[kind],gear);most=max(most,math.degrees(abs(math.atan2(t.side,t.ahead))) if t.speed>3 else 0.)
+    return most
+
+def alone(s=2600.,v=0.,mode='Push'):
+    room=Room(True,None);room.log=lambda *_:None;c=Car('alone',2,owner='local');c.study();c.driver.seed=0.;room.cars.append(c);room.place(c);c.mode=mode;room.run='racing';room.t=20.
+    room.world.car_remove(c.car);c.car=room.world.car_add(c.spec,s,arena.LINE[index(s)],v)
+    for j,x in c.joints.items():room.world.car_joint(c.car,j,x)
+    c.refresh(room.world);return room,c
+
+class Spins(unittest.TestCase):
+    def test_physics_spins_the_car(self):
+        """Too much throttle, or the brake in the middle of a bend, turns the car round when nobody countersteers."""
+        for kind,radius in(('throttle',40.),('throttle',110.),('brake',110.),('brake',300.)):
+            with self.subTest(kind=kind,radius=radius):self.assertGreater(hands_still(kind,radius,False),90.)
+    def test_traction_control_helps(self):
+        """The same foot with traction control: the car slides, but less far."""
+        self.assertLess(hands_still('throttle',40.,True),60.)
+    def test_delivered_aids(self):
+        """A race car: ABS and traction control on, no stability control."""
+        spec=build()[0];self.assertEqual((spec[SPEC['abs_on'].start],spec[SPEC['tc_on'].start],spec[SPEC['esc_gain'].start]),(1.,1.,0.))
+    def test_driver_feels_late(self):
+        """A sudden slide reaches the hands after the reaction time, and not before."""
+        class Seat:v=speed=ahead=40.;s=2600.;y=yaw=side=rate=ay=ax=beta=0.;slips=angles=(0.,)*4;stress=20.;gear=5
+        d=Driver(build()[2]);seat=Seat()
+        for _ in range(30):d.look(seat)
+        seat.beta=.2;seat.yaw=-.2;late=0
+        while abs(d.look(seat).beta)<.1:late+=1
+        self.assertAlmostEqual(late*d.step,d.delay(seat),delta=d.step);self.assertGreaterEqual(late*d.step,.1)
+        seat.stress=100.;self.assertGreater(d.delay(seat),late*d.step-.5*d.step)
+        d.talent=.85;self.assertGreater(d.delay(seat),HUMAN['react'])
+    def test_hands_and_feet_take_time(self):
+        """No jump of the wheel or the pedals in a whole stretch of attack."""
+        room,c=alone(2600.,40.);most=math.radians(HUMAN['hands'])/HUMAN['rack']*arena.TICK;last=None
+        while room.t<50:
+            room.step();now=(c.driver.wheel,c.gas,c.brake)
+            if last:
+                self.assertLessEqual(abs(now[0]-last[0]),most+1e-9);self.assertLessEqual(max(now[1]-last[1],now[2]-last[2]),max(HUMAN['down'])*arena.TICK+1e-9)
+            last=now
+    def test_after_a_spin(self):
+        """Turned round on the narrow road, in both directions: hard on the brake, stand, turn, drive on, and tell the pit wall."""
+        for way in(-1,1):
+            with self.subTest(way=way):
+                room,c=alone(18800.,22.);feet=[];told=[];spec=c.spec.copy();spec[SPEC['tc_on']]=0.;room.world.car_respec(c.car,spec)
+                for n in range(400):                                                  # a flick to the other side with the throttle wide open and no traction control, and no help afterwards
+                    room.world.car_input(c.car,(way*(.2 if n<12 else -.24),1. if n<60 else 0.,0. if n<60 else 1.,2.));room.world.world_step(arena.TICK);c.refresh(room.world);room.slide(c);self.assertFalse(any(e[1]==-1 for e in room.world.world_events()),'this spin must stay off the rail')
+                    if c.turned>1.8:break
+                self.assertGreater(c.turned,1.7,'the car did not go round')
+                while room.t<110 and not(c.v>25 and abs(c.yaw)<.3):
+                    room.step();told+=[e for e in c.events if e.startswith('I spun')];c.events.clear()
+                    if c.driver.spun:feet.append((c.gas,c.brake))
+                self.assertFalse(c.wrecked,c.note);self.assertGreater(c.v,25,f'still at {c.s:.0f} m, y {c.y:.1f}, {math.degrees(c.yaw):.0f} degrees, {c.back}');self.assertEqual(c.spins,1);self.assertEqual(len(told),1)
+                self.assertTrue(any(g==0 and b>.9 for g,b in feet))
+    def test_others_lift(self):
+        """A car across the road: the one behind slows down in time and does not hit it."""
+        room,a=alone(17000.,0.);b=Car('behind',3,owner='other');b.study();room.cars.append(b);room.place(b);room.world.car_remove(b.car);b.car=room.world.car_add(b.spec,16700.,arena.LINE[index(16700.)],50.)
+        for j,x in b.joints.items():room.world.car_joint(b.car,j,x)
+        b.refresh(room.world);a.pause=True;hit=[];seen=b.v
+        for _ in range(640):
+            room.world.car_input(a.car,(0.,0.,1.,0.));a.turned=1.5;b.a=0
+            wheel,b.gas,b.brake=room.decide(b);room.world.car_input(b.car,(wheel,b.gas,b.brake,0.));room.world.world_step(arena.TICK);b.refresh(room.world);a.refresh(room.world);a.turned=1.5;room.t+=arena.TICK
+            hit+=[e for e in room.world.world_events() if e[1]>=0]
+            if b.s<a.s:seen=min(seen,b.v)
+        self.assertFalse(hit);self.assertLess(seen,42.);self.assertGreater(b.s,a.s,'the car behind never got past')
+    def test_any_wreck_can_retire(self):
+        """A car that others mark as wrecked retires with a reason and does not stop the room."""
+        room,c=alone(2600.,0.);c.wrecked=True
+        for _ in range(60):room.step()
+        self.assertEqual(c.note,'Retired · car failure')
+    def test_wet_lane_moves(self):
+        """In the rain a move across the road ends on the road: it is stopped in time, also when the tyres are busy."""
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);random.seed(4)
+        room=Room(True,arena.Journal(Path(tmp.name)/'race.db'),'Rain');a=room.join('Player',arena.secret(),False);a.mode='Balanced';room.start();worst=0.
+        while room.t<78:
+            room.step()
+            for c in room.cars:
+                i=index(c.s)
+                if c.v>15 and c.turned<.3:worst=max(worst,abs(arena.LINE[i]+c.swing)+.95-arena.HALF[i])
+        self.assertLess(worst,.5)
+    def test_no_traction_control(self):
+        """The drift build has no traction control. Its driver gets away from a normal dry start all the same."""
+        room=Room(True,None);room.log=lambda *_:None
+        for i in range(4):
+            a=Assembly();a.act(dict(op='build',id='drift'));c=Car('d',i,owner='local',assembly=a);c.study();c.driver.seed=float(i);room.cars.append(c);room.place(c)
+        room.run='racing'
+        while room.t<45:room.step()
+        for c in room.cars:self.assertFalse(c.wrecked or c.spins,c.note);self.assertGreater(c.s,1000.)
+
+if __name__=='__main__':unittest.main()

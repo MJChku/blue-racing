@@ -1,0 +1,13 @@
+/* One crankshaft bearing as it is built, for engine_bearing(): X(name, count). SI. A rod bearing has one rod, a main bearing up to four. */
+X(rpm,5) /* crank speeds of the result rows */
+X(charge,5) /* Pa in the cylinder at the end of the inlet stroke, full load */
+X(bore,1) X(crank_radius,1) X(rod_length,1) X(compression,1)
+X(main,1) /* 1 for a main bearing: it carries half of each rod's load */
+X(slide_mass,4) X(pin_mass,4) /* kg of each rod, -1 for none */
+X(fires,4) X(bank,4) /* crank rad at firing dead centre, and lean of the cylinder from upright, rad */
+X(balance,1) /* kg at the crank radius, taken off by the counterweights, for each rod */
+X(radius,1) X(length,1) X(clearance,1) /* journal, m; radial clearance, warm */
+X(feed,1) /* oil conductance of the feed hole or groove */
+X(oil_temperature,1) X(viscosity40,1) X(viscosity100,1) /* K, m^2/s */
+X(pressure,5) X(supply,5) /* oil at the bearing at each speed: Pa, and 0 to 1 */
+X(additives,1) /* 1 while oil comes through, 0 on dry metal */

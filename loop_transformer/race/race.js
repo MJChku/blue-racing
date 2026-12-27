@@ -65,8 +65,8 @@ const notes=new Map();for(const k of ['drift','pit','engine','water','lost','lag
 function note(k,v,bad=false){const e=notes.get(k);if(e.hidden!==!v)e.hidden=!v;if(v)put(e,v);const c=k+(bad?' bad':'');if(e.className!==c)e.className=c}
 let sliding=false,late=false,slow=[]
 function facts(s){
- const angle=Math.abs(s.slip||0)*180/Math.PI;sliding=s.v>8&&angle>(sliding?6:9)&&angle<120
- note('drift',sliding&&'Drift '+Math.round(angle)+'°')
+ const angle=Math.abs(s.drift||0)*180/Math.PI;sliding=s.go>(sliding?3:8)&&angle>(sliding?6:9)
+ note('drift',sliding&&(angle>90?'Spin':'Drift '+Math.round(angle)+'°'))
  const stop=car.stop;note('pit',stop&&(stop.state==='work'?'In the box '+Math.ceil(stop.left)+' s':stop.state==='in'?'Slowing for the box':'Box this lap'))
  note('engine',s.engine_health<.97&&'Engine health '+Math.round(s.engine_health*100)+'%',s.engine_health<.6)
  note('water',car.coolant>112&&'Coolant '+Math.round(car.coolant)+'°C',car.coolant>120)
@@ -78,7 +78,7 @@ function facts(s){
  note('lost',s.separated>0&&(s.separated>1?s.separated+' mountings broken':'1 mounting broken'),true)
 }
 function show(s){
- text('kmh',''+Math.round(s.v*3.6));text('gear',s.gear<0?'R':s.gear===0?'N':''+s.gear)
+ text('kmh',''+Math.round((s.go??s.v)*3.6));text('gear',s.gear<0?'R':s.gear===0?'N':''+s.gear)
  text('clock',time(car.time-car.lapStart));text('best',time(car.best??NaN));text('lap',clamp(Math.floor(car.s/length)+1,1,laps)+'/'+laps)
  text('fuel',car.fuel.toFixed(1));text('range',(car.fuel/car.usage).toFixed(1)+' laps left')
  text('life',''+Math.round(car.life));$('boostRow').hidden=!Number.isFinite(s.boost);if(Number.isFinite(s.boost))text('boost',(Math.max(0,s.boost)/1e5).toFixed(1))   // the state has pascal
@@ -302,7 +302,9 @@ async function vision(){
  busy=true
  const active=key,order=queue.shift(),radio=order!==undefined
  const lead=state.state==='racing'&&!state.paused?clamp((performance.now()-received)/1000,0,.1):0
- draw({...car,rpm:.48+.47*(car.v%11.5)/11.5,s:car.s+car.v*lead,others:car.others.map(b=>({...b,s:b.s+b.v*lead}))})
+ // Its road is 12 m wide everywhere: lateral places are stretched so that the edge in the picture is the real edge.
+ const edge=(s,y)=>y*6/view.track.half(s)
+ draw({...car,y:edge(car.s+car.v*lead,car.y),rpm:.48+.47*(car.v%11.5)/11.5,s:car.s+car.v*lead,others:car.others.map(b=>({...b,s:b.s+b.v*lead,y:edge(b.s+b.v*lead,b.y)}))})
  lens.drawImage(screen,140,190,1000,280,0,0,320,192)
  const image=camera.toDataURL('image/jpeg',.86).split(',')[1]
  try{
@@ -398,7 +400,7 @@ function moment(clock,from=history){
   if(to.finish!==null&&id!==car.id)continue
   const was=A.cars.get(id)||to,o={...to}
   for(const k of ['s','y','v','steering','roll','pitch'])o[k]=mix(was[k],to[k],t)
-  o.yaw=turn(was.yaw,to.yaw,t);if(id===car.id)o.rpm=mix(was.rpm,to.rpm,t);between(o,was,to,t)
+  o.yaw=turn(was.yaw,to.yaw,t);if(id===car.id)o.rpm=mix(was.rpm,to.rpm,t);between(o,was,to,t,B.clock-A.clock)
   list.push(o)
  }
  return {list,loose:B.loose}
@@ -420,7 +422,7 @@ function animate(now){
  const list=car&&!(menu&&!agent)?sample(dt):null
  if(list){
   const me=list.find(b=>b.id===car.id)
-  view.setWeather(state.weather);view.frame(dt,list,me,menu,state.loose);if(!menu){show(me);drawMap(list,me);drawTach(me.rpm,me.limiter)}
+  view.box=state.box;view.setWeather(state.weather);view.frame(dt,list,me,menu,state.loose);if(!menu){show(me);drawMap(list,me);drawTach(me.rpm,me.limiter)}
   // A wreck is still heard after the race has ended for it.
   noise.update(dt,list,me,view.eye,view.camera,menu||state.paused||state.state!=='racing'&&state.state!=='finished'||car.finish!==null&&!car.wrecked,view.weather)
  }else{view.setWeather(null);view.frame(dt,[parked],parked,true);noise.update(dt,[parked],parked,view.eye,'Chase',true)}
@@ -432,7 +434,14 @@ try{
  view=await createView($('view'),course,t=>text('loadText',t))
 }catch(e){text('loadText','The 3D view could not start: '+e.message);throw e}
 noise=sound(view.track,$('sound'),$('volume'))
-pick('cam',CAMERAS,v=>view.camera=v);pick('quality',Object.keys(QUALITY),v=>view.setQuality(v));pick('light',Object.keys(LIGHTS),v=>view.setLight(v))
+// The seats let you look around. Say so until somebody has done it.
+let hinted=0
+function seatHint(name){
+ clearTimeout(hinted);const on=/Passenger|Cockpit/.test(name)&&!menu&&!localStorage.getItem('looked');$('seatHint').hidden=!on
+ if(on){text('seatHint',matchMedia('(pointer:coarse)').matches?'Drag to look around. Use two fingers to lean and zoom.':'Drag to look around, scroll to zoom, hold Shift to lean. Double-click looks ahead again.');hinted=setTimeout(()=>{$('seatHint').hidden=true},7000)}
+}
+$('view').addEventListener('pointerup',()=>{if(view.head.moved){localStorage.setItem('looked','1');$('seatHint').hidden=true}})
+pick('cam',CAMERAS,v=>{view.camera=v;seatHint(v)});pick('quality',Object.keys(QUALITY),v=>view.setQuality(v));pick('light',Object.keys(LIGHTS),v=>view.setLight(v))
 const cached=sessionStorage.getItem('raceKey')
 if(cached){
  ;[key,agent]=JSON.parse(cached)

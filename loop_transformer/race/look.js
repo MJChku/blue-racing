@@ -3,14 +3,15 @@
 import * as T from './assets/three.js'
 import {partMesh,finishes} from './partmesh.js'
 import {hazy} from './world.js'
+import {FITTED,assemble,longTail,replaced,stretched} from './shell.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),TAU=Math.PI*2,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),kind=id=>id.split('.')[0]
-export const STANDARD={off:[],lost:[],variant:{},set:{},harm:{},dents:[],mended:{}}
+export const STANDARD={off:[],lost:[],variant:{},set:{},harm:{},dents:[],mended:{},paint:{}}
 export const full=l=>({...STANDARD,...l})
-const wide=new Map()   // width and depth of the wing versions
+const wide=new Map(),tread=new Map()   // width and depth of the wing versions, and the tyre width of rims that take another size
 
 /* ---------- versions and settings ---------- */
 const first=(m,edit)=>m.shape==='group'?{...m,parts:m.parts.map((p,i)=>i?p:edit(p))}:edit(m)   // bosses for the screws follow the main shape
-const RIMS={magnesium:{spokes:7,finish:'gold'},wide:{spokes:12,finish:'alloy',width:.267},cast:{spokes:5,finish:'cast'}}
+const RIMS={magnesium:{spokes:7,finish:'gold'},wide:{spokes:12,finish:'alloy',width:.267},cast:{spokes:5,finish:'cast'},broad:{spokes:9,finish:'alloy'}}
 const WING=V(0,1.199,-1.9465)
 // {mesh, move, turn, pivot, coat} of a part: its shape, a shift in metres, a pitch in radians about the pivot, and for parts of
 // the car model the material that takes the place of the usual one.
@@ -27,10 +28,15 @@ export function version(def,look){
   const deep={long:.38,short:.21}[v]||.3;out.move.z=(set('splitter_reach',2)-2)*.012+(deep-.3)/2;if(!same)out.mesh=first(def.mesh,m=>({...m,size:[m.size[0],m.size[1],deep]}))
  }else if(k==='diffuser'){
   out.turn=(set('diffuser_angle',9)-9)*Math.PI/180;out.pivot=V(0,def.pos[1],def.pos[2]+.21);if(!same)out.mesh=first(def.mesh,m=>({...m,ribs:{three:3,seven:7}[v]}))
- }else if(k==='rim'&&!same)out.mesh=first(def.mesh,m=>({...m,...RIMS[v]}))
- else if(k==='tyre')out.mesh=first(def.mesh,m=>({...m,mark:v,...(v==='wet'?{wet:true}:{})}))
+ }else if(k==='rim'){
+  const colour=look.paint?.rims;if(!same||colour)out.mesh=first(def.mesh,m=>({...m,...(same?{}:RIMS[v]),...(d.tyre?{width:d.width}:{}),...(colour?{finish:colour}:{})}))
+ }else if(k==='tyre'){const w=tread.get('rim.'+id.slice(5)+look.variant['rim.'+id.slice(5)]);out.mesh=first(def.mesh,m=>({...m,mark:v,...(w?{width:w}:{}),...(v==='wet'?{wet:true}:{})}))}
+ else if(k==='skirt'&&!same)out.mesh={shape:'group',parts:[...(def.mesh.parts||[def.mesh]),{shape:'plate',size:[.075,.006,1.62],at:[Math.sign(def.pos[0])*.034,-.036,0],finish:'carbon'}]}
+ else if(/^canard/.test(k)&&!same)out.mesh=first(def.mesh,m=>({...m,size:[m.size[0]*1.22,m.size[1],m.size[2]*1.22]}))
  else if(k==='disc')out.mesh=first(def.mesh,m=>({...m,drilled:v!=='steel',...(v==='ceramic'?{radius:.198,finish:'ceramic'}:{})}))
- else if(k==='caliper'&&!same){const n=d.handed||{two:2,four:4,six:6,ten:10}[v];out.mesh=first(def.mesh,m=>({...m,pistons:n,size:[m.size[0],m.size[1],m.size[2]*clamp(1+(n-(base.handed||6))*.05,.8,1.25)],finish:n>6?'blue':n<4?'steel':n<6?'red':'gold'}))}
+ if(k==='rim'||k==='tyre')out.move.x=Math.sign(def.pos[0])*set('spacer.'+id.split('.')[1],0)/1000
+ if(k==='caliper'&&same&&look.paint?.calipers)out.mesh=first(def.mesh,m=>({...m,finish:look.paint.calipers}))
+ else if(k==='caliper'&&!same){const n=d.handed||{two:2,four:4,six:6,ten:10}[v];out.mesh=first(def.mesh,m=>({...m,pistons:n,size:[m.size[0],m.size[1],m.size[2]*clamp(1+(n-(base.handed||6))*.05,.8,1.25)],finish:look.paint?.calipers||(n>6?'blue':n<4?'steel':n<6?'red':'gold')}))}
  else if(k==='exhaust'&&!same)out.mesh={...def.mesh,parts:def.mesh.parts.map(m=>({...m,finish:v==='steel'?'steel':'black'}))}
  else if(k==='driver_seat'&&!same)out.mesh=first(def.mesh,m=>({...m,finish:'plastic'}))
  if(v==='closed'&&k==='vents')out.coat='Paint 1'
@@ -40,7 +46,7 @@ export function version(def,look){
  return out
 }
 // The wing carries its end plates and flap, so those need to know its size.
-export function learnWings(book){for(const v of book?.parts?.find(p=>p.id==='wing')?.variants||[])wide.set(v.id,v.data)}
+export function learnWings(book){for(const v of book?.parts?.find(p=>p.id==='wing')?.variants||[])wide.set(v.id,v.data);for(const p of book?.parts||[])if(kind(p.id)==='rim')for(const v of p.variants)if(v.data.tyre)tread.set(p.id+v.id,v.data.tyre)}
 // Geometry of a version, one per finish. Bent and broken wheels are worked over here.
 const worn=new Map()
 export function shapes(def,v,draw=partMesh){
@@ -101,29 +107,35 @@ export function glaze(g,id,amount,blows=[]){
 const WEAVE=`
 float twill(vec3 p,vec3 n){vec3 a=abs(n);vec2 q=(a.x>=a.y&&a.x>=a.z?p.zy:a.y>=a.z?p.xz:p.xy)*240.;vec2 c=floor(q);
  float up=step(2.,mod(c.x+c.y,4.)),soft=clamp(1.4-1.1*max(length(fwidth(q)),0.),0.,1.);return mix(.5,up,soft);}`
-const cold={value:new T.Color(0)}
-function dressMaterial(heat=cold){
+const cold={value:new T.Color(0)},clean={value:0}
+// heat: glow of the disc. soil: how much of the tyre is covered with earth, 0 to 1.
+function dressMaterial(heat=cold,soil=clean){
  const m=new T.MeshStandardMaterial({vertexColors:true,metalness:1,roughness:1,name:'Parts'})
  m.onBeforeCompile=s=>{
-  s.uniforms.heat=heat
+  s.uniforms.heat=heat;s.uniforms.soil=soil
   s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 make;varying vec4 vMake;varying vec3 vAt,vFace;').replace('#include <begin_vertex>','#include <begin_vertex>\nvMake=make;vAt=position;vFace=normal;')
-  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 heat;varying vec4 vMake;varying vec3 vAt,vFace;'+WEAVE)
-   .replace('#include <color_fragment>','#include <color_fragment>\nif(vMake.w>.5)diffuseColor.rgb*=.55+.9*twill(vAt,vFace);')
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 heat;uniform float soil;varying vec4 vMake;varying vec3 vAt,vFace;'+WEAVE)
+   .replace('#include <color_fragment>',`#include <color_fragment>
+if(vMake.w>.5)diffuseColor.rgb*=.55+.9*twill(vAt,vFace);
+if(soil>.02&&vMake.x<.1){ // only wheels have soil: their axle runs along x. Earth packs on the tread and dusts the sidewall.
+ float r=length(vAt.yz),turn=atan(vAt.y,vAt.z),clod=.5+.25*sin(turn*31.+vAt.x*40.)*sin(turn*13.-vAt.x*67.)+.25*sin(turn*57.+vAt.x*121.);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.078,.044)*(.6+.7*clod),smoothstep(.225,.25,r)*mix(.55,.95,smoothstep(.325,.338,r))*smoothstep(clod-.3,clod+.3,soil*1.5));
+}`)
    .replace('#include <roughnessmap_fragment>','float roughnessFactor=vMake.y;').replace('#include <metalnessmap_fragment>','float metalnessFactor=vMake.x;')
    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=heat*vMake.z;')
  }
  return hazy(m)
 }
 export const PARTS=dressMaterial()
-export const hotMaterial=()=>{const heat={value:new T.Color(0)},m=dressMaterial(heat);m.heat=heat.value;return m}
-const DARK=new T.Color('#2b2e32'),tone=new T.Color()
+export const hotMaterial=()=>{const heat={value:new T.Color(0)},soil={value:0},m=dressMaterial(heat,soil);m.heat=heat.value;m.soil=soil;return m}
+const DARK=new T.Color('#2b2e32'),tone=new T.Color(),tint=new T.Color()
 // list: [{id, finish, geometry, at: Matrix4, glow}] -> one geometry with the index range of each part
 function weld(list){const w=welding(list);for(;;){const s=w.next();if(s.done)return s.value}}
 function* welding(list){
  let n=0;for(const x of list)n+=x.geometry.attributes.position.count
  const P=new Float32Array(n*3),N=new Float32Array(n*3),C=new Float32Array(n*3),M=new Uint8Array(n*4),I=new Uint32Array(n),F=finishes(),ranges=new Map();let o=0
  for(const {id,finish,geometry,at,glow} of list){
-  const p=geometry.attributes.position.array,q=geometry.attributes.normal.array,f=F[finish]||F.steel,carbon=finish==='carbon',e=at.elements,start=o,count=p.length/3;tone.copy(carbon?DARK:f.color)
+  const p=geometry.attributes.position.array,q=geometry.attributes.normal.array,f=F[finish]||(finish[0]==='#'?{color:tint.set(finish),metalness:.35,roughness:.36}:F.steel),carbon=finish==='carbon',e=at.elements,start=o,count=p.length/3;tone.copy(carbon?DARK:f.color)
   for(let i=0,k=o*3;i<p.length;i+=3,k+=3){   // `at` only turns and shifts
    const x=p[i],y=p[i+1],z=p[i+2],u=q[i],v=q[i+1],w=q[i+2]
    P[k]=e[0]*x+e[4]*y+e[8]*z+e[12];P[k+1]=e[1]*x+e[5]*y+e[9]*z+e[13];P[k+2]=e[2]*x+e[6]*y+e[10]*z+e[14]
@@ -161,7 +173,7 @@ const MOTOR=/^(block|head|cam_cover|sump|intake_manifold|plenum|header|turbo)$/ 
 // What is bolted to the engine and leaves with it when the bay is open to view.
 const BOLTED=/^(cam_sprocket|coil|injector|fuel_rail|timing|alternator|starter|oil_filter|turbo_oil|wastegate|throttle_body|blow_off)/
 const ROUND=/^(rim|tyre|disc|bell)$/,HELD=/^(caliper|pad_outer|pad_inner)$/,HUB=/^(upright|hub|bearing|brake_hose|wheel_sensor|brake_duct)$/
-const INNER=/^(piston|con_rod|crankshaft|main_cap|gear|input_shaft|output_shaft|shift_forks|diff|diff_plates|diff_carrier|crown_wheel|clutch|flywheel|valve_springs|cam_intake|cam_exhaust|head_gasket|plug|oil_pump|bearing|speaker|insulation|headliner|gear_oil_type|driver_seat|harness|infotainment|airbags|door_beam|window_lift)$/
+const INNER=/^(piston|con_rod|crankshaft|main_cap|gear|input_shaft|output_shaft|shift_forks|diff|diff_plates|diff_carrier|crown_wheel|clutch|flywheel|valve|valve_seat|valve_seal|spring_seat|valve_spring|retainer|keeper|shim|tappet|cam_cap_intake|cam_cap_exhaust|head_bolts|cam_intake|cam_exhaust|head_gasket|plug|oil_pump|speaker|insulation|headliner|gear_oil_type|driver_seat|harness|infotainment|airbags|door_beam|window_lift|cam_cover_gasket|chain_guide|chain_tensioner|core_plug|crank_seal|drain_washer|engine_oil_type|head_dowel|header_gasket|intake_gasket|main_shell|oil_jet|oil_pickup|oil_plug|pin_clip|ring_oil|ring_second|ring_top|rod_cap|rod_shell|sump_gasket|thrust_washer|timing_cover_gasket|water_pump_gasket|wrist_pin)$/
 // Which part each node of the car model belongs to. Two of them only pretend to be machinery and make way for the real parts.
 export function owners(book){const o=new Map([['Engine','#dummy']]);for(const p of book?.parts||[])for(const n of p.mesh.glb||[])o.set(T.PropertyBinding.sanitizeNodeName(n),p.id);o.set('BodyHoodUnder','#dummy');o.set('BodyWindshieldWipers','#wipers');return o}
 export const CORNERS=['fl','fr','rl','rr']
@@ -194,19 +206,27 @@ export class Showroom{
  // [{g, m}] for the body of a car with this look: the panels of the model, then the shaped parts in one piece.
  body(look,near){
   const kit=this.kits[near?0:1],off=new Set(look.off);if(!this.parts.size)return kit.body
+  const long=longTail(look)&&!off.has('rear_clam'),made=[...this.parts.values()].filter(p=>!off.has(p.id)&&(FITTED.test(p.id)||look.variant[p.id])).map(p=>[p.id,look.variant[p.id]||p.default]),swapped=made.filter(([i,v])=>replaced(i,v)).map(x=>x[0])
+  const plain=long?this.keep('tail'+near,()=>kit.body.map(p=>({m:p.m,g:stretched(p.g)}))):kit.body
   if(off.has('rear_clam')||off.has('front_clam'))off.add('#dummy')
   if(look.variant.roof==='glass')off.add('headliner')   // a glass roof has no lining
-  const coats=[...this.parts.values()].filter(p=>p.mesh.glb&&!off.has(p.id)).map(p=>[p.id,version(p,look).coat]).filter(x=>x[1]),marks=Object.entries(look.harm).filter(([i])=>this.parts.get(i)?.mesh.glb)
+  const coats=[...this.parts.values()].filter(p=>p.mesh.glb&&!off.has(p.id)&&!swapped.includes(p.id)).map(p=>[p.id,version(p,look).coat]).filter(x=>x[1]),marks=Object.entries(look.harm).filter(([i])=>this.parts.get(i)?.mesh.glb||FITTED.test(i))
+  for(const i of swapped)off.add(i)
   const gone=[...off].filter(i=>i[0]==='#'||this.parts.get(i)?.mesh.glb||/^(headlight|exhaust|headliner)/.test(i)).sort()
-  const panels=!gone.length&&!coats.length&&!marks.length?kit.body:this.keep('body'+near+JSON.stringify([gone,coats,marks,marks.some(([i,h])=>/^(window|windscreen|rear_window|roof)/.test(i))?look.dents:0]),()=>{
+  const panels=!gone.length&&!coats.length&&!marks.length?plain:this.keep('body'+near+JSON.stringify([long,gone,coats,marks,marks.some(([i,h])=>/^(window|windscreen|rear_window|roof)/.test(i))?look.dents:0]),()=>{
    const blows=dentsOf(look,kit),out=[],other=new Map(coats),by=n=>kit.body.find(p=>p.m.name.startsWith(n))?.m
-   for(const {g,m} of kit.body){
+   for(const {g,m} of plain){
     const r=g.userData.ranges,stay=subset(g,r,id=>!off.has(id)&&!(other.has(id)&&/^Paint|^Interior/.test(m.name)));if(stay.index.count)out.push({g:this.hurt(stay,marks,/^Glass/.test(m.name),look,blows),m})
     for(const [id,name] of other)if(r.has(id)&&/^Paint|^Interior/.test(m.name)&&by(name)){const piece=subset(g,r,x=>x===id);out.push({g:name==='Glass'?this.hurt(piece,marks,true,look,blows):piece,m:by(name)})}
    }
    return out
   })
-  return [...panels,this.outside(look,near),...this.beneath(look,near)].filter(Boolean)
+  // Panels in other shapes. A look that differs only in what the server left out as standard uses the same ones.
+  const extra=this.keep('shell'+near+JSON.stringify([long,made,marks.filter(([i])=>made.some(x=>x[0]===i)),marks.length?look.dents:0]),()=>{
+   const blows=dentsOf(look,kit);return assemble(kit,made,near).map(({name,g})=>({m:kit.body.find(p=>p.m.name.startsWith(name)&&(name||!p.m.name))?.m,g:this.hurt(long?stretched(g):g,marks,false,look,blows)})).filter(x=>x.m)
+  })
+  for(const i of swapped)if(!look.off.includes(i))off.delete(i)
+  return [...panels,...extra,this.outside(look,near),...this.beneath(look,near)].filter(Boolean)
  }
  // Panels that come to the start already damaged show it: cracked glass, and scraped paint where no dent tells the place.
  hurt(g,marks,glass,look,blows){
@@ -219,7 +239,7 @@ export class Showroom{
  outside(look,near){return this.shaped(look,near,k=>OUTSIDE.test(k))}
  // What an open car shows: everything in the nose once the front clamshell is off, and the engine bay without the rear one.
  inside(side,look){
-  const front=side==='front_clam',all=[...this.parts.values()].filter(p=>{const k=kind(p.id),z=p.pos[2];return !p.mesh.glb&&!OUTSIDE.test(k)&&!INNER.test(k)&&!HUB.test(k)&&!ROUND.test(k)&&!HELD.test(k)&&(front?z>1.15&&p.group!=='cabin'&&k!=='steering_column':z<-.5)}).map(p=>[p,version(p,look)])
+  const front=side==='front_clam',all=[...this.parts.values()].filter(p=>{const k=kind(p.id),z=p.pos[2];return !p.mesh.glb&&!OUTSIDE.test(k)&&!FITTED.test(k)&&!INNER.test(k)&&!HUB.test(k)&&!ROUND.test(k)&&!HELD.test(k)&&(front?z>1.15&&p.group!=='cabin'&&k!=='steering_column':z<-.5)}).map(p=>[p,version(p,look)])
   return {all,key:'inside'+side+JSON.stringify(all.filter(([p,v])=>v.mesh!==p.mesh).map(([p,v])=>[p.id,v.mesh]))}
  }
  beneath(look,near,sides=['front_clam','rear_clam']){

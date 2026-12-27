@@ -3,7 +3,7 @@ and loop_benchmark/puddles.mjs compares the two. A dry race never touches this m
 import math,random,threading
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from circuit import LENGTH,STEP,line,section
+from circuit import LENGTH,STEP,half,line,section
 
 KINDS=('Dry','Rain','Changing')
 F=np.float32
@@ -18,10 +18,11 @@ def n1(x,y):
     return (a+(b-a)*f)*(1-g)+(c+(d-c)*f)*g
 def smooth(a,b,x):
     t=np.clip((x-a)/(b-a),0,1);return t*t*(3-2*t)
-def share(s,y,middle):
-    """How much of the mean depth stands at distance s and y metres right of the centre, before tyres clear their tracks. `middle` is the driven line."""
+def share(s,y,middle,half=6.):
+    """How much of the mean depth stands at distance s and y metres right of the centre, before tyres clear their tracks. `middle` is the driven line, `half` half the width of the tarmac: the brim follows the edge."""
+    k=6/np.asarray(half)
     hollow=n1(s*.085,y*.36+3.)*.62+n1(s*.33,y*1.4)*.38
-    inner=smooth(1.5,4.5,np.abs(middle))*smooth(.5,5.8,y*np.sign(middle));brim=smooth(4.3,5.9,np.abs(y))
+    inner=smooth(1.5,4.5,np.abs(middle)*k)*smooth(.5,5.8,y*k*np.sign(middle));brim=smooth(4.3,5.9,np.abs(y)*k)
     return .30+2.4*smooth(.47,.76,hollow)+.9*brim+.7*inner
 def cleared(off,water):
     """What the tyre tracks on the driven line leave of it."""
@@ -36,7 +37,7 @@ def table():
     with _lock:
         if _map is None:
             grid=lambda n,low,high:h1(*np.meshgrid(np.arange(n),np.arange(low,high),indexing='ij')).astype(float).tolist()
-            _map=grid(int(LENGTH*.085)+3,-2,9),grid(int(LENGTH*.33)+3,-15,16),np.r_[line,line[0]].tolist()
+            _map=grid(int(LENGTH*.085)+3,-2,9),grid(int(LENGTH*.33)+3,-15,16),np.r_[line,line[0]].tolist(),np.r_[half,half[0]].tolist()
         return _map
 def _blend(rows,low,x,y):
     i=int(x);f=x-i;f=f*f*(3-2*f);j=math.floor(y);g=y-j;g=g*g*(3-2*g);j-=low;a=rows[i];b=rows[i+1]
@@ -46,11 +47,11 @@ def _rise(a,b,x):
 BESIDE=(-.7,0.,.7)      # nobody drives exactly on the line: how far beside it a car may be, m
 def tracks():
     """Shares under the left and right wheels of a car on the driven line and a little beside it, every GRID metres."""
-    s=np.arange(0,LENGTH,GRID);middle=np.interp(s,np.arange(len(line)+1)*STEP,np.r_[line,line[0]])
-    return np.array([[share(s,middle+o+side,middle) for side in (-.8,.8)] for o in BESIDE],float)
+    s=np.arange(0,LENGTH,GRID);at=np.arange(len(line)+1)*STEP;middle,edge=(np.interp(s,at,np.r_[x,x[0]]) for x in (line,half))
+    return np.array([[share(s,middle+o+side,middle,edge) for side in (-.8,.8)] for o in BESIDE],float)
 
 # Lap time against the dry lap on dry tyres, for a mean depth in mm. loop_benchmark/rain.py prints the current values.
-MEAN=(0.,.1,.2,.4,.6,.8,1.1);PACE=dict(dry=(1.,1.09,1.18,1.33,1.48,1.64,1.80),wet=(1.13,1.09,1.09,1.12,1.20,1.30,1.47))
+MEAN=(0.,.1,.2,.4,.6,.8,1.1);PACE=dict(dry=(1.,1.18,1.26,1.40,1.52,1.60,1.80),wet=(1.11,1.22,1.22,1.24,1.31,1.41,1.56))
 def lap(kind,water):return float(np.interp(water,MEAN,PACE[kind]))
 STOP=55.                # seconds that a stop for tyres costs
 _quiet=ThreadPoolExecutor(1)
@@ -66,7 +67,7 @@ class Weather:
         self.begin,self.end=(-900.,1e9) if kind=='Rain' else (r.uniform(90.,420.),0.)
         if kind=='Changing':self.end=self.begin+r.uniform(220.,420.)
         self.rain=self.fall(0.);self.water=FLOOD*self.rain if kind=='Rain' else 0.
-        self.big,self.small,self.middle=table();self.even=tracks()
+        self.big,self.small,self.middle,self.half=table();self.even=tracks()
     def fall(self,t):
         """Strength of the rain, 0 to 1. A shower takes a minute to build up and to pass."""
         edge=min(1.,max(0.,(t-self.begin)/60),max(0.,(self.end-t)/60)) if t<self.end else 0.
@@ -85,10 +86,10 @@ class Weather:
     def at(self,s,y):
         """Depth in mm at one place."""
         if self.water<.004:return 0.
-        s%=LENGTH;u=s/STEP;i=int(u);middle=self.middle[i]+(self.middle[i+1]-self.middle[i])*(u-i);w=min(max(y,-9.),9.)
-        hollow=_blend(self.big,-2,s*.085,w*.36+3.)*.62+_blend(self.small,-15,s*.33,w*1.4)*.38;size=abs(w)
+        s%=LENGTH;u=s/STEP;i=int(u);middle=self.middle[i]+(self.middle[i+1]-self.middle[i])*(u-i);k=6/(self.half[i]+(self.half[i+1]-self.half[i])*(u-i));w=min(max(y,-9.),9.)
+        hollow=_blend(self.big,-2,s*.085,w*.36+3.)*.62+_blend(self.small,-15,s*.33,w*1.4)*.38;size=abs(w)*k
         part=.30+2.4*_rise(.47,.76,hollow)+.9*_rise(4.3,5.9,size)
-        if abs(middle)>1.5:part+=.7*_rise(1.5,4.5,abs(middle))*_rise(.5,5.8,math.copysign(w,middle*w))
+        if abs(middle)*k>1.5:part+=.7*_rise(1.5,4.5,abs(middle)*k)*_rise(.5,5.8,math.copysign(size,middle*w))
         return part*self.water*cleared(y-middle,self.water)+.10*self.rain
     def wheels(self,car):
         """Metres of water under the four wheels, front left first."""

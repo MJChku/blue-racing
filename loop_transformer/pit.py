@@ -2,7 +2,7 @@
 import math,re
 from circuit import LENGTH,bend,index,line
 
-BOX,SIDE=92.,4.7        # host bay, metres along T13 and right of its centreline
+BOX,SIDE=92.,3.5        # host bay, metres along T13 and right of its centreline: the car stands on the tarmac, .2 m from its narrowest edge there
 CREW=8                  # people who can work at the same time
 SCREW,LIFT=5.,4.        # seconds for a single screw, and to lift and lower the car
 LONGEST=60.             # a repair that takes longer waits for the garage
@@ -44,9 +44,9 @@ def plain(x):
     from assembly import PARTS
     return PARTS[x]['name'] if x in PARTS else x
 
-# T13 has continuous pavement out to y=6 m. Box centres run from 64 to
+# T13 is 9.4 to 10.6 m wide. Box centres run from 64 to
 # 232 m before the next turn, with 14 m between cars and a passing aisle.
-LANE=.4
+LANE=0.
 def station(slot):return BOX+14.*(slot-2)
 def distance(s,box=BOX):return (box-s)%LENGTH
 
@@ -71,6 +71,8 @@ def dock(room,a):
             if gap<5.5:speed=0.
         if leaving and offset<6 and -max(7.,2*b.v)<gap<=0 and b.v>a.v+.8 and abs(b.y-LANE)<2.6:
             speed=0.
+        # A car that still stands in its box lets everyone beside it in the lane go first.
+        if leaving and offset<1.5 and (-5.<gap<6.5 or -9.<gap<=0 and b.v>.3) and abs(b.y-LANE)<2.:speed=0.
     heading=a.yaw+a.beta
     curvature=bend[index(a.s+sight)]+2*((target-a.y)*math.cos(heading)-sight*math.sin(heading))/(sight*sight)
     wheel=max(-.65,min(.65,math.atan(2.8*curvature)))

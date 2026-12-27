@@ -9,12 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 from circuit import LENGTH, STEP, center, height, bend, index, section, np
 from room_paths import data_path, host_engine
 host_engine()
-from engine import World, SPEC, JOINTS, pack
+from engine import World, SPEC, STATE, JOINTS, pack
 from assembly import Assembly, ADJUST, CORNERS, JOINED, PARTS
-from damage import zone_point
+from damage import zone_point,FELT
 from garage import Garage
 from look import Look,KITS,fallen,fitted
-from driver import Sensors, Driver, Skill, learn, known, MODES, LINE, HEAD, ARC, clip
+from driver import Sensors, Driver, Skill, learn, known, MODES, LINE, HEAD, ARC, HALF, clip
 import driver as driving
 driving._KEEP=data_path(driving._KEEP,"drivers")
 from long_memory import Journal
@@ -109,10 +109,11 @@ class Car(Look,Sensors):
         self.best=None
         self.incidents=0
         self.strayed=False              # report each excursion once
+        self.turned=self.slid=0.;self.spins=0;self.whole=0.;self.shaken=-99.        # rad between nose and course now, and at most in this slide; damage before it; time of the last big moment
         self.cool=-10;self.what='';self.worst=0.   # latest incident: time, kind, closing speed
         self.pause=False
         self.note=''
-        self.wrecked=self.gone=False
+        self.wrecked=self.gone=self.withdrawn=False;self.end='car failure';self.box_s=pit.station(slot);self.giving=-99.;self.last_wear=0.;self.recent=[];self.saved=None      # why a wrecked car is out, its place in the pits, when it last let another by
         self.still=0.                   # seconds at rest
         self.impact=0.                  # strongest closing speed so far, m/s
         self.knock=0.                   # recent change of speed from impacts
@@ -125,12 +126,12 @@ class Car(Look,Sensors):
         self.back=None;self.jam=0.              # reversing out: where it began, and the time stood still before
         self.switched=-99.                      # when a rival last changed its mode
         self.easy=1.;self.coast=math.inf        # pace as driven, and the speed limit of a car without commands
-        self.sway=0.                    # sideways speed of the swing below
+        self.sway=self.pull=0.                   # sideways speed of the swing below, and how it grows
         self.swing=0.                           # metres off the usual line, for traffic
         self.free=False                         # traction and stability control switched off
         self.bill=[]                            # damage found after the race: part and text
         self.blows={};self.peaks={};self.impacts=[];self.bumps={};self.scars=[0.]*4   # for the garage: hottest values, hits, dents the pit crew left
-        self.crush_recorded=[0.]*8;self.crush_cells={};self.look_revision=0
+        self.crush_recorded=[0.]*8;self.crush_cells={};self.scraped={};self.look_revision=0
         self.build()
     def wet_fraction(self):
         """Share of the wheels that carry rain tyres."""
@@ -143,12 +144,12 @@ class Car(Look,Sensors):
         self.joints={spot(k):v for k,v in self.assembly.installed_joints().items()}
         self.redline=float(self.spec[SPEC['limiter'].start]) or 9000.
         skill=known(self.spec,self.joints);self.ready=False  # study also prepares the current mode
-        self.driver=Driver(skill or Skill(),self.talent,self.wet_fraction());self.driver.seed=self.luck;self.fit()
+        self.driver=Driver(skill or Skill(),self.talent,self.wet_fraction());self.driver.seed=self.luck;self.driver.ordered=bool(self.owner);self.fit()
     def study(self):
         """Try the car, unless its driver knows it already. Takes about a second."""
         if self.ready:return
         spec,joints=self.spec,self.joints
-        try:driver=Driver(learn(spec,joints),self.talent,self.wet_fraction());driver.seed=self.luck;driver.limit(self.mode)
+        try:driver=Driver(learn(spec,joints),self.talent,self.wet_fraction());driver.seed=self.luck;driver.ordered=bool(self.owner);driver.limit(self.mode)
         except Exception:                       # a car nobody could try still starts, with a careful driver
             traceback.print_exc();driver=self.driver
         if spec is self.spec:
@@ -197,7 +198,8 @@ class Car(Look,Sensors):
         consumed={p:1-(1-self.assembly.worn[p])*(1-clip(w,0,1))
                   for p,w in zip(tyres,wear) if self.assembly.on[p]}
         out=self.assembly.damage(dict(self.peaks,impacts=self.impacts,dents=self.bumps.values(),wear=wear,burst=self.many('burst'),pad_wear=self.stint_wear('pad_wear'),disc_wear=self.stint_wear('disc_wear'),
-                                      rim_crush=self.many('rim_crush_m'),link_shortening=self.many('link_shortening'),link_fractured=self.many('link_fractured'),engine_health=f('engine_health'),fuel=f('fuel') if fuel else None))
+                                      rim_crush=self.many('rim_crush_m'),link_shortening=self.many('link_shortening'),link_fractured=self.many('link_fractured'),engine_health=f('engine_health'),fuel=f('fuel') if fuel else None,
+                                      **{k:list(self.many(k)) for k in ('valve_bent','valve_burnt','ring_scored','rod_failed','bearing_worn') if k in STATE}))     # an engine without such parts does not report them
         for p,amount in consumed.items():
             if not self.assembly.on[p]:self.assembly.worn[p]=amount
         self.used=[self.assembly.worn[p] for p in tyres]
@@ -216,6 +218,7 @@ class Car(Look,Sensors):
         out=world.car_state(self.car);self.read(out);self.raw=out
         f=out.__getitem__
         self.fuel=f('fuel')/pit.DENSITY
+        self.turned=abs(math.atan2(self.side,self.ahead)) if self.speed>4 and self.gear>=0 else 0.
         self.engine=1-clip(f('engine_health'),0,1)
         self.offroad=sum(self.many('surface')[i]>=1.5 for i in range(4))
         self.locked=sum(x<-.5 for x in self.slips) if self.v>4 else 0
@@ -234,9 +237,9 @@ class Car(Look,Sensors):
         d=self.many('damage');return [max(d[i],d[i+4],self.scars[i]) for i in range(4)]
     def telemetry(self):
         r=lambda x,n=4:[round(v,n) for v in x]
-        return dict(id=self.id,name=self.name,look=self.appearance()[0],s=self.s,y=self.y,v=self.v,yaw=self.yaw,steering=self.steering,gear=self.gear,
+        return dict(id=self.id,name=self.name,box=round(self.box_s,1),look=self.appearance()[0],s=self.s,y=self.y,road_half=round(HALF[index(self.s)],2),v=self.v,yaw=self.yaw,steering=self.steering,gear=self.gear,
                     roll=self.ay,pitch=self.ax,body=self.zones(),wrecked=self.wrecked,offroad=self.offroad,locked=self.locked,spinning=self.spinning,
-                    slip=self.beta,color=self.color,brake=self.brake,gas=self.gas,rpm=round(self.rpm),human=bool(self.owner),finish=self.finish,gone=self.gone,incidents=self.incidents,
+                    slip=self.beta,color=self.color,brake=self.brake,gas=self.gas,rpm=round(self.rpm),human=bool(self.owner),finish=self.finish,gone=self.gone,incidents=self.incidents,spins=self.spins,
                     pose=r(self.many('position')+self.many('quaternion')),wheels=r(self.many('wheel_position')+self.many('wheel_quaternion')),spin=r(self.many('spin_speed'),2),
                     slip_ratio=r(self.slips,3),slip_angle=r(self.angles,3),loads=r(self.loads,0),surface=r(self.many('surface'),0),damage=r(self.many('damage'),3),
                     kerb_load=r(self.blows['kerb_load'],0),stop_load=r(self.blows['stop_load'],0),soil_cover=r(self.many('soil_cover'),2),rail_set=round(self.one('rail_set'),3),
@@ -293,7 +296,7 @@ class Room:
         """Put a car on its grid slot, or put it back there after garage work."""
         a.box_s=pit.station(a.slot)
         if a.car is not None:self.world.car_remove(a.car)
-        s=170.-(a.slot-2)*self.space;a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,-3.5,3.5),ROLLING)      # rolling start
+        s=170.-(a.slot-2)*self.space;a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,1.6-HALF[index(s)],HALF[index(s)]-1.6),ROLLING)      # rolling start
         for j,x in a.joints.items():self.world.car_joint(a.car,j,x)
         a.refresh(self.world);a.slope=0.;a.swing=a.y-LINE[index(a.s)];a.aligned=sum(map(float,a.many('toe_deg')[:2]))/2;a.askew=0.
     def join(self,name,owner,external,assembly=None,car=None):
@@ -352,6 +355,19 @@ class Room:
             if a.engine>.15:text+=f' · engine health {100-round(100*a.engine)}%'
         a.events.append(text)
         self.log(a,'incident',description+' at '+str(round(a.v*3.6))+' km/h')
+    def slide(self,a):
+        """Notice slides and spins, as the car makes them: the driver tells the strategist, and the next minutes are harder."""
+        if a.turned>SLIDE:
+            if not a.slid:a.whole=max(a.many('damage'))
+            if a.turned>1.75>=a.slid:                         # past 100 degrees: this one is not caught any more
+                a.spins+=1;a.stress=min(100,a.stress+25);self.log(a,'incident','Spun · '+section(a.s)+' at '+str(round(a.speed*3.6))+' km/h')
+            a.slid=max(a.slid,a.turned)
+        elif a.slid and a.turned<.5*SLIDE:
+            top,a.slid=a.slid,0.
+            if top>1.75:a.events.append('I spun · '+section(a.s)+(' · no damage' if max(a.many('damage'))<a.whole+.02 else ' · the car is hurt'))
+            elif a.mode!='Drift':
+                a.stress=min(100,a.stress+30*top)
+                if top>MOMENT and self.t-a.shaken>15:a.shaken=self.t;a.events.append('Big moment there · '+section(a.s));self.log(a,'driver','Big moment · '+section(a.s)+f' · {math.degrees(top):.0f} degrees sideways')
     def contacts(self):
         """Turn the engine's contacts into hits for the view, and into incidents."""
         by={a.car:a for a in self.cars}
@@ -379,23 +395,31 @@ class Room:
             if old and old['closing']>.5 and len(c.bumps)<200:
                 c.bumps[old['id']]=old;c.look_revision+=1
             c.impact=max(c.impact,hard)
-            points.setdefault(c.id,[]).append(point)
+            points.setdefault(c.id,[]).append((point,kind==-2))
         for c in self.cars:
             values=c.raw['crush_energy_j']
             if values==c.crush_recorded:continue
             # The engine partitions plastic work between both cars and the rail.
             # Aggregate it once, per material zone, even after the event ring drains.
             q,at=c.one('quaternion'),c.one('position')
-            local=[inside(q,[u-v for u,v in zip(p,at)]) for p in points.get(c.id,())]
+            local=[(inside(q,[u-v for u,v in zip(p,at)]),road) for p,road in points.get(c.id,())]
+            under=bool(local) and all(road and p[1]<.3 for p,road in local);local=[p for p,_ in local]       # the floor scrapes the road
             for zone,(end,start) in enumerate(zip(values,c.crush_recorded)):
                 energy=end-start
                 if energy<=0:continue
                 centre=zone_point(zone)
                 point=min(local,key=lambda p:math.dist(p,centre)) if local else centre
-                cell=c.crush_cells.get(zone)
+                last,scrape=c.scraped.get(zone,(-9.,0.))
+                if not local and self.t-last<.5:under=True                      # the last of a scrape can arrive a step late
+                if under:
+                    # Every scrape counts for itself: many that only mark the paint do not add up to a broken part.
+                    scrape=scrape*(self.t-last<=.5)+energy;c.scraped[zone]=self.t,scrape
+                    if scrape<=FELT:continue
+                    if scrape-energy<=FELT:energy=scrape
+                cell=c.crush_cells.get((zone,under))
                 if cell is None:
-                    cell=dict(point=list(point),energy=0.)
-                    c.impacts.append(cell);c.crush_cells[zone]=cell
+                    cell=dict(point=list(point),energy=0.,**(dict(under=True) if under else {}))
+                    c.impacts.append(cell);c.crush_cells[zone,under]=cell
                 cell['energy']+=energy
                 fraction=energy/cell['energy']
                 cell['point']=[x+(y-x)*fraction for x,y in zip(cell['point'],point)]
@@ -455,12 +479,12 @@ class Room:
     def back_out(self,a,dt):
         """A car that stands nose-in at the rail, or across the road, backs out when no one is coming. Returns its controls, or None."""
         if a.wrecked or a.finish is not None or a.stop or a.fuel<=0 or a.direct is not None and (self.wall is None or self.wall-a.last<1) or a.coast<1.:a.back=None;return None
-        side=1 if a.y>0 else -1;across=abs(a.yaw)>.5;pinned=abs(a.y)>5.5 and side*a.yaw>.06
-        coming=any(c is not a and not c.gone and c.v>4 and -10<(a.s-c.s+LENGTH/2)%LENGTH-LENGTH/2<40+5*c.v for c in self.cars) if a.back or abs(a.y)>6 else False
+        half=HALF[index(a.s)];side=1 if a.y>0 else -1;across=abs(a.yaw)>.5;pinned=abs(a.y)>half-.5 and side*a.yaw>.06
+        coming=any(c is not a and not c.gone and c.v>4 and -10<(a.s-c.s+LENGTH/2)%LENGTH-LENGTH/2<40+5*c.v for c in self.cars) if a.back or abs(a.y)>half else False
         if not a.back:
-            if coming and abs(a.y)>6 and a.speed<6 and a.held<7:return 0.,0.,.6       # look before driving back onto the road
+            if coming and abs(a.y)>half and a.speed<6 and a.held<7:return 0.,0.,.6       # look before driving back onto the road
             # Off the road any car that wants to go and does not is stuck, whichever way it points: a flat tyre or the rail holds it.
-            stuck=abs(a.y)>5.5 and a.gas>.05
+            stuck=abs(a.y)>half-.5 and a.gas>.05
             a.jam=a.jam+dt*(1 if across or pinned else .4) if a.speed<.7 and self.t>10 and (across or pinned or stuck) else 0.
             if a.jam<1.2:return None
             # With the nose already toward the road there is no need to reverse. A wheel at full lock only ploughs the grass, so it pulls away with little.
@@ -476,22 +500,22 @@ class Room:
         if b['state']=='back':
             # Keep the nose slightly toward the rail until the rear is on
             # the tarmac. Straightening on the verge can leave the car pinned.
-            desired=side*min(.65,max(0.,(abs(a.y)-4.3)*.27))
+            desired=side*min(.65,max(0.,(abs(a.y)-half+1.7)*.27))
             # A slow reverse can take longer on grass. Keep going while it gains lateral clearance.
             timeout=18 if abs(b['y'])-abs(a.y)>1. else 9
-            done=abs(a.yaw)<.20 and abs(a.y)<5.2 or moved>11 or moved>2.5 and a.y*(a.y-b['y'])>0 and abs(a.y)>6.5 or self.t-b['t']>timeout
+            done=abs(a.yaw)<.20 and abs(a.y)<half-.8 or moved>11 or moved>2.5 and a.y*(a.y-b['y'])>0 and abs(a.y)>half+.5 or self.t-b['t']>timeout
             if not done:
                 a.driver.gear=-1;speed=-a.one('velocity')[2]
                 return clip(1.6*(a.yaw-desired),-.5,.5),clip(.32-.16*speed,0,.35),clip((speed-2.6)*.4,0,.5)
             b.update(state='go',t=self.t)
         if a.speed>.7 and a.driver.gear==-1 or coming and self.t-b['t']<12:return 0.,0.,.7                      # stop first, and wait for a gap
         if b['state']=='go':b.update(state='pull',t=self.t)
-        off=abs(a.y)>5.
+        off=abs(a.y)>half-1.
         if a.speed<(7 if off else 4) and self.t-b['t']<(12 if off else 6):
             # Pull away with a little lock before asking for the racing line.
             a.driver.gear=1
             return clip(-a.yaw-.025*a.y,-.18,.18),.35,0.
-        a.back=None;a.jam=-3.;a.swing=clip(a.y,-4.2,4.2)-LINE[index(a.s)];a.sway=0.
+        a.back=None;a.jam=-3.;a.swing=clip(a.y,1.5-half,half-1.5)-LINE[index(a.s)];a.sway=a.pull=0.
         return None
     def share(self,a,goal,target,heading,ghost):
         """Share the road: brake for cars ahead by what this car can do, and take the free place across the road that is fastest."""
@@ -499,11 +523,11 @@ class Room:
         power=.55*me.skill.brakes(a.v)                       # deceleration that leaves a reserve
         reach=max(70.,a.v*a.v/(2*power)+40)
         # Pass only where two cars fit side by side for long enough: `way` is the road left before the next real bend.
-        way=me.runway(a.mode)[index(a.s)];mind=me.worth(a);clear=not queue and (way>max(50.,1.3*a.v) or a.v<.45*top[index(a.s)])      # at walking pace there is always room
+        way=me.runway(a.mode)[index(a.s)];mind=me.worth(a);clear=not queue and (way>max(50.,(WETMOVE[2] if me.film else 1.3)*a.v) or a.v<.45*top[index(a.s)])      # at walking pace there is always room
         def let(b):return self.t-b.giving<.5 and clear           # this car is being let past
         def fits(b,gap,closing):                             # share of the road that is left once a pass is complete, below 0 if it is not
             gain=max(closing,1.+.5*a.v*max(0.,mind/b.driver.worth(b)-1));return 1-(gap+7)/gain*a.v/max(1.,way)
-        base=LINE[index(a.s+a.v*.10)];mine=a.y-LINE[index(a.s)]          # the line at this place, and how far this car is from it
+        half=HALF[index(a.s+a.v*.10)];base=LINE[index(a.s+a.v*.10)];mine=a.y-LINE[index(a.s)]          # the line at this place, and how far this car is from it
         def tow(b,gap,closing,slow):                         # a long straight, and still far enough to pull out later
             return not slow and not queue and self.t-b.giving>.5 and a.v>45 and way>LONG*a.v and 12+2.2*closing<gap<60 and (gap>30 or abs(b.y-a.y)<1.8)
         free_line=not a.external or (a.mode=='Push' and abs(a.line)<.02)
@@ -520,10 +544,12 @@ class Room:
             if gap<=0:continue
             closing=max(0.,a.v-b.v);when=min(gap/max(3.,closing),3.);k=index(b.s+b.v*when)
             # Both follow their lines, so compare distances from the line, now and where they will meet.
-            now=b.y-LINE[index(b.s)];there=clip(LINE[k]+now+b.v*math.sin(b.yaw+b.beta-HEAD[index(b.s)])*min(when,1.),-4.8,4.8)-LINE[k]+base
-            slow=b.wrecked or b.finish is not None or b.v<(8. if queue else .5*top[index(b.s)])
+            now=b.y-LINE[index(b.s)];there=clip(LINE[k]+now+b.v*math.sin(b.yaw+b.beta-HEAD[index(b.s)])*min(when,1.),1.2-HALF[k],HALF[k]-1.2)-LINE[k]+base
+            slow=b.wrecked or b.finish is not None or b.turned>.6 or b.v<(8. if queue else .5*top[index(b.s)])
             ahead.append((b,gap,closing,there,slow))
             roadblock|=slow and gap<30+4.5*closing
+            # A car across the road, or on its way back onto it: everyone in sight lifts, as under a yellow flag.
+            if (b.turned>.6 or b.back) and gap<40+4*a.v:goal=min(goal,max(14.,.75*a.v))
         ahead.sort(key=lambda x:x[1])
         if ahead and clear and free_line and a.mode!='Slow down':
             overtake=True;last=0.                              # a pass must reach the first gap in the train that is long enough to return to the line
@@ -532,7 +558,7 @@ class Room:
                 last=gap;overtake=overtake and (let(b) or fits(b,gap,closing)>0)
         n=0;chosen=target
         if roadblock or overtake or any(side*target<edge for _,side,edge in beside):
-            places=[target]+[.52*k for k in range(-8,9)]
+            places=[target]+[(half-1.5)*k/8 for k in range(-8,9)]
             penalties=[.3*abs(c-target)+.35*abs(c-target-a.swing) for c in places]
             worth=[goal-p for p in penalties]
             free=[all(side*c>=edge for _,side,edge in beside) for c in places]
@@ -561,7 +587,7 @@ class Room:
         if a.chased>3 and not queue and free_line and (not a.owner or a.mode in EASY) and not roadblock:
             c=max((c for c in self.cars if -max(18.,.65*a.v)<math.remainder(c.s-a.s,LENGTH)<9 and c is not a and not c.gone and c.finish is None),key=lambda c:math.remainder(c.s-a.s,LENGTH),default=None)
             if c and self.t-c.giving>.5 and c.driver.worth(c)>1.01*mind:
-                side=-1 if c.y>a.y else 1;over=side*max(2.8,min(side*c.y+2.9,4.2),side*target,*(min(edge,4.2) for _,s,edge in beside if s==side))-target
+                side=-1 if c.y>a.y else 1;over=side*max(min(2.8,half-1.5),min(side*c.y+2.9,half-1.5),side*target,*(min(edge,half-1.5) for _,s,edge in beside if s==side))-target
                 lead=math.remainder(c.s-a.s,LENGTH)
                 if way>7.5*(9-lead) or self.t-a.giving<.3 and (clear or lead>0 and way>25):      # once begun it is finished, also where the line would lead back across the road; where the road ends, the car in front goes first
                     own=top[index(a.s)];want=over;goal=min(goal,.85*own,max(.55*own,c.v-8.))
@@ -591,11 +617,22 @@ class Room:
             goal=min(goal,most)                              # the nearest obstacle decides, whatever the others allow
         # Move across smoothly: the sideways speed builds up and dies away, as a car's does.
         dt=TICK*(2 if ghost else 1);fast=min(2.5,.3+.1*a.v)  # forecasts take double steps
-        if a.coast<ROLLING*.8:want=(4.2 if a.y>=0 else -4.2)-target;fast*=.4      # a car without a driver draws aside, on its own side
-        edge=max(abs(target),clip(4.6-.025*a.v,3.4,4.25))     # keep further from the grass at speed
-        later=[LINE[index(a.s+a.v*x)]-base for x in (.6,1.2,1.8)]           # the line may lead towards the edge soon
+        if a.coast<ROLLING*.8:want=math.copysign(half-1.5,a.y)-target;fast*=.4      # a car without a driver draws aside, on its own side
+        if WETSTOP and me.film and not roadblock:fast=min(fast,WETMOVE[1])
+        edge=max(abs(target),half-clip(1.4+.014*a.v,1.6,2.1))     # keep further from the grass at speed
+        later=[]                                             # the line may lead towards the edge sooner than the driver can steer back
+        for x in (.6,1.2,1.8):d=LINE[index(a.s+a.v*x)]-base;later.append(math.copysign(max(0.,abs(d)-.55*fast*(x-.5)),d))
         want=clip(want,-edge-target-min(0,*later),edge-target-max(0,*later))-a.swing
-        a.sway+=clip(clip(1.4*want,-fast,fast)-a.sway,-3.5*dt,3.5*dt);a.swing+=a.sway*dt
+        # Nobody swerves with tyres that are busy braking or cornering, unless the road is blocked.
+        busy=min(1.,math.hypot(a.ax,a.ay)/me.skill.corner(a.v));push=3.5 if roadblock or a.v<15 else (WETMOVE[0] if me.film else 3.5)*max(.25,math.sqrt(1-busy*busy))
+        if me.film and not roadblock:
+            fast=min(fast,WETMOVE[1])
+            if WETSTOP:
+                # A move that cannot be stopped in time ends on the verge: no faster than the tyres can end it, and ending it comes first.
+                fast=min(fast,math.sqrt(1.4*push*abs(want)))
+                if a.sway*(clip(1.4*want,-fast,fast)-a.sway)<0:push=max(push,WETSTOP)
+        ease=(WETMOVE[3] if me.film and not roadblock else EASE[1])*dt;a.pull+=clip(clip(EASE[0]*(clip(1.4*want,-fast,fast)-a.sway),-push,push)-a.pull,-ease,ease);a.sway+=a.pull*dt;a.swing+=a.sway*dt
+        me.bow=clip(a.pull/max(6.,a.v)**2,-.01,.01)          # the move across bends the path as well
         heading+=clip(a.sway/max(6.,a.v),-.15,.15)
         return goal*(1-min(.14,7*abs(a.swing*ARC[index(a.s+a.v*.6)]))),target+a.swing,heading
     def attend(self,a,dt):
@@ -664,6 +701,7 @@ class Room:
             return
         a.driver.sense(a,dt)
         if a.stop:self.service(a,dt)
+        self.slide(a)
         if a.offroad>=2 and not a.strayed:
             a.strayed=True
             self.incident(a,'Off track')
@@ -685,8 +723,12 @@ class Room:
             a.lapstart=crossing
             a.pit_advice=None
         broken=any(joint_group(j) in ('wheel','hub','link_out','link_in','coil_top','coil_bottom','rack') for j in a.lost)
-        if not a.wrecked and (a.knock>HURT or a.engine>=.95 or a.roofed and a.speed<3 or broken and (a.v<12 or abs(a.y)>7)):
-            a.wrecked=True;a.events.append('Heavy crash · '+section(a.s) if a.impact>5 else 'Car failure · '+section(a.s))
+        # A bent suspension can also leave a wheel standing across the car. Both front wheels steer together, so only their difference counts.
+        broken=broken or abs(sum(toe[:2]))>ACROSS or crooked>ACROSS
+        # Without a drive shaft the engine turns and the car stands.
+        broken=broken or a.still>10 and a.gas>.05 and any(joint_group(j)=='shaft' for j in a.lost)
+        if not a.wrecked and (a.knock>HURT or a.engine>=.95 or a.roofed and a.speed<3 or broken and (a.v<12 or abs(a.y)>HALF[index(a.s)]+1.)):
+            a.wrecked=True;a.end='engine failure' if a.engine>=.95 else 'heavy crash' if a.impact>5 else 'car failure';a.events.append(a.end.capitalize()+' · '+section(a.s))
         stuck=a.still>25 and not a.stop and not a.pause and self.wall is None
         working=a.stop and a.stop['state']=='work'
         retired=(a.wrecked and a.still>.8 or (a.fuel<=0 or a.life<=0) and a.still>.5 or stuck)
@@ -695,7 +737,7 @@ class Room:
             a.crossed=a.s>=line
             a.finish=(self.t-dt*(a.s-line)/(a.s-a.before)
                       if a.before<line<=a.s else self.t)
-            a.note='Chequered flag' if a.s>=self.laps*LENGTH else 'Retired · heavy crash' if a.wrecked and a.impact>5 else 'Retired · car failure' if a.wrecked else 'Retired'
+            a.note='Chequered flag' if a.s>=self.laps*LENGTH else 'Retired · '+a.end if a.wrecked else 'Retired'
             self.close(a)
             self.log(a,'result',f'{a.note} · {self.t:.1f} s · Incidents: {a.incidents} · {a.mode}')
     def close(self,a):
@@ -824,7 +866,7 @@ class Room:
         for m in (a.mode,'Balanced'):driver.limit(m)
         with self.lock:
             if a.spec is spec and not a.gone:
-                driver.seed=a.driver.seed;a.driver=driver
+                driver.seed=a.driver.seed;driver.ordered=a.driver.ordered;a.driver=driver
     # ---------- clock ----------
     def tick(self,now):
         elapsed=clip(now-self.last,0,.75)
@@ -863,7 +905,7 @@ _pool=ThreadPoolExecutor(6)
 _driver_gate=threading.Lock()
 # How far a driver may move off the line to the left and to the right, smooth along the road.
 def _room(side):
-    x=np.maximum(0,4.1-side*np.asarray(LINE));x=np.min([np.roll(x,k) for k in range(-9,10)],0)
+    x=np.maximum(0,np.asarray(HALF)-1.6-side*np.asarray(LINE));x=np.min([np.roll(x,k) for k in range(-9,10)],0)
     for _ in range(3):x=(np.roll(x,2)+np.roll(x,1)+x+np.roll(x,-1)+np.roll(x,-2))/5
     return x.tolist()
 WIDE=(_room(-1),_room(1))
@@ -871,6 +913,11 @@ FORMATION=430.          # metres into the first lap before anyone may pass
 ROLLING=26.             # m/s at the start
 LONG=8.            # seconds of free road ahead that make a long straight, where cars follow in the slipstream
 EASY=('Save fuel','Slow down','Protect tyres','Drift')      # modes in which a player's car lets faster ones by
+WETMOVE=(1.8,1.3,2.,15.) # on a wet road: push in m/s2, sideways speed, s of free road for a pass, m/s3
+WETSTOP=1.2             # m/s2 at least to end a move on a wet road
+EASE=(8.,40.)            # how a driver moves across the road: 1/s towards the sideways speed, and m/s3 at most
+SLIDE,MOMENT=.14,.21     # rad between nose and course: a slide, and one to talk about
+ACROSS=30.              # degrees out of line at which a wheel no longer rolls
 PATIENCE=20.            # seconds that a car waits for its driver's first command
 def fill(entries):
     """Rivals in their own cars. The physics library releases the interpreter lock, so trials run side by side."""

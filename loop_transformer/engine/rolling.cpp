@@ -279,7 +279,8 @@ void World::wheel_pairs(Car& a,Car& b){
 static void beam_rim(World& w,Car& c,int i,const Road& r,V n,const BeamLoads& loads){
  auto& t=c.c[i];auto& spec=c.setup->s;if(spec.wheel_mass[i]<=0)return;
  // A separated bounding sphere rules out contact with either lip or the beam face.
- double distance=10+dot(c.hub(i)-r.p,n),radius=spec.tyre_radius[i],half=.5*spec.tyre_width[i];
+ const V base=r.face(r.y).base;
+ double distance=dot(c.hub(i)-base,n),radius=spec.tyre_radius[i],half=.5*spec.tyre_width[i];
  // At grazing incidence a rotating lip sector sweeps across a ridge faster than the
  // casing closes. Begin resolving that phase before the outer shoulder touches.
  bool detailed=spec.link_tube[20*i]>0;
@@ -294,13 +295,17 @@ static void beam_rim(World& w,Car& c,int i,const Road& r,V n,const BeamLoads& lo
   double travel=horizon*(norm(carrier.velocity(disc.centre-carrier.p))
                         +std::hypot(radius,half)*(norm(carrier.w)+std::abs(t.spin.speed)));
   if(distance<=extent+travel+.5*G*horizon*horizon){
-   w.contact_h=World::impact_step;w.impact_window=horizon;
+   // Resolve a millimetre of rim travel per step: a wheel that leans on the rail at walking pace
+   // needs no finer grid than any other contact.
+   double fine=std::clamp(.001*horizon/std::max(travel,1e-9),World::impact_step,World::contact_step);
+   // The finest step asked for stays for the whole window, and then gives way to what is needed now.
+   if(fine<=w.contact_h || w.fine_window<=0){w.contact_h=fine;w.fine_window=horizon;}
+   w.impact_window=std::max(w.impact_window,horizon);
   }
  }
  if(distance>0 && distance*distance>radius*radius+half*half){
   t.casing_stroke=t.metal_stroke={};return;}
  auto s=shape(c,i);if(s.radius<=0)return;
- V base=r.p-n*10;
  double reach=std::hypot(std::max(s.radius,spec.tyre_radius[i]*(.254/.356)),s.edge);
  if(dot(s.centre-base,n)>reach){t.casing_stroke=t.metal_stroke={};return;}
  double floor=r.p.y+dot(s.centre-r.p,r.ahead)*r.slope;
@@ -440,15 +445,16 @@ void World::free_beams(Car& c){
   Road r=track->project(t.loose.p,t.loose_seeded?t.loose_station:c.road.s);
   t.loose_station=r.s;t.loose_seeded=true;
   double radius=c.setup->s.tyre_radius[i],width=.5*c.setup->s.tyre_width[i];
-  V inward=r.left*std::copysign(1.,r.y),edge=r.p-inward*10;
+  auto face=r.face(r.y);V inward=face.inward;double away=dot(t.loose.p-face.base,inward);
+  V edge=t.loose.p-inward*away;edge.y=r.p.y;
   double travel=dot(t.free_previous-t.loose.p,inward);
-  if(std::abs(std::abs(r.y)-10)>radius+width+.08+std::abs(travel)+.75)continue;
+  if(std::abs(away)>radius+width+.08+std::abs(travel)+.75)continue;
   int surf;double ground=terrain(r,edge,surf,false),x;
   int key=2*track->rail_span(r,edge,x)+(r.y>0);
   bool gone=false;
   for(const auto& post:posts)if(post.id==key){gone=post.broken();edge=edge-inward*post.section.set;break;}
   if(gone)continue;
-  Body beam;beam.set_mass(0,{});beam.R={r.left,{0,1,0},r.ahead};beam.p=edge-inward*.04;beam.p.y=ground+.635;
+  Body beam;beam.set_mass(0,{});beam.R=face.frame();beam.p=edge-inward*.04;beam.p.y=ground+.635;
   RoundedDisc disc{t.loose.p,t.loose.R.x,radius,width};Touch hit;
   Box band{{},{.04,.335,1+radius}};
   if(!cylinder_box(disc,band,beam,hit)){

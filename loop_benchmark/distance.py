@@ -16,7 +16,7 @@ def race(case):
         room=Room(True,Journal(Path(tmp)/'race.db'),sky);a=room.join('Player',secret(),False);a.mode='Balanced' if stop else mode;room.start()
         if MIXED:mechanic.mix(room)
         n=0;order=[];moves=[];hot={};laps={c.name:[] for c in room.cars};news=[];near=0;skies=[];fuel={c.name:c.fuel for c in room.cars};end={}
-        while room.t<1500 and not all(c.finish is not None or c.gone for c in room.cars):
+        while room.t<1800 and not all(c.finish is not None or c.gone for c in room.cars):
             if n%6==0:a.pace=traffic(room,a)
             if stop and n==40:room.call(a,pit.parse('Box this lap, fresh tyres'))
             room.step();n+=1

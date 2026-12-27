@@ -56,11 +56,23 @@ inline void put(double* p,Q q){p[0]=q.w;p[1]=q.x;p[2]=q.y;p[3]=q.z;}
 inline double clip(double x,double a,double b){return std::clamp(x,a,b);}
 constexpr double G=9.81,rad=pi/180, rpm_unit=2*pi/60;
 struct Track;
-struct Road {bool course=false,kerb=false;double line=0,bank=0,bank_grade=0;const Track* profile=nullptr;int index=0;double frac=0;V p{},ahead{0,0,1},left{1,0,0},normal{0,1,0};double s=0,y=0,bend=0,scale=1,inv_scale=1,slope=0,ground_rise=0;};
-struct Station {double line=0,bank=0;V p,t,h1,h2,h3;double bend,d,inv_scale,slope,normal_y,ground_rise=0;bool changing=false;};
+// The face of one guard rail beside a road point: a plane that follows the local direction of the rail.
+struct RailFace {V base,inward,along;M frame()const{return {inward,{0,1,0},along};}};
+struct Road {bool course=false,kerb=false;double line=0,bank=0,bank_grade=0,half=6,half_grade=0,lane=6,rail[2]{10,10},rail_grade[2]{};const Track* profile=nullptr;int index=0;double frac=0;V p{},ahead{0,0,1},left{1,0,0},normal{0,1,0};double s=0,y=0,bend=0,scale=1,inv_scale=1,slope=0,ground_rise=0;
+ RailFace face(double side)const{
+  int k=side>0;double y=std::copysign(rail[k],side);
+  // Grade per metre of rail: the outside of a bend is longer than the centre line.
+  double grade=rail_grade[k]/std::max(.3,1-y*bend);
+  V inward=unit(left*std::copysign(1.,side)+ahead*grade);
+  return {p-left*y,inward,cross(inward,V{0,1,0})};
+ }
+ // No part of a shell whose centre is nearer to the road than this can reach the rail.
+ bool near_rail()const{int k=y>0;return std::abs(y)>rail[k]-2.9-2.4*std::abs(rail_grade[k]);}
+};
+struct Station {double line=0,bank=0,half=6,rail[2]{10,10},lane=6;V p,t,h1,h2,h3;double bend,d,inv_scale,slope,normal_y,ground_rise=0;bool changing=false;};
 struct Track {
  bool course=false;std::vector<Station> stations;
- explicit Track(const double*,int,const double* surface=nullptr);
+ explicit Track(const double*,int,const double* surface=nullptr,const double* width=nullptr);
  Road at(double s)const;
  int span(const Road& r,V point,double& x)const;
  int rail_span(const Road& r,V point,double& x)const{
@@ -83,7 +95,7 @@ struct CornerBuild {
 };
 struct Build {
  Spec s; CornerBuild c[4];V cg,engine_pos,mount_arm[4];double shell_mass,motor_mass;M inertia;
- double drag_area=0,ve[16],eta,esc_tangent,launch_rpm=0,total_mass,compression_p,compression_t;int panel_joint[16],door_slot[2]{-1,-1};Box hull;
+ double drag_area=0,ve[16],eta,esc_tangent,launch_rpm=0,total_mass,compression_p,compression_t,rev_limit;int panel_joint[16],door_slot[2]{-1,-1};Box hull;
  static void compile_gears(Spec& s){if(s.ratio[0]>=0)s.ratio[0]=-3.2;}
  explicit Build(const Spec&);
 };
@@ -149,7 +161,10 @@ struct Car {
  void state(State&,double)const;
  int measure(Measure&)const;
  Clearance rack_seat,subframe_seat[2],panel_seat[16];V subframe_force[2]{},rack_reaction{};
- double core_opening=0,water_lost=0,gasket_gap[2]{};
+ double core_opening=0,water_lost=0,gasket_gap[2]{},valve_bent[8]{},valve_burnt[8]{},ring_scored[8]{},rod_failed[8]{},bearing_worn[13]{};
+ // Rare work, kept out of the code of the tick.
+ [[gnu::noinline,gnu::cold]] void internals(double rpm,double load,double h);
+ [[gnu::noinline,gnu::cold]] void bearings(double rpm,double load,double h);
  double head_seal(double peak_pressure,double charge,double hz,double h);
  double caliper_capacity(int i,Body& support,V axis,double torque,double h);
  V aero_reaction(int i,V force,double h);bool panel_reaction(int i,V load);
@@ -210,7 +225,7 @@ struct RailPost {
 };
 struct Event {double data[7];};
 struct World {
- Clock clock;double flow_time=0;void air_field();static constexpr double impact_step=.00003125;double impact_window=0,contact_h=.000125;std::shared_ptr<const Track> track;std::vector<Car> cars;std::vector<RailPost> posts;std::vector<CollisionPatch> patches;
+ Clock clock;double flow_time=0;void air_field();static constexpr double impact_step=.00003125,contact_step=.000125;double impact_window=0,fine_window=0,contact_h=contact_step;std::shared_ptr<const Track> track;std::vector<Car> cars;std::vector<RailPost> posts;std::vector<CollisionPatch> patches;
  std::array<Event,512> events{};int first=0,count=0;
  void start_seats(Car&);void finish_seats(Car&,double);
  std::vector<TreadContact> tread_contacts;void release_treads(int removed=-1);

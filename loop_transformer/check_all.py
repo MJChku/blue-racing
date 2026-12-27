@@ -72,18 +72,22 @@ def checks(long, memory):
     yield 'game driving',2,3,['engine/check_engine.py','--section','driving','--short','--jobs','2']
     yield 'native sanitizers', 1, 4, ['engine/check_engine.py','--sanitize']
     yield 'driving feel', 3, 4, ['engine/test_feel.py','--jobs','3']
+    # Every sort of car must survive its first lap in Push, not just the standard one: the two fast builds, and two random ones that a driver once lost at Hatzenbogen.
+    yield 'tuned cars', 4, 5+pool_helpers, ['check_all.py','--bench','4','mechanic','track','qualifying','7','9','--mode','Push','--laps','1']
+    yield 'slides and spins', 1, 1, ['test_spins.py']
     yield 'mixed grid CPU', 8, 1, ['engine/check_engine.py','--game-budget']
     yield 'reverse', 2, 3+pool_helpers, ['check_all.py','--bench','2','reverse']
     yield 'crash', 2, 3+pool_helpers, ['check_all.py','--bench','2','crash']
     yield 'pitstop', 1, 1, ['check_all.py','--bench','1','pitstop']
     yield 'live driver protocol', 1, 1, ['test_agent_races.py',transport,'--session']
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
-    for file in ('test_assembly','test_damage','test_private_weights','test_seams'):
+    for file in ('test_assembly','test_internals','test_shells','test_garage_agent','test_damage','test_private_weights','test_seams'):
         yield file, 1, 1, [file+'.py']
     if shutil.which('node'):
         yield 'visible puddles', 1, 2, ['../loop_benchmark/puddles.py']
+        yield 'lettering', 1, 2, ['../loop_benchmark/lettering.py']
     else:
-        print('SKIP visible puddles (optional Node.js unavailable)', flush=True)
+        print('SKIP visible puddles and lettering (optional Node.js unavailable)', flush=True)
     for file in ('rail','dynamics','bump'):
         yield file, 1, 1, ['check_all.py','--bench','1',file]
     for name in ('chat','chat_weights','color_head','compose','definitions','direct','inheritance','layout','loop'):

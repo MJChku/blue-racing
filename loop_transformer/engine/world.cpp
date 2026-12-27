@@ -263,7 +263,7 @@ BeamLoad World::beam(Car& c,V p,V n,double depth,int key,int bay,const BeamLoads
 void World::contacts(Car& c){
  bool flat=track->stations.empty();auto& b=c.body;auto box=c.hull();const Road& r=c.road;
  V normal=flat?V{0,1,0}:r.normal;V bottom=support(box,b,-normal);int surf;
- bool rail=!flat && std::abs(r.y)>7.1;
+ bool rail=!flat && r.near_rail();
  // Every vertex of the shell is above its lowest support plane. Over [-2,3]
  // station intervals ground_rise bounds the piecewise-linear profile above that plane.
  double distance=dot(bottom-r.p,normal);
@@ -287,17 +287,18 @@ void World::contacts(Car& c){
    V n=flat?normal:surface_normal(r,p);floor_hit(c,i,p,n,(height-p.y)*n.y);mask|=1u<<i;}
  }
  c.floor_mask=mask;if(!rail)return;
- double side=std::copysign(1.,r.y);V n=r.left*side,contact{};
+ double side=std::copysign(1.,r.y);auto face=r.face(side);V n=face.inward,contact{};
  // Support polygon sampled on the model's belt at rail height, dimensions
  // normalized to its spec hull. Use separate signs for the two flanks.
  static constexpr double waist[][2]={{0,2.331},{.451,2.303},{.709,2.220},{.855,2.122},
   {1.076,1.828},{1.095,1.751},{1.085,.97},{1.070,.16},{1.085,-.66},{1.118,-1.603},{1.106,-1.784},{1.039,-1.917},{.788,-1.968},{.478,-2.011},{0,-2.027}};
  constexpr int count=2*(int(std::size(waist))-1);
- if(dot(support(box,b,-n)-r.p,n)>-10){
+ if(dot(support(box,b,-n)-face.base,n)>0){
   c.rail_face=-2;for(auto& st:c.rail_stroke)st={};std::fill_n(c.rail_feature,3,-1);wheel_beam(c,n,{});return;}
  // A shell moving over or under the finite band can load its free edge.
  // At such a contact the separating normal is no longer the flank normal.
- Body beam_body;beam_body.R={r.left,{0,1,0},r.ahead};beam_body.p=r.p-n*10.04;beam_body.p.y+=.635;
+ // The band is set at the car's station; along the rail it extends past both ends of the shell.
+ Body beam_body;beam_body.R=face.frame();beam_body.p=face.base-n*.04;beam_body.p.y+=.635;
  if(r.bank!=0)beam_body.p.y=terrain(r,beam_body.p,surf,false)+.635;
  // The roof can touch the upper edge only where the displaced sheet remains.
  double span_x=0;int band_key=2*track->rail_span(r,beam_body.p,span_x)+(side>0);bool edge_present=true;
@@ -326,7 +327,7 @@ void World::contacts(Car& c){
  BeamLoads loads{};double total[3]{},penetration[3]{};V patch[3]{};
  bool flank=face_of(c,n)<2;
  auto consider=[&](V p,double height){
-  double depth=-dot(p-r.p,n)-10-rail_recess(height);if(depth<=0)return;
+  double depth=-dot(p-face.base,n)-rail_recess(height);if(depth<=0)return;
   double z=dot(p-c.origin(),b.R.z);int bay=flank?(z>.97?0:z<-.66?1:2):0;
   patch[bay]+=p*depth;total[bay]+=depth;penetration[bay]=std::max(penetration[bay],depth);
  };
@@ -359,10 +360,12 @@ void World::loose_contacts(Car& owner){
   double reach=norm(box.half);
   if(rails && !track->stations.empty()){
    Road r=track->project(piece.p,path.seeded?path.station:owner.road.s);path.station=r.s;path.seeded=true;
-   if(std::abs(std::abs(r.y)-10)<reach+.25){
-    V inward=r.left*std::copysign(1.,r.y),edge=r.p-inward*10;
+   auto face=r.face(r.y);V inward=face.inward;double away=dot(piece.p-face.base,inward);
+   if(std::abs(away)<reach+.25){
+    // The nearest point of the face to the piece.
+    V edge=piece.p-inward*away;edge.y=r.p.y;
     int surface;double height=terrain(r,edge,surface,false);
-    Body beam;beam.set_mass(0,{});beam.R={r.left,{0,1,0},r.ahead};
+    Body beam;beam.set_mass(0,{});beam.R=face.frame();
     // Outer envelope of both 80 mm corrugated sections.
     beam.p=edge-inward*.04;beam.p.y=height+.635;
     double x;int key=2*track->rail_span(r,edge,x)+(r.y>0);
@@ -457,13 +460,14 @@ void World::step(double h){
   clock.step=base;return;
  }
  impact_window=std::max(0.,impact_window-h);
+ fine_window=std::max(0.,fine_window-h);if(impact_window<=0)contact_h=contact_step;
  for(auto& patch:patches)patch.live=false;
  flow_time-=h;
  if(flow_time<=0){air_field();flow_time+=.010;}
  for(auto& a:cars)if(a.active){
   a.door_force[0]=a.door_force[1]={};a.shell_elastic=a.rail_elastic=0;a.before_w=a.body.w;a.before_v=a.body.v;a.struck=false;
   a.road=track->project(a.origin(),a.road);
-  bool seat_load=!track->stations.empty() && std::abs(a.road.y)>7;
+  bool seat_load=!track->stations.empty() && a.road.near_rail();
   if(seat_load)start_seats(a);
   a.tick(h,track->stations.empty(),track.get());if(a.loose_wheels && !track->stations.empty())free_beams(a);
   V before=a.body.v;contacts(a);a.acceleration+=(a.body.v-before)/h;
@@ -489,11 +493,16 @@ World* world_new(const double* data,int n,double h){
  return world_new_course(data,n,h,nullptr);
 }
 World* world_new_course(const double* data,int n,double h,const double* surface){
+ return world_new_road(data,n,h,surface,nullptr);
+}
+World* world_new_road(const double* data,int n,double h,const double* surface,const double* width){
  if(n<0 || (n && (!data || n<3)) || !std::isfinite(h) || h<0)return nullptr;
  for(int i=0;i<n;i++)for(int j=0;j<4;j++)if(!std::isfinite(data[std::size_t(i)*5+j]))return nullptr;
  if(surface)for(int i=0;i<n;i++)if(!std::isfinite(surface[2*i]) || !(std::abs(surface[2*i+1])<=1))return nullptr;
+ if(width)for(int i=0;i<n;i++){const double* w=width+4*i; // NaN fails every comparison
+  if(!(w[0]>=2 && w[1]>=w[0]+.5 && w[2]>=w[0]+.5 && w[1]<=60 && w[2]<=60 && w[3]>=0 && w[3]<=2*w[0]))return nullptr;}
  try{auto w=std::make_unique<World>();w->clock.step=h>0?std::min(h,.0005):.0005;
-  w->track=std::make_shared<Track>(data,n,surface);return w.release();}catch(...){return nullptr;}
+  w->track=std::make_shared<Track>(data,n,surface,width);return w.release();}catch(...){return nullptr;}
 }
 void world_free(World* w){delete w;}
 World* world_copy(const World* w){try{return w?new World(*w):nullptr;}catch(...){return nullptr;}}

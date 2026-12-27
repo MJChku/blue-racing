@@ -67,6 +67,8 @@ function barrel(r,l,inner=0,seg=36,cham=.08){
  const c=Math.min(r-inner,l/2)*cham,h=l/2
  return lathe(inner>0?[[inner,-h+c],[inner+c,-h],[r-c,-h],[r,-h+c],[r,h-c],[r-c,h],[inner+c,h],[inner,h-c],[inner,-h+c]]:[[0,-h],[r-c,-h],[r,-h+c],[r,h-c],[r-c,h],[0,h]],seg)
 }
+// An engine has hundreds of rings, springs and cups of a few centimetres: fewer facets do for those.
+const facets=(r,n)=>r<.02?Math.round(n*.5):n
 // Plain round bar along Y with its normals written directly: the catalogue has well over a thousand of them as bosses and webs.
 function pin(r,l,seg){
  const p=new Float32Array(seg*36),n=new Float32Array(seg*36),h=l/2;let o=0
@@ -155,7 +157,7 @@ const S={
  },
  tube(m){
   if(m.path&&m.path.length>2)return [['steel',along(line(m),m.radius||.02,18)]]
-  const p=line(m),l=p[0].distanceTo(p[1]),r=m.radius||.02;return [['steel',between(barrel(r,l,m.inner??r*.82),p[0],p[1])]]
+  const p=line(m),l=p[0].distanceTo(p[1]),r=m.radius||.02;return [['steel',between(barrel(r,l,m.inner??r*.82,facets(r,36)),p[0],p[1])]]
  },
  hose(m){
   const p=line(m,m.sag??.03),r=m.radius||.01,c=[]
@@ -191,7 +193,7 @@ const S={
  },
  spring({radius:R=.035,wire:w=.006,length:l=.2,coils:n=7}){
   class Helix extends T.Curve{getPoint(t,o=new T.Vector3()){const a=t*n*TAU,e=.11,k=t<e?t*t/(2*e):t>1-e?1-e-(1-t)*(1-t)/(2*e)+e*0:t-e/2;return o.set(Math.cos(a)*R,(k/(1-e)-.5)*(l-2*w),Math.sin(a)*R)}}
-  return [['blue',merge([flat(new T.TubeGeometry(new Helix(),Math.round(n*26),w,9)),...[0,1].map(t=>new T.SphereGeometry(w,9,7).translate(...new Helix().getPoint(t).toArray()))])]]
+  return [['blue',merge([flat(new T.TubeGeometry(new Helix(),Math.round(n*facets(R,26)),w,facets(R,12)>6?9:6)),...[0,1].map(t=>new T.SphereGeometry(w,9,7).translate(...new Helix().getPoint(t).toArray()))])]]
  },
  damper({radius:r=.023,rod=.008,length:l=.34,reservoir=false}){
   const h=l/2,g=[barrel(r,l*.5,0,40).translate(0,-h+l*.30,0),barrel(r*1.08,l*.03).translate(0,-h+l*.56,0)],s=[barrel(rod,l*.44,0,24).translate(0,h-l*.24,0)],e=[]
@@ -208,7 +210,7 @@ const S={
   if(vents){g.push(face(-1),face(1));const m=30;for(let i=0;i<m;i++)g.push(box((R-q)*.86,w*.42,.004,(R+q)/2,0,0,.05).rotateY(i/m*TAU+.0))}else g.push(face(0))
   return [['iron',merge(g)]]
  },
- ring:({radius=.05,inner,width=.01})=>[['steel',barrel(radius,width,inner??radius*.8,44)]],
+ ring:({radius=.05,inner,width=.01})=>[['steel',barrel(radius,width,inner??radius*.8,facets(radius,44))]],
  gear({radius:r=.05,inner=.015,width=.02,teeth=0,helix=0}){return [['steel',merge([cog(r,inner,width,teeth||Math.round(r*560),.045/r*.05+.05,helix),barrel(Math.max(inner*1.6,r*.34),width*1.3,inner,32)])]]},
  bearing({radius:r=.04,inner:q=.02,width:w=.02}){const b=[],m=(r+q)/2,k=(r-q)*.26,n=Math.max(7,Math.floor(TAU*m/(k*2.5)));for(let i=0;i<n;i++)b.push(new T.SphereGeometry(k,12,9).translate(Math.cos(i/n*TAU)*m,0,Math.sin(i/n*TAU)*m));return [['steel',merge([barrel(r,w,r-(r-q)*.28,44),barrel(q+(r-q)*.28,w,q,44)])],['alloy',merge(b)]]},
  belt({path,radius=.1,width:w=.02,thickness:t=.005}){

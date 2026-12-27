@@ -124,7 +124,8 @@ class Parts(unittest.TestCase):
         self.assertFalse(any(car.on.values()));bare=car.spec();self.assertLess(bare['mass'][0],1);self.assertFalse(car.inspect()['ready'])
         for p in parts:
             car.act(dict(op='fit',id=p))
-            for f in A.PARTS[p]['fasteners']:car.act(dict(op='torque',id=f,tool=wrench(A.SCREWS[f]),target=A.SCREWS[f]['torque']))
+            for _ in range(4 if p.startswith('head_bolts') else 1):                  # one gasket under them all: each round slackens the bolts before
+                for f in A.PARTS[p]['fasteners']:car.act(dict(op='torque',id=f,tool=wrench(A.SCREWS[f]),target=A.SCREWS[f]['torque']))
         got=outcome(car)
         for n in want[0]:
             for a,b in zip(want[0][n],got[0][n]):self.assertTrue(close(a,b),(n,a,b))
@@ -141,8 +142,7 @@ class Parts(unittest.TestCase):
                 if x==a['default']:continue
                 car=A.Assembly();car.set[i]=x
                 if outcome(car)==base:dead.append((i,x))
-        self.assertEqual(dead,[('map_limiter',A.ADJUST['map_limiter']['max'])]);dead=[]      # above the speed at which the standard valve springs float, the map no longer decides
-        car=A.Assembly();car.set['map_limiter']=9400;car.variant.update({'valve_springs.l':'race','valve_springs.r':'race'});race=car.spec()['limiter'][0];car.set['map_limiter']=9000;self.assertGreater(race,car.spec()['limiter'][0])
+        self.assertEqual(dead,[])
         n=0
         for i,p in A.PARTS.items():
             for v in p['variants']:
@@ -276,7 +276,7 @@ class Loads(unittest.TestCase):
                 car=A.Assembly();self.out(car,[f]);r=car.act(dict(op='torque',id=f,tool=tool,target=share*s['torque']));self.assertTrue(r['click']);self.assertAlmostEqual(car.screws[f][2]/(share*s['torque']),1.,delta=.02);self.assertGreaterEqual(car.screws[f][0],s['turns'])
     def test_ready(self):
         """Enough fasteners for the weight and 1 g, or no start. Finger tight is a warning."""
-        frame=self.screws('subframe.0','subframe_front');head=self.screws('head.1','head.r');nuts=self.screws('wheel.0','rim.fl')
+        frame=self.screws('subframe.0','subframe_front');head=self.screws('head.1','head_bolts.r');nuts=self.screws('wheel.0','rim.fl')
         for ids in (frame,frame[:7],head,self.screws('gearbox.0','gear_case'),self.screws('rack.0','rack'),nuts[:4],self.screws('hub.2','bearing.rl'),self.screws('caliper.1','caliper.fr'),['tie.fl.inner'],['damper.rr.upper'],
                     [f'engine_mount.{i}.case' for i in (1,2,3,4)],['engine_mount.1.case','engine_mount.2.case'],['engine_mount.1.case','engine_mount.4.case']):
             ok,stop,_=self.why(ids);self.assertFalse(ok,ids);self.assertTrue(stop and all(stop),ids)

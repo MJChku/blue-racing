@@ -29,3 +29,7 @@ X(rail_set,1) X(rail_broken,1) X(coolant_leak_area,1)
 X(exhaust_leak_flow,1) X(exhaust_leak_heat,1) /* kg/s and W escaping upstream of the turbines */
 
 X(engine_torque,1) /* net crank torque, N m, before the clutch */
+
+X(valve_bent,8) X(valve_burnt,8) /* per cylinder, 0 to 1 */
+X(ring_scored,8) X(rod_failed,8) /* per cylinder, 0 to 1 */
+X(bearing_worn,13) /* main 1-5 and rod 1-8, 0 to 1: at 1 the overlay is gone and the bearing seizes */

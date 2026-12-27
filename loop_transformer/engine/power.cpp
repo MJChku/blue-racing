@@ -163,7 +163,9 @@ void Car::drivetrain(double h){
  double oil_to_block=convection_power(.55*870*2050*oil_flow,1.,oil.temperature,block.temperature);
  double jacket=convection_power(1400.,1.,block.temperature,coolant.temperature);
  // Compact finned core. Integrate heat each tick; air-side conductance varies on the flow time scale.
+ if(rpm>setup->rev_limit)internals(rpm,0,h);
  if((thermal_tick++&31u)==0){
+  internals(rpm,rpm*opening/6000,32*h);bearings(rpm,opening,32*h);
   double length=.060,re=reynolds_number(1.16,.24*inlet_speed,length,1.85e-5);
   double air_h=std::max(5.,convection_coefficient(nusselt_plate(re,.71),.0265,length));
   oil_ua=air_h*s.oil_area[0]*8*.75;
@@ -178,7 +180,7 @@ void Car::drivetrain(double h){
   coolant.capacity=4180*std::max(.1,s.coolant_mass[0]-water_lost);
  }
  coolant=heat_added(coolant,h*(hz*cycle.coolant+jacket-cooling));
- if(coolant.temperature>399 || oil.temperature>440 || !alive(*this,J_sump))health=std::max(0.,health-h*.015);
+ if(coolant.temperature>399 || oil.temperature>440)health=std::max(0.,health-h*.015);
  V axis=motor.R.z;
  internal_drive(motor,crank,axis,std::max(-crank.inertia*crank.speed,h*engine_torque));
 
@@ -276,6 +278,39 @@ V Car::aero_reaction(int i,V force,double h){
   seat.advance(joint,force-axis*dot(force,axis),s.aero_mass[i],h);
   force=force-(seat.velocity-before)*(s.aero_mass[i]/h);}
  return panel_reaction(i,force)?force:V{};
+}
+
+// A valve that has left its cam meets the piston and stays bent; one that is held off its seat burns away. Either way its cylinder no longer
+// holds pressure, so the engine loses one part in eight. `load` is speed times throttle over that of full power.
+// Rings whose ends press score the bore; half the work of that cylinder goes past them. A rod cap that lifts hammers on its bolts, which last
+// about 20 s of it (estimate); at their yield load they go at once, and a rod through the side stops the engine.
+void Car::internals(double rpm,double load,double h){
+ if(aligning)return;
+ const auto& s=setup->s;load=std::min(1.5,load);
+ for(int i=0;i<8;i++){
+  const double before=std::max({valve_bent[i],valve_burnt[i],.5*ring_scored[i]});
+  if(s.valve_hit_rpm[i]>0 && rpm>s.valve_hit_rpm[i])valve_bent[i]=1;
+  valve_burnt[i]=std::min(1.,valve_burnt[i]+s.valve_burn[i]*load*h);
+  ring_scored[i]=std::min(1.,ring_scored[i]+s.ring_scuff[i]*load*h);
+  health=std::max(0.,health-.125*(std::max({valve_bent[i],valve_burnt[i],.5*ring_scored[i]})-before));
+  if(s.rod_break_rpm[i]>0 && rpm>s.rod_break_rpm[i])rod_failed[i]=1;
+  else if(s.rod_open_rpm[i]>0 && rpm>s.rod_open_rpm[i])rod_failed[i]=std::min(1.,rod_failed[i]+h/20);
+  if(rod_failed[i]>=1)health=0;
+ }
+}
+
+// Metal that touches through the film wears the overlay of a bearing; the table is worked out from the build in internals.cpp. A bearing without
+// its overlay seizes on the journal and stops the engine. Without a sump the oil is gone.
+void Car::bearings(double rpm,double load,double h){
+ if(aligning || rpm<100)return;
+ const auto& s=setup->s;const double x=clip((rpm-1000)/2000,0.,4.),hot=clip((oil.temperature-383.15)/40,0.,1.5);const int k=std::min(3,int(x));const double u=x-k;
+ const bool dry=!alive(*this,J_sump);auto at=[&](const double* row){return row[k]+(row[k+1]-row[k])*u;};
+ for(int i=0;i<13;i++){
+  const double cool=at(s.bearing_wear+5*i),warm=at(s.bearing_wear+65+5*i),rate=dry?at(s.bearing_dry):std::max(0.,cool+(warm-cool)*hot);
+  if(rate<=0)continue;
+  bearing_worn[i]=std::min(1.,bearing_worn[i]+rate*std::max(.1,load)*h);
+  if(bearing_worn[i]>=1)health=0;
+ }
 }
 
 // Peak envelope of one firing cylinder per bank. The four chambers share the

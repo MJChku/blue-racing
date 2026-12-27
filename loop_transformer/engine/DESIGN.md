@@ -88,6 +88,9 @@ The fields of `spec.def` keep their names. Where a field is an empirical figure 
     World *world_new(const double *track, int stations, double step);   // 5 per station: x, z, height, bend, reserved
     World *world_new_course(const double *track, int stations, double step, const double *surface);
     // surface supplies racing-line offset (m) and signed crossfall (rise/run) per station.
+    World *world_new_road(const double *track, int stations, double step, const double *surface, const double *width);
+    // width supplies half the tarmac, left rail, right rail and concrete lane (m) per station, linear in between.
+    // NULL is a 12 m road with rails at 10 m. A rail's normal follows its local direction, not that of the road.
     void   world_free(World*);   World *world_copy(const World*);        // independent copy, used for forecasts
     void   world_assign(World *to, const World *from);                   // reuse memory; same car count
     int    car_add(World*, const double *spec, double s, double y, double speed);   // settles at ride height, wheels at speed
@@ -169,6 +172,16 @@ As built: `joints()` keys look like `link_in.4`, and `joint_array()` gives the e
 - `mount_rate` is the mean of the four engine mounts while the field has one place. With `X(mount_rate,4)` the assembly sends front left, front right, rear left, rear right, and `X(mount_pos,12)` where they stand.
 - Gear teeth pit in about 60 h; a magnesium case or thin oil shortens that. `battery_minutes` in the sheet is how long the car runs without its alternator.
 
+### Inside the engine
+
+A part record may carry `sub`, the stage of the work it belongs to, and `carrier`, the part it stays mounted on when that comes off: a head comes off with its valves. Such a part is then off the car with `kit: true`, and it comes back with its carrier. A new carrier comes bare. The list of `parts` is an order in which everything can be fitted.
+
+Factory parts have their drawing sizes. A part that is fitted new has its own, drawn from the garage's seed, the part and its `serial`, which are saved. Only `measure` tells what they are. An adjuster with `bare` is a graded part, such as a lash shim: it can only be changed while nothing stands on it. The crew measures and chooses these itself. With `oneway` the setting only goes up: metal is filed or ground off.
+
+The bolts of a cylinder head share one gasket. `turn` and `torque` on one of them can take clamp from the others, so `changed.screws` may hold up to ten. They are done in rounds until the last one moves nothing; the crew, the garage page and `garage_agent.py` do that themselves.
+
+`valve_hit_rpm` and `valve_burn` in spec.def carry what can go wrong while driving, `valve_bent` and `valve_burnt` in state.def what did. `ring_scuff`, `rod_open_rpm` and `rod_break_rpm` do the same for rings and rods, with `ring_scored` and `rod_failed`, and `bearing_wear` and `bearing_dry` for the 13 crankshaft bearings, with `bearing_worn`. `damage()` takes these five as optional keys; without them it blames the valves for health lost at normal temperatures.
+
 ### Damage, repair and builds
 
 `damage(report)` is called once after a race or crash, with totals; its docstring lists the keys (joints, damage, impacts, dents, wear, burst, pad_wear, disc_wear, disc_temp, coolant_temp, oil_temp,
@@ -195,11 +208,31 @@ An owner can keep up to 20 builds of their own, stored beside the car in `<owner
 - `{op:'plan', id}` or `{op:'plan', own:name}` returns what an order would change on this car without changing it: `parts`, `adjusters`, `torques`, `sheet` before and after, `seconds` and `ready`. It runs the real job on a copy.
 - `{op:'build', own:name}` rebuilds the car to an own build.
 
+`GET /parts` is sent with gzip and an ETag; the browser asks again on each visit and gets 304 while the program is the same.
+
+**Counts.** `Counted` in `garage.py` counts what is really done to a car: parts fitted and taken off, screws whose torque passes four fifths of the specified one, turns, measurements and settings, each for `you`, `agent` and `crew` (the steps inside a service or build). `strip` and `reset` start a new count. Answers carry it as `steps`. It is saved beside the car in the same file and is not part of `Assembly.save()`, because races compare saves.
+
+### Building the engine
+
+- Every engine part has `sub`, the stage of the work it belongs to, and `parts` is in a valid order of assembly. The page folds its lists by `sub` and shows what goes on next in that order, from `needs`. Without `sub` a group is a plain list. A part with `kit` in its state is off the car and still mounted on its `carrier`; the page draws it there.
+- "What goes on next" puts loose screws first and then every part whose `needs` are fitted. Equal pieces, that is the same kind, stage and shape, are one entry. The entry warns when it closes up something that was not read or is out of range. One button may fit them all; it sends one `fit` for each piece.
+- **Measuring.** `/parts` has `gauges`: `{id, name, part, tool, unit, low, high, step, on, off, change, gain, effect}`. `on` and `off` are the parts that must be fitted or removed first. `change` is the adjuster that moves the reading, or null when only a new part helps, and `gain` is the change of the reading per unit of it. `effect` says in one sentence what a wrong reading does. `{op:'measure', id}` changes nothing on the car. The answer has `measured`, a list of `{id, value, unit, low, high, ok}`; its `low` and `high` count, as they can depend on the version. The page keeps readings for the visit, marks them old when a part or setting they depend on changes, and works out what the sizes next to the best one would read.
+- **Stand.** The stand is a view. The frame of the whole car moves and turns so that the engine is on the stand, and everything else is left out. Nothing changes in the assembly. Parts around the engine still hold it, and the page offers to take them off.
+- **Hidden parts.** `UNDER` and `SHUT` in `race/garage.js` name the parts that are not drawn while the closed engine or the tail covers them and the eye is more than a metre away. The lists were measured by drawing each view with and without them, 520 × 340 pixels: at most 27 of 176,800 pixels differ. Cams, tappets, caps and head bolts are not in the lists because they show through gaps. Gaskets, plugs, seals, chain tensioner and the oil itself are not in them either: they can be seen from outside, so your own garage draws them. `INNER` in `race/look.js` holds them too, but only decides what a rival may know. Measure again when a shape of block, head or cover changes.
+
+### Shell and paint
+
+- `parts/shells.py` holds the sizes of the body panels and what they do to the air, each with its law or marked as an estimate. `tools/measure_shells.mjs` measures the areas on the drawn shapes; run it again when a shape in `race/shell.js` changes.
+- `arch.fl` to `arch.rr` and `fin` are parts of their own on the clamshells, with their own screws. The other shells are versions of the clamshells, doors, roof, skirts, dive planes and mirrors.
+- Rim version `broad` takes a tyre 5 cm wider, `Spec.size(c)`. The tyre is heavier in proportion and its grip follows the load sensitivity of the rubber. `inspect()` stops a car whose tyre stands outside its arch (`shells.LIMIT`), so broad rims or thick spacers need the wide arches. Spacers go to 40 mm.
+- `{op:'paint', base, second, finish, pattern, number, name, rims, calipers}` changes the entries that are given; null goes back to the paint of delivery. `paint.py` checks every value and names what is allowed. It returns `changed.paint` with all eight keys. `state().paint`, saves and own builds hold it, a plan has `paint: [now, then]` when it differs, and `/parts` lists the choices as `paint`.
+- Paint weighs what its films weigh, on the panels that are painted. It does nothing else.
+
 ### What a car looks like
 
 `look.py` turns an assembly into a small dictionary, and `race/look.js` draws it, in the garage as well as on the track.
 
-- A look is `{off, lost, variant, set, harm}` with only what differs from the standard car. Its name is a hash of its content.
+- A look is `{off, lost, variant, set, harm, paint}` with only what differs from the standard car. Its name is a hash of its content.
 - Every car in a race state carries the name as `look`. `POST /arena` with `{op:'look', key, ids}` returns `{looks:{name: look}}`; a client asks once for each new name. `POST /garage` with `{owner, op:'look'}` returns `{name, look, stance}`; the menu uses `stance` (camber, toe, ride height).
 - During a race the look comes from the assembly's own damage rules, tried on a copy, so the track and the garage lose the same parts.
 - A row of `loose` has `joint`, and for bodywork `at`, the origin of the free body on the car. `/parts` has `joined`, the parts on each bodywork joint. The client cuts those parts out of the car and moves them with the body.
@@ -208,6 +241,9 @@ An owner can keep up to 20 builds of their own, stored beside the car in `<owner
 - `press()` in `race/car.js` bends the shape for the track, the menu and the garage. `Damage.press` and `RaceCar.strike` use the same formula for the depth, so change both together.
 - **Glass.** The windscreen and a glass roof are laminated: they stay clear and crack around the nearest dent. Other panes are tempered and vanish when broken. A glass roof has no lining.
 - `mend()` in `race/car.js` corrects normals of the car model after loading. Without it the panel seams look dotted.
+- **Shells.** `race/shell.js` fits arches, louvres, scoop, fin and camera pods to the surface of the car model, near and far, and stretches everything behind the rear wheels for the long tail. `Showroom.body` uses it for whole cars, and `panelOf` in `race/garage.js` for single parts.
+- **Paint.** `Livery.coat(paint)` in `race/car.js` changes colours, finish, pattern and signs without a new shader. Pattern and signs are placed in metres on the undamaged car; the garage hands them over as attribute `spot`. Text is drawn on a canvas, never as HTML. The livery comes before scrapes and dirt in the shader, so both go through it.
+- Glass fibre and aluminium panels look like carbon ones under paint, so the look leaves them out. Bare carbon is drawn on them too.
 - A new version of a part that should look different needs a line in `version()` in `race/look.js`. `parts/solids.py` knows the standard shapes only.
 Agents send op `garage` with `do:{...}` to `/arena` with their driver key while a shared room waits to start.
 

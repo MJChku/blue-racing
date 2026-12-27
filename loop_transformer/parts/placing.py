@@ -10,10 +10,10 @@ def turned_from_side(id):
     """Lock nuts and rings run on a rod that sticks out in front of them: an open spanner reaches them from the side."""
     return id.rsplit('.',1)[-1] in ('lock','lock1','lock2','ring')
 def hidden(id):
-    """Hub nuts and wrist pins run inside a bearing or a rod end whose drawing has no room for the thread."""
-    return id.startswith('hub.') and id.endswith('.nut') or id.startswith('piston.')
-# These sit in the open inside of a case that is drawn solid, and go in before its cover closes it.
-HOUSED=dict(gear_case=('input_shaft','output_shaft','gear','shift_forks','diff','crown_wheel','diff_plates'),block=('crankshaft','main_cap','con_rod','piston'))
+    """Hub nuts run inside a bearing whose drawing has no room for the thread."""
+    return id.startswith('hub.') and id.endswith('.nut')
+# The throws of the crank are not drawn. The others sit in the open inside of a case that is drawn solid, and go in before its cover closes it.
+HOUSED=dict(crankshaft=('rod_cap','con_rod'),gear_case=('input_shaft','output_shaft','gear','shift_forks','diff','crown_wheel','diff_plates'),block=('crankshaft','main_cap','main_shell','rod_shell','thrust_washer','oil_jet','crank_seal','con_rod','piston','rod_cap','wrist_pin','pin_clip','ring_top','ring_second','ring_oil'))
 def housed(part,case):return part.split('.')[0] in HOUSED.get(case,())
 def contact(s):
     """How far from the screw's centre line metal still counts as touched: the thread, or the face of a nut."""

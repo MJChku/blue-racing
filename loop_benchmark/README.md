@@ -64,7 +64,7 @@ Run these commands from loop_transformer after [setup](../README.md). Use a quie
 
 For a separate HTTP test, start Race.command, then run `.venv/bin/python ../loop_benchmark/live7.py .cache/calibration`. It uses a temporary practice team with its own saved events. [live7.json](live7.json) includes cold start, 12 subsequent images and four radio requests. [live7-pressure.json](live7-pressure.json) is an earlier run under severe memory pressure. It illustrates why the median is not a latency guarantee. Model decisions take effect before a complete reply arrives.
 
-[traffic.json](traffic.json) pairs nine race starts over 9 km with and without the traffic forecast. Without it the player had one light contact, with it none. Mean time was 232.9 s without and 233.2 s with it. The player stayed on the road in both sets.
+[traffic.json](traffic.json) pairs nine race starts over 9 km with and without the traffic forecast. Without it the player had one contact, with it none. Mean time was 236.9 s without and 236.7 s with it. The player left the road once in each set.
 
 ## Races
 
@@ -72,19 +72,21 @@ Two laps against five rivals, from [distance.py](distance.py). Times are the pla
 
 | Mode | Dry, seed 1 | Dry, seed 2 | Dry, seed 3 | Rain, seed 1 |
 |---|---:|---:|---:|---:|
-| Push | 979.2 | 976.1 | 982.3 | 1172.4 |
-| Balanced | 990.7 | 987.5 | 1001.5 | 1189.0 |
-| Protect tyres | 1047.2 | 1045.3 | 1047.9 | 1256.9 |
-| Save fuel | 1083.8 | 1083.0 | 1084.2 | 1294.6 |
-| Stop | 1072.2 | 1068.9 | 1074.2 | 1262.9 |
-| Drift | 1174.1 | 1167.6 | 1186.4 | 1250.6 |
-| Slow down | 1190.1 | 1189.9 | 1190.6 | 1392.0 |
+| Push | 1002.9 | 998.5 | 999.3 | 1286.6 |
+| Balanced | 1014.2 | 1012.5 | 1015.4 | 1316.2 |
+| Protect tyres | 1074.8 | 1073.3 | 1078.0 | 1388.2 |
+| Save fuel | 1116.0 | 1113.8 | 1115.1 | 1430.2 |
+| Stop | 1094.1 | 1100.4 | 1094.2 | 1400.0 |
+| Drift | 1190.5 | 1209.8 | 1184.0 | 1394.1 |
+| Slow down | 1213.0 | 1211.8 | 1212.6 | 1531.7 |
 
-All 168 cars finished. The player left the road three times, always in Drift, and no rival did.
+The road has its measured width of 8.9 m on average, and the driver has human reactions. On the earlier 12 m road with a driver without delay, Push took 976 to 982 s in the dry and 1172 s in the rain.
 
-Fields of standard, track and qualifying builds (`--mixed`, Push and Balanced, seeds 1 to 3) also brought all 72 cars to the finish, 36 in the dry and 36 in changing weather. That was measured before the last change to the contact between cars. Four dry races repeated after it lost no car either. [passes.py](passes.py) counts 110 passes and 6 light contacts for equal cars and 141 passes and 7 contacts for mixed ones over seeds 1 to 3.
+The player finished all 28 races. In the dry 2 of 126 cars were lost, both rivals, and there were 2 spins. The cars left the road 70 times, the player 10 times. In the rain 6 of 42 cars were lost, all rivals. For the rates per lap in larger samples see [the notes](../loop_transformer/engine/NOTES.md#the-driver-as-a-person).
 
-[mechanic.py](mechanic.py) drives two laps alone with each build. The first 10 random garage builds and both fast ones stayed on the road in Push and Balanced. The track build took 454.5 and 454.9 s in Push, the qualifying build 457.5 and 465.5 s. Their ideal flying laps are 432.7 and 420.8 s. [ideal.py](ideal.py) gives the standard car 466.1 s on a flying lap. The driver reaches 485.9 s in Push and 493.2 s in Balanced.
+Fields of standard, track and qualifying builds (`--mixed`, Push and Balanced, seeds 1 to 3) lost 3 of 72 cars: two of 36 in the dry, after one contact between Quiddelbacher Höhe and Flugplatz, and one of 36 in changing weather. The player finished all twelve. [passes.py](passes.py) counts 123 passes and one contact for equal cars, and 130 passes, 9 contacts and 3 lost cars for mixed ones, over seeds 1 to 3. Eight of the nine contacts happen on two stretches, from Quiddelbacher Höhe to Flugplatz and at Kesselchen, where the tarmac is about 8.4 and 8.1 m wide and a fast car catches a slower one. On the 12 m road there were 141 passes and 7 contacts, and no car was lost.
+
+[mechanic.py](mechanic.py) drives two laps alone with each build. The first 10 random garage builds and both fast ones finished in Push and Balanced, 24 runs in all. In Balanced none left the road. In Push eight of the twelve did, seven of them once at Breidscheid (8,070 m), where they run a little wide, and build 8 three times. The track build took 468.5 and 468.3 s in Push, the qualifying build 466.5 and 467.4 s. Their ideal flying laps are 450.0 and 446.5 s. [ideal.py](ideal.py) gives the standard car 478.1 s on a flying lap. The driver reaches 494.7 s in Push and 503.3 s in Balanced.
 
 ## Fixed two-pass online updates
 

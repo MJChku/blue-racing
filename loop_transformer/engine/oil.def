@@ -1,0 +1,6 @@
+/* The oil system as it is built, for engine_oil(): X(name, count). SI. Bearings: mains 1 to 5, rods 1 to 8. */
+X(rpm,5) X(pump,1) /* m^3 a turn that reach the gallery */ X(relief,1) /* Pa */
+X(feed,13) X(clearance,13) /* conductance factor and warm radial clearance m of each bearing */
+X(holes,1) /* m^2 to the heads and turbochargers */ X(jets,1) /* m^2 of the piston jets */
+X(radius,1) /* main journal, m */ X(air,1) /* 0 to 1, oil in what the pump draws */
+X(oil_temperature,1) X(viscosity40,1) X(viscosity100,1)

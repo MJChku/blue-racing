@@ -1,0 +1,8 @@
+/* Result of engine_bearing(): X(name, count), at each of the five speeds under full load. */
+X(film,5) /* least film in the cycle, m */
+X(torque,5) /* friction, N m */
+X(contact,5) /* mean load on bare metal, N */
+X(flow,5) /* oil it lets through, m^3/s */
+X(film_temp,5) /* K */
+X(wear,5) /* share of the overlay worn off per second */
+X(peak_down,1) X(peak_side,1) /* N, greatest pull on the cap and push across it at any of the speeds */

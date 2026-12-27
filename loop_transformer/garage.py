@@ -1,32 +1,87 @@
 """Saved cars, one per owner. Every change goes through Assembly.act; see engine/DESIGN.md."""
-import hashlib, json, os, tempfile, threading
-from collections import OrderedDict
+import gzip, hashlib, json, os, secrets, subprocess, sys, tempfile, threading, zlib
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
-from assembly import Assembly, catalogue
+from assembly import Assembly, PARTS, SCREWS, catalogue
 from room_paths import data_path
 from look import look, stance, held
 from builds import plan, target
 
 HOME=Path(__file__).resolve().parents[1]/'.cache'/'garage'
 MOST_BUILDS=20
-OPS={'turn','torque','remove','fit','adjust','service','repair','build','reset'}
+OPS={'turn','torque','remove','fit','adjust','measure','service','repair','build','reset','strip','paint'}
+MOST_KEYS=5                              # agents one owner can let in at the same time
+KEY='garage-'                            # how an agent's key starts; it opens one garage and nothing else
 
 @lru_cache(1)
 def drawings():
     """The catalogue as JSON, built once per process in a thread: placing the screws takes seconds and must not hold up the server."""
     pool=ThreadPoolExecutor(1);job=pool.submit(lambda:json.dumps(dict(catalogue(),joined=held()),separators=(',',':')).encode());pool.shutdown(wait=False);return job
 
+@lru_cache(1)
+def packed():
+    """The catalogue as it goes over the line: plain, gzipped, and the tag of this version."""
+    body=drawings().result();return body,gzip.compress(body,6,mtime=0),'"'+hashlib.sha256(body).hexdigest()[:20]+'"'
+
+COUNTS=('fitted','removed','tightened','turns','adjusted','measured')
+class Counted(Assembly):
+    """A car that counts what is done to it. `tally` holds the counts by who did it: you, agent, or the crew inside a whole job."""
+    def __init__(self,saved=None,seed=0,tally=None,who='you'):
+        self.tally={k:dict(v) for k,v in (tally or {}).items()};self.who=who;super().__init__(saved,seed)
+    def count(self,what,n=1):
+        t=self.tally.setdefault(self.who,dict.fromkeys(COUNTS,0));t[what]=round(t[what]+n,3)
+    def turned(self,op,do):
+        """A screw is tightened when its torque passes four fifths of what is specified, by whatever tool and in however many pulls."""
+        v=self.screws.get(op.get('id'));was=tuple(v) if v else None;out=do(op);v=self.screws[op['id']];enough=.8*SCREWS[op['id']]['torque']
+        self.count('turns',abs(v[0]-was[0]))
+        if was[2]<enough<=v[2] and v[3]>0:self.count('tightened')
+        return out
+    def do_turn(self,op):return self.turned(op,super().do_turn)
+    def do_torque(self,op):return self.turned(op,super().do_torque)
+    def do_fit(self,op):
+        out=super().do_fit(op)
+        if op['id'] in PARTS:self.count('fitted')
+        return out
+    def do_remove(self,op):
+        out=super().do_remove(op)
+        if op['id'] in PARTS:self.count('removed')
+        return out
+    def do_adjust(self,op):out=super().do_adjust(op);self.count('adjusted');return out
+    def do_measure(self,op):
+        f=getattr(super(),'do_measure',None)
+        if not f:raise ValueError('Nothing to measure')
+        out=f(op);self.count('measured');return out
+    def by_crew(self,op,do):
+        me,self.who=self.who,'crew'
+        try:return do(op)
+        finally:self.who=me
+    def do_service(self,op):return self.by_crew(op,super().do_service)
+    def do_build(self,op):return self.by_crew(op,super().do_build)
+    # Taking the car apart, or getting it back as delivered, begins a new build.
+    def do_strip(self,op):out=self.by_crew(op,super().do_strip);self.tally={};return out
+    def do_reset(self,op):
+        who,out=self.who,super().do_reset(op);self.tally,self.who={},who;return out
+
 class Garage:
     def __init__(self,home=None):
         self.legacy=HOME if home is None else Path(home)
         self.home=data_path(HOME,"garage") if home is None else Path(home);self.lock=threading.RLock();self.open=OrderedDict()
         self.pending_sync=False
+        self.tallies={}                                   # file name -> what was done to that car, see Counted
+        self.epoch=secrets.token_hex(4);self.news={}      # what changed lately in each garage, for a page that watches an agent work
+        self.driving=threading.BoundedSemaphore(2)
         drawings()
     @property
     def parts(self):return drawings().result()
+    @property
+    def packed(self):return packed()
     def file(self,owner):
+        if isinstance(owner,str) and owner.startswith(KEY):
+            name=self.keys().get(hashlib.sha256(owner.encode()).hexdigest(),{}).get('car')
+            if not name:raise ValueError('This garage key is not valid any more. Ask the owner for a new one')
+            return self.home/name
         if not isinstance(owner,str) or len(owner)!=40 or not owner.isalnum():raise ValueError('Invalid profile')
         return self.home/(hashlib.sha256(owner.encode()).hexdigest()[:40]+'.json')
     def car(self,owner):
@@ -36,7 +91,7 @@ class Garage:
             f=self.file(owner);car=self.open.pop(f.name,None)
             if car is None:
                 source=f if f.exists() else self.legacy/f.name
-                car=Assembly(json.loads(source.read_text()) if source.is_file() else None)
+                saved=json.loads(source.read_text()) if source.is_file() else None;car=Assembly(saved,zlib.crc32(f.name.encode()));self.tallies[f.name]=(saved or {}).get('steps') or {}
             self.open[f.name]=car
             while len(self.open)>16:self.open.popitem(last=False)
             return car
@@ -47,7 +102,8 @@ class Garage:
             fd,new=tempfile.mkstemp(dir=self.home,suffix='.new')
             try:
                 with os.fdopen(fd,'w',encoding='utf-8') as stream:
-                    json.dump(candidate.save(),stream,separators=(',',':'))
+                    # The counts stand beside the car: two cars that are built the same are equal however they came to be.
+                    json.dump(dict(candidate.save(),steps=self.tallies.get(f.name,{})),stream,separators=(',',':'))
                     stream.flush();os.fsync(stream.fileno())
                 os.replace(new,f)
                 self.open.pop(f.name,None)
@@ -65,6 +121,64 @@ class Garage:
             try:os.fsync(directory)
             finally:os.close(directory)
             self.pending_sync=False
+    # ---------- agents: a key that opens this garage only, and what they do in it ----------
+    def keys(self):
+        f=self.home/'agents.json'
+        try:return json.loads(f.read_text(encoding='utf-8')) if f.is_file() else {}
+        except ValueError:return {}
+    def write_keys(self,keys):
+        self.home.mkdir(parents=True,exist_ok=True);fd,new=tempfile.mkstemp(dir=self.home,suffix='.new')
+        try:
+            with os.fdopen(fd,'w',encoding='utf-8') as stream:json.dump(keys,stream)
+            os.replace(new,self.home/'agents.json')
+        finally:Path(new).unlink(missing_ok=True)
+    def grant(self,owner):
+        """A new key for an agent. Only its hash is kept, and the oldest one goes when there are too many."""
+        with self.lock:
+            if isinstance(owner,str) and owner.startswith(KEY):raise ValueError('Only the owner can let an agent in')
+            car=self.file(owner).name;keys=self.keys();mine=[k for k,v in keys.items() if v['car']==car]
+            for k in mine[:max(0,len(mine)-MOST_KEYS+1)]:del keys[k]
+            key=KEY+secrets.token_urlsafe(24);keys[hashlib.sha256(key.encode()).hexdigest()]=dict(car=car);self.write_keys(keys)
+            return dict(key=key,agents=min(len(mine)+1,MOST_KEYS))
+    def revoke(self,owner):
+        with self.lock:
+            if isinstance(owner,str) and owner.startswith(KEY):raise ValueError('Only the owner can send agents away')
+            car=self.file(owner).name;keys=self.keys();left={k:v for k,v in keys.items() if v['car']!=car};self.write_keys(left);return dict(agents=0,gone=len(keys)-len(left))
+    def tell(self,owner,changed=None,**more):
+        """Note a change for whoever watches this garage."""
+        n=self.news.setdefault(self.file(owner).name,dict(rev=0,log=deque(maxlen=200)));n['rev']+=1;n['log'].append(dict(rev=n['rev'],agent=str(owner).startswith(KEY),**(dict(changed=changed) if changed else {}),**more))
+    def since(self,owner,mark):
+        """News after `mark`, as the page last saw it. Too old a mark gets the whole car."""
+        n=self.news.get(self.file(owner).name,dict(rev=0,log=()));now=f"{self.epoch}.{n['rev']}";epoch,_,rev=str(mark or '').partition('.')
+        car=self.file(owner).name;out=dict(mark=now,agents=sum(v['car']==car for v in self.keys().values()))
+        if epoch!=self.epoch or not rev.isdigit() or int(rev)>n['rev']:return out if not mark else dict(out,state=self.car(owner).state())
+        log=[x for x in n['log'] if x['rev']>int(rev)]
+        if len(log)<n['rev']-int(rev):return dict(out,state=self.car(owner).state())
+        # A change too big for the log is not in it, so the page gets the whole car.
+        if any('changed' not in x and 'say' not in x for x in log):return dict(out,state=self.car(owner).state(),steps=self.steps(owner))
+        return dict(out,news=log)
+    def steps(self,owner):
+        """What was done to this car since it was last delivered or taken apart, by who did it."""
+        return self.tallies.get(self.file(owner).name,{})
+    def drive(self,owner,d):
+        """A test drive with a copy of the car, in a process of its own so that races on this host keep their pace."""
+        mode=d.get('mode','Balanced');weather=d.get('weather','Dry');laps=d.get('laps',1)
+        if mode not in ('Balanced','Push','Save fuel','Protect tyres','Drift','Slow down'):raise ValueError('mode is one of Balanced, Push, Save fuel, Protect tyres, Drift, Slow down')
+        if weather not in ('Dry','Rain'):raise ValueError('weather is Dry or Rain')
+        if laps not in (1,2):raise ValueError('laps is 1 or 2')
+        with self.lock:
+            car=self.car(owner);saved=car.save();found=car.inspect()
+            if not found['ready']:raise ValueError('The car cannot start. '+'. '.join(p['text'] for p in found['problems'] if p['level']=='stop')[:600])
+        if not self.driving.acquire(blocking=False):raise ValueError('Two test drives are already running. Try again in a few seconds')
+        try:
+            self.tell(owner,say=f'Test drive, {mode}, {weather.lower()} road')
+            r=subprocess.run([sys.executable,str(Path(__file__).with_name('testdrive.py'))],input=json.dumps(dict(car=saved,mode=mode,weather=weather,laps=laps)),capture_output=True,text=True,encoding='utf-8',timeout=240,env=dict(os.environ,OPENBLAS_NUM_THREADS='1',PYTHONUTF8='1'))
+            if r.returncode:raise RuntimeError('The test drive failed: '+(r.stderr.strip().splitlines() or ['no message'])[-1])
+            out=json.loads(r.stdout)
+        except subprocess.TimeoutExpired:raise RuntimeError('The test drive took too long') from None
+        finally:self.driving.release()
+        with self.lock:self.tell(owner,say=out['summary'])
+        return dict(drive=out)
     # ---------- the owner's own builds: versions and adjuster positions under a name ----------
     def shelf(self,owner):return self.file(owner).with_suffix('.builds')
     def mine(self,owner):
@@ -80,7 +194,7 @@ class Garage:
             if len(out)==len(old):raise ValueError('No saved build has this name')
         else:
             if len(out)>=MOST_BUILDS:raise ValueError(f'You can keep {MOST_BUILDS} builds. Delete one first')
-            standard=target('standard');out.append(dict(name=name,variants={i:v for i,v in car.variant.items() if v!=standard[0][i]},adjusters={i:v for i,v in car.set.items() if v!=standard[1][i]}))
+            standard=target('standard');out.append(dict(name=name,variants={i:v for i,v in car.variant.items() if v!=standard[0][i]},adjusters={i:v for i,v in car.set.items() if v!=standard[1][i]},paint=dict(car.paint)))
         f=self.shelf(owner);f.parent.mkdir(parents=True,exist_ok=True);fd,new=tempfile.mkstemp(dir=f.parent,suffix='.new')
         try:
             with os.fdopen(fd,'w',encoding='utf-8') as stream:json.dump(out,stream,separators=(',',':'))
@@ -92,12 +206,15 @@ class Garage:
         if d.get('own') is None:return d.get('id')
         b=next((b for b in self.mine(owner) if b['name']==d['own']),None)
         if not b:raise ValueError('No saved build has this name')
-        return dict(variants=b['variants'],adjusters=b['adjusters'])
+        return dict(variants=b['variants'],adjusters=b['adjusters'],**({'paint':b['paint']} if 'paint' in b else {}))      # builds from before there was paint leave it alone
     def request(self,d):
         """One operation in `op`, or a list in `ops` that stops at the first refusal."""
         with self.lock:
             owner=d.get('owner');car=self.car(owner);op=d.get('op');out={}
-            if op=='state':return dict(state=car.state(),inspect=car.inspect(),mine=[b['name'] for b in self.mine(owner)])
+            if op=='state':return dict(state=car.state(),steps=self.steps(owner),inspect=car.inspect(),mine=[b['name'] for b in self.mine(owner)])
+            if op=='since':return self.since(owner,d.get('mark'))
+            if op=='say':
+                self.file(owner);self.tell(owner,say=' '.join(str(d.get('text','')).split())[:240]);return dict(said=True)
             if op=='look':name,d=look(car);return dict(name=name,look=d,stance=stance(car))
             if op=='inspect':return dict(inspect=car.inspect())
             if op=='keep':return self.keep(owner,d.get('name'),car)
@@ -106,22 +223,28 @@ class Garage:
             if op=='build' and d.get('own') is not None:d={k:v for k,v in d.items() if k!='own'}|{'id':self.order(owner,d)}
             many='ops' in d;ops=d['ops'] if many else [{k:v for k,v in d.items() if k not in ('owner','inspect')}]
             if not isinstance(ops,list) or not 0<len(ops)<=2000:raise ValueError('Choose between 1 and 2,000 garage jobs')
-            car=Assembly(car.save())
+            tally=self.tallies.get(self.file(owner).name);who='agent' if str(owner).startswith(KEY) else 'you';car=Counted(car.save(),car.seed,tally,who);measured=[]
             changed={'parts':{},'screws':{},'adjusters':{}};done=0
             for x in ops:
                 try:
                     if not isinstance(x,dict) or x.get('op') not in OPS:raise ValueError('Unknown garage operation')
                     # Service and builds perform several workshop operations. A
                     # later adjustment may fail after a part has been replaced.
-                    candidate=Assembly(car.save()) if x['op'] in ('service','build') else car
+                    candidate=Counted(car.save(),car.seed,car.tally,who) if x['op'] in ('service','build') else car
                     result=candidate.act(x)
+                    if 'measured' in result:measured.append(result.pop('measured'))
                     car=candidate
                 except (KeyError,TypeError,ValueError) as e:
                     if not many:raise ValueError(str(e))
                     out['error']=str(e);break
                 for k,v in result.pop('changed',{}).items():changed.setdefault(k,{}).update(v)
                 out.update(result);done+=1
-            if done:self.save(owner,car)
-            out.update(changed=changed,done=done)
+            more=dict(measured=measured) if measured else {}
+            if done:
+                name=self.file(owner).name;old=self.tallies.get(name);self.tallies[name]=car.tally
+                try:self.save(owner,car)
+                except BaseException:self.tallies[name]=old or {};raise
+                more['steps']=self.steps(owner);self.tell(owner,changed if len(json.dumps(changed))<200000 else None,**more)
+            out.update(changed=changed,done=done,**more)
             if d.get('inspect'):out['inspect']=car.inspect()
             return out

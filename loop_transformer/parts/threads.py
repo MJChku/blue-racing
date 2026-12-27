@@ -50,6 +50,11 @@ def turn(state,turns,seat,per,low,high,room):
             else:b=m
         q=b;clamp=flow(low,high,q)
     return at,clamp,1-q
+SHARED,NEAR,SETTLED=.10,.12,.06      # estimates: share lost next to the bolt, m over which it fades, and the step, as a share of the full clamp, that no longer moves the gasket
+def shared(more,full,distance):
+    """Clamp that a tight bolt loses when another one, `distance` m away on the same gasket, gains `more` (elastic interaction, Bickford:
+    10 to 40 % goes in one round on a gasketed joint). The gasket gives, so the bolts that went first are slack at the end of a round."""
+    return SHARED*more*math.exp(-distance/NEAR) if more>SETTLED*full else 0.
 def turns_for(clamp,seat,per,good,room):
     """Position at which an elastic screw carries this clamp."""
     return seat+(1-good)*room+clamp/per

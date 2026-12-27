@@ -137,7 +137,8 @@ def corner_parts(b,k,c):
     # Wheel and tyre
     wide=.265 if front else .305;rr=.254
     rims=[('forged','Forged',9.6 if front else 10.8,'',dict(width=.241 if front else .292,stiff=1.)),('magnesium','Magnesium',7.7 if front else 8.6,'Light, flexes more',dict(width=.241 if front else .292,stiff=.93)),
-          ('wide','Wide forged',10.5 if front else 11.7,'Supports the sidewall',dict(width=.267 if front else .318,stiff=1.05)),('cast','Cast',12.4 if front else 13.8,'Heavy and tough',dict(width=.241 if front else .292,stiff=.97))]
+          ('wide','Wide forged',10.5 if front else 11.7,'Supports the sidewall',dict(width=.267 if front else .318,stiff=1.05)),('cast','Cast',12.4 if front else 13.8,'Heavy and tough',dict(width=.241 if front else .292,stiff=.97)),
+          ('broad','Extra-wide forged',11.4 if front else 13.1,'Takes tyres 5 cm wider. They need the wide arches',dict(width=.286 if front else .340,stiff=1.03,tyre=.315 if front else .355))]
     b.part(f'rim.{c}',f'Rim, {place}','wheels',0,w,dict(shape='rim',radius=rr,width=rims[0][4]['width'],spokes=10,axis='x',finish='black'),[f'disc.{c}'],rot=[0,0 if s>0 else math.pi,0],explode=away(1.05),body=wh,variants=rims)
     b.part(f'tyre.{c}',f'Tyre, {place}','wheels',0,w,dict(shape='tyre',radius=.343,inner=rr,width=wide,axis='x',finish='rubber'),[],explode=away(1.25),body=wh,default='medium',
            variants=[(i,n,(10.4 if front else 12.2)+dm,note,d) for i,n,dm,note,d in COMPOUNDS])
@@ -146,7 +147,7 @@ def corner_parts(b,k,c):
     b.screw(f'tyre.{c}',f'rim.{c}',[1.06*s,.343+.205,w[2]],out,'M8x1.25',10,name='Valve stem nut',grade='brass',head='nut',load=.35,system=f'valve.{k}')
     b.adjust(f'pressure.{c}',f'Tyre pressure, {place}',f'tyre.{c}',[1.07*s,.343+.205,w[2]],out,'pressure','bar',.9,2.6,.02,1.45 if front else 1.5)
     b.adjust(f'balance.{c}',f'Balance weight, {place}',f'rim.{c}',[1.08*s,.343-.245,w[2]],out,'shim','g',0,80,5,40)
-    b.adjust(f'spacer.{c}',f'Wheel spacer, {place}',f'rim.{c}',[.972*s,.343,w[2]],out,'shim','mm',0,20,1,0,f'rim.{c}.s1')
+    b.adjust(f'spacer.{c}',f'Wheel spacer, {place}',f'rim.{c}',[.972*s,.343,w[2]],out,'shim','mm',0,40,1,0,f'rim.{c}.s1')
     b.adjust(f'blanket.{c}',f'Tyre warmer, {place}',f'tyre.{c}',[1.0*s,.68,w[2]],[0,1,0],'pressure','C',15,100,1,80)
 
 def axle_parts(b,a):

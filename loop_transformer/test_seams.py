@@ -256,9 +256,10 @@ class Seams(unittest.TestCase):
         world=World(arena.TRACK);worst=0.
         for i in range(0,n,23):
             x,z=d['center'][i];tx,tz=np.subtract(d['center'][(i+1)%n],d['center'][i-1]);l=np.hypot(tx,tz);fall=d['crossfall'][i]
-            for y in (-5.,-2.,0.,2.,5.):   # right is positive; the lower half falls over 5.5 m
+            half,lane=d['half'][i],d['lane'][i]
+            for y in (-.95*half,-.7*half,-.4*half,0.,.4*half,.7*half,.95*half):   # right is positive; the banked lane begins lip metres inside the low edge
                 low=y if fall>0 else -y
-                drawn=d['height'][i]+d['rise'][i]+abs(fall)*min(0.,max(-5.5,low))+.035*(1-(y/6)**2)
+                drawn=d['height'][i]+d['rise'][i]+abs(fall)*min(0.,max(-lane,low+half-d['lip']-lane))+.035*(1-(y/half)**2)
                 worst=max(worst,abs(drawn-world.world_ground(x-tz/l*y,z+tx/l*y)))
         self.assertLess(worst,.01)
 

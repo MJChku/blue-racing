@@ -9,6 +9,8 @@ typedef struct World World;
 World *world_new(const double *track,int stations,double step);
 /* Optional pair per station: racing line right offset (m), signed bowl crossfall (rise/run). */
 World *world_new_course(const double *track,int stations,double step,const double *surface);
+// width: rows of half the tarmac, left rail, right rail and concrete lane, in metres; NULL is a 12 m road with rails at 10 m.
+World *world_new_road(const double *track,int stations,double step,const double *surface,const double *width);
 void world_free(World*);
 World *world_copy(const World*);
 void world_assign(World *to,const World *from);

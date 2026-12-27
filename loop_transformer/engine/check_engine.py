@@ -610,6 +610,11 @@ def _game_lap(mode):
     assert not np.any(read(0)[JOINTS['engine_mount'],2])
 
 
+def test_local_road():
+    from engine.test_road import TESTS
+    for test in TESTS:print(test.__name__[5:],test(),flush=True)
+
+
 def test_game_push():_game_lap('Push')
 def test_game_save():_game_lap('Save fuel')
 

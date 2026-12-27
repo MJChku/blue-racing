@@ -30,6 +30,13 @@ _line=Path(__file__).with_name('race')/'line.json'
 line=np.array(json.loads(_line.read_text())) if _line.exists() else np.zeros(len(s))
 drift=(np.roll(line,-1)-np.roll(line,1))/(2*STEP)
 arc=smooth(bend/(1-bend*line)+(np.roll(line,-1)-2*line+np.roll(line,1))/STEP**2,1)
+# Half the width of the tarmac and the distance of each rail from the centre line, in metres, every 4 m; see tools/build_width.py.
+_width=json.loads(Path(__file__).with_name('race').joinpath('width.json').read_text())
+half,rail_left,rail_right=(np.array(_width[k],float) for k in ('half','left','right'))
+# Width of the banked concrete lane, measured in the same pictures: the Karussell, then the Mini-Karussell.
+# It begins LIP metres inside the tarmac edge on the low side; above it the road is level.
+LIP=.7
+lane=np.where(s<15000,3.1,3.5)
 sections=[(round(dist[i]),name) for name,i in raw['sections'].items()]
 def section(position):
     return next((name for d,name in reversed(sections) if d<=position%LENGTH),'T13')
@@ -37,4 +44,6 @@ def index(position):
     return int(position%LENGTH//STEP)%len(bend)
 def circuit():
     return dict(length=LENGTH,path=px[::5].round(1).tolist(),curve=bend.round(6).tolist(),sections=sections,
-                center=center.round(2).tolist(),height=height.round(2).tolist(),line=line.tolist())
+                center=center.round(2).tolist(),height=height.round(2).tolist(),line=line.tolist(),
+                half=half.tolist(),rail=[rail_left.tolist(),rail_right.tolist()],
+                lane=lane.tolist(),lip=LIP)

@@ -371,7 +371,7 @@ At 10°, the 80, 100, 120 and 140 km/h cases had bent links and zero separations
 
 The 30-minute Balanced run reached 75.52 km and 288.6 km/h with zero bursts or incidents. The rear carcasses peaked at 156.1 / 156.4 °C and averaged 152.1 / 152.6 °C in the last five minutes. Engine health ended at 1.0. On the standard assembled car, `dynamics.py` measured 4.32 s to 100 km/h, 11.22 s to 200, 313 km/h top speed and 34.7 m to stop from 100. The separate reference fixture measured 4.06 s, 11.10 s, 318.2 km/h and 33.42 m.
 
-**Game replay checks.** In the seed-1 two-lap distance races, the player finished Balanced, Push, Save fuel, Slow down, Protect tyres and the scheduled tyre stop with zero incidents. Drift finished in 1,167.0 s with six incidents. Replaying the incoming engine with the same game and seed gave 1,199.1 s and six incidents in Drift. The separate unseeded `physics.py` run had one Protect tyres incident, and Drift retired with four. All 18 rolling starts were contact-free. The drift build held 19° on the 25, 40 and 70 m pads. The 10 m/s rear bump gave no nose-ground contact. Recovery from the oil patch succeeded in 126 of 144 cases in each aid configuration. All 38 power slides reaching the measurement window were recovered in each configuration.
+**Game replay checks.** These were measured on the 12 m road; [the benchmark notes](../../loop_benchmark/README.md#races) have the current races. In the seed-1 two-lap distance races, the player finished Balanced, Push, Save fuel, Slow down, Protect tyres and the scheduled tyre stop with zero incidents. Drift finished in 1,167.0 s with six incidents. Replaying the incoming engine with the same game and seed gave 1,199.1 s and six incidents in Drift. The separate unseeded `physics.py` run had one Protect tyres incident, and Drift retired with four. All 18 rolling starts were contact-free. The drift build held 19° on the 25, 40 and 70 m pads. The 10 m/s rear bump gave no nose-ground contact. Recovery from the oil patch succeeded in 126 of 144 cases in each aid configuration. All 38 power slides reaching the measurement window were recovered in each configuration.
 
 The standalone arena server still requires MLX and a listening socket. Its room, pit, radio, garage-lock, journal and profile checks passed through the in-memory request handler on this host.
 
@@ -412,9 +412,11 @@ Published comparisons bracket the clean-air result. The McLaren 600LT is rated a
 
 #### Road and suspension
 
+**Local width.** `world_new_road` takes half the tarmac width, the distance of each rail and the width of the concrete lane per station, linear in between. The Nordschleife brings its measured values (`race/width.json`, built by `tools/build_width.py`). Without them a road is 12 m wide with rails at 10 m, so all earlier laboratory rings are unchanged. The crown, kerbs, verge and banked lane are placed from the local tarmac edge. The rail is a plane through its local distance whose normal follows the local direction of the rail, not that of the road. `test_road.py` compares a rail that closes in at .1 rad with a road that turns away by .1 rad: both push a 30 m/s car inwards by 2.9 m/s and slow it by 1.7 m/s within 0.2 s, with a difference of .01 m/s.
+
 The drawn kerb in `race/world.js` rises through 28, 60 and 72 mm before dropping through 45 mm onto the verge. Previously the contact surface was a 0–48 mm sine wave along the kerb. Contact now follows the drawn transverse sections, including the road crown and block joints. The assumed joint relief is 3 mm at 1.5 m spacing. The two pavement roughness components have amplitudes 0.90 and 0.45 mm. At Hatzenbach, 108 km/h, the loaded wheel peaked at 12.58 kN on the kerb and 5.55 kN on the adjacent asphalt. Peak body roll rate rose from 0.027 to 1.06 rad/s.
 
-The bundled centre-line elevation was smoothed over 68 m. In the sampled crest and dip sectors the native surface restores the 16–32 m Gaussian band from the game’s terrain raster. It excludes the Quiddelbach bridge deck, since the raster measures terrain under the bridge. These are terrain-supported wavelengths, not a laser survey of the pavement. Main and small Karussell concrete lanes use 30° and 16° maximum crossfall with 64 m transitions. Only the inner 5.5 m is banked. The outer verge and level bypass retain their own height. `world_ground(x,z)` returns the physical height in m. For the renderer, the native correction to the centre profile is the second result of `_nord_surface(circuit)`. The transverse elevation correction is abs(b) × clamp(sign(b) × right_offset, −5.5, 0), for signed crossfall b from the first result. The existing drawn mesh does not yet apply these two corrections.
+The bundled centre-line elevation was smoothed over 68 m. In the sampled crest and dip sectors the native surface restores the 16–32 m Gaussian band from the game’s terrain raster. It excludes the Quiddelbach bridge deck, since the raster measures terrain under the bridge. These are terrain-supported wavelengths, not a laser survey of the pavement. Main and small Karussell concrete lanes use 30° and 16° maximum crossfall with 64 m transitions. The banked part is the measured concrete lane, 3.1 m wide in the Karussell and 3.5 m in the Mini-Karussell. It begins .7 m inside the tarmac edge and the road above it is level. The outer verge and level bypass retain their own height. `world_ground(x,z)` returns the physical height in m. For the renderer, the native correction to the centre profile is the second result of `_nord_surface(circuit)`. The transverse elevation correction is abs(b) × clamp(sign(b) × right_offset, −5.5, 0), for signed crossfall b from the first result. The existing drawn mesh does not yet apply these two corrections.
 
 | Named section | Minimum / maximum summed tyre normal force, kN, seed-1 lap |
 |---|---:|
@@ -512,7 +514,7 @@ A floating disc first transmits friction at its hat. Beyond breakaway, its inert
 
 #### Game integration and numerical cost
 
-The latest Room completed the standard single-car Balanced lap in 491.97 s. The standard and drift configured steady circles remain distinct. The drift build held 19 ± 2° at 25 m radius and 19 ± 3° at 40 m. In an earlier two-lap six-car run against game b6f5a8e all six finished the five road-driving strategies. The Push player left the road once at Spiegelkurve. The separate Drift strategy recorded four off-track excursions.
+On the 12 m road the Room completed the standard single-car Balanced lap in 491.97 s. The standard and drift configured steady circles remain distinct. The drift build held 19 ± 2° at 25 m radius and 19 ± 3° at 40 m. In an earlier two-lap six-car run against game b6f5a8e all six finished the five road-driving strategies. The Push player left the road once at Spiegelkurve. The separate Drift strategy recorded four off-track excursions.
 
 Of the 24 recovery scenarios on df29555, 22 regained speed. Both misses started at 900 m on the shallow approach to the right shoulder, with and without traffic. The incoming engine recovered from the same case. The changed car burst its right-front tyre without losing a hub. After it slowed below the recovery controller’s 0.7 m/s threshold, its yaw pointed back toward the track. The controller requires outward yaw above 0.06 rad or an angle across the road, so its jam timer stayed at zero. After 25 s at low speed the Room retired the car. From the same state five seconds after handover, manually selecting reverse moved it back 3.80 m in 3 s and it reached −2.57 m/s. First gear with 40% pedal and 0.12 rad steering moved it forward 3.42 m. This is a reproducible case for the race agent.
 
@@ -542,6 +544,126 @@ The previous assembly sent ceramic-rotor heat capacity as an iron-equivalent mas
 
 `state.engine_torque` is net N m at the crank before the clutch, including pumping and mechanical friction. It can be negative during overrun. The garage comparison, standing-start protocol, lap results, consumables and exact workshop orders are in [PERFORMANCE.md](PERFORMANCE.md).
 
+## The driver as a person
+
+A car never spun as long as the built-in driver knew body slip and yaw rate without delay. The engine did not need a change for that: with the hands held still, full throttle without traction control at 40 and 110 m radius, or the brake in a bend of 110 or 300 m, turns the car round (`test_spins.py`). What changed is the driver ([driver.py](../driver.py), `HUMAN`, `ALERT`, `FOOT`).
+
+| Quantity | Value | Basis |
+|---|---|---|
+| Slide felt after, dry road | 0.16 s, up to 0.03 s more with little talent and 0.06 s with full stress | Choice within the 0.15 to 0.25 s usually given for simple reactions |
+| Slide felt after, wet road | 0.12 s, up to 0.01 and 0.02 s more | **A choice for playability, not a measured human value** |
+| Speed that a driver overlooks for a bend, dry and wet | at most 8 % and 3 % (`DARE`), typical error 3.5 % in Push and 2.2 % in Balanced (`ERROR`) | Choice, see below |
+| Slide that the driver started in Drift mode | 0.07 s | Choice: the driver waits for it |
+| Steering wheel | at most 700 deg/s, 1,400 deg/s where it spins by itself in a drift | Estimate |
+| Pedals, full strokes per second | throttle 5 down, 9 up; brake 9 down, 12 up | Estimate |
+
+The reason for the shorter time in the wet is that an expected event is answered sooner than a surprise, and on a wet road a driver waits for the slide. The number was chosen by its result: with 0.16 s and more, rivals spun 0.4 to 0.9 times per lap in the rain in every variant that was tried. Gentler lane moves, softer steering and less countersteer did not cure it.
+
+On a wet road the driver also uses only part of the dry effort: 72 %, or 76 % when the strategist orders Push. Four values were compared in the rain, each over 32 races of one lap with 192 cars. At 84, 80, 76 and 72 % the field lost 29, 22, 36 and 19 cars, with 48, 49, 53 and 38 spins. The losses do not fall steadily, so chance is a large part of them, and 72 % is only the best of the four.
+
+After that a fault in the wet lane moves was found: a move was ended as gently as it was started, so the car ran up to 1.5 m past its aim, onto the grass at Hocheichen. Now ending a move comes first (`WETSTOP`). With this, the same 32 races lost 16 of 192 cars, 8.3 % per lap, with 36 spins in 183 car laps. All 32 player cars finished without a spin. Many of the other spins still start at Schwedenkreuz, where the car floats over 2 mm of water at 160 km/h and then grips again. Slower speeds in water, less throttle in a slide and a gentler way back to the line did not help there.
+
+Between the late senses the driver works out where the car should be by now. On a dry road this starts from the slide felt last and follows what the hands have done since, for two axles with the grip and the slip at the limit that this very car has shown in its test laps (`foresee`). The driver counts on 35 % of the result (`KNOW`). An earlier version used the standard car's answer for every car. Cars with more grip or less wing do not answer like that near the limit, and the driver lost 8 of 27 of them, with warm tyres. Without the delay none of 20 was lost, and without the prediction 1 of 27. On a wet road the older, simpler idea of the car stays, because the test laps show the slip at the limit only in the dry: over the first 3.8 km in the rain it had 5 spins in 144 cars, the new one 19.
+
+A car whose tail comes round in all but the gentlest braking trial is driven with 5 % of its cornering grip in hand (`NERVOUS`). The road ahead is seen in advance, without delay. Without traction control the right foot feeds in the power and comes back when the rear wheels spin.
+
+The step responses of the engine, for comparison with a real car: yaw inertia about 2,150 kg m² at 1,540 kg, 90 % of the yaw rate 0.15 s after a steering step at 100 km/h and 0.11 s at 160 km/h, yaw rate up by 19 to 24 % one second after lifting at 95 % of the limit. They look plausible for a mid-engined car. No instrumented data of such a car was available to check them.
+
+**Slides against finishing.** Standard car, dry, 32 races of one lap: the player had 0.63 slides over 8 degrees per lap in Push and none in Balanced, no spin, and finished every time. All cars together had 2 spins in 189 car laps, and 4 of 192 were lost. More spins are easy to get and cost cars, because the rails stand about 3 m from the tarmac:
+
+| Lone cars in Push, one lap | `DARE` 0.08, `ERROR['Push']` 0.035 | 0.10, 0.05 | 0.12, 0.065 |
+|---|---:|---:|---:|
+| Standard car: slides over 8 degrees per lap | 1.06 | 2.08 | 6.00 |
+| Standard car: lost | 0 of 16 | 3 of 16 | 4 of 16 |
+| Track and qualifying orders: lost | 1 of 16 | 1 of 16 | 8 of 16 |
+
+Even the last pair gave only 4 spins in these 32 runs: most lost cars hit a rail before they went round. The first pair is in the game. Finishing came first in this choice. Whoever wants more spins can raise the two numbers in driver.py.
+
+**Aids.** One lap alone in Push, standard car, eight driver forms: without traction control 8 of 8 finish, with tyres at 20 °C at the start 8 of 8, 20 s slower. With ABS switched off as well none finishes. All eight were lost between 2.4 and 3.9 km. The driver does not know how to brake without ABS, so leave it on.
+
+**A crash in a live race.** Two track builds in Push: one ran wide at Metzgesfeld at 188 km/h on the first lap, slid 20 degrees on its way back over the grass and hit the rail at 110 km/h, with another car 26 m behind. The other one won in 943.1 s, with laps of 475.6 and 467.6 s.
+
+**Time step at the rail.** A wheel near the rail asks for a finer grid, so that a fast rim sector moves about a millimetre per step. The step used to be 31 µs whatever the speed, for all cars, as long as a wheel was within reach. Now it follows the speed of the wheel between 31 and 125 µs. A car wedged at the rail with the throttle on costs 5 ms per 25 ms tick instead of 15, a wreck beside the rail 0.3 ms.
+
 ## Sliding contact between cars
 
 Two sliding flanks previously kept their first material contact point as the bodies passed. A skew tyre pair could also convert spin into a false normal closing velocity. The shoulder now loads the opposite shoulder or door, and an overlapping rim barrel can carry a separate metal load. The pressure centre follows the current overlap. Reproductions, material assumptions, force measurements and the garage handover are in [RUBBING.md](RUBBING.md).
+
+## Inside the engine
+
+`internals.py` measures the engine as it is built and `engine/internals.cpp` works out one cylinder from that: its cycle at the 16 speeds of the torque curve, the speed at which each valve leaves its cam and the one at which it meets the piston, the landing speed on the seat and the temperature of the valve heads. The torque curve is the design curve times the work of these cylinders over the work of the standard one, so the delivered engine keeps its curve exactly. A new cylinder costs about 2 ms, equal ones are looked up. While driving, the engine only compares the crank speed with `valve_hit_rpm` and adds up `valve_burn`.
+
+### Valve gear
+
+- Float: the lobe asks the spring for m h″ω². With 107 g, 260 N on the seat and 32 kN/m the intake valves follow the cam to 9,130 rpm and the exhaust valves to 9,440 rpm. Past that they open longer and the engine breathes worse; the exhaust valves meet the pistons at 10,780 rpm. The rev limiter cannot prevent that on a missed downshift. This replaces the former `limit` of a set of springs.
+- Lash: cold .20 mm intake and .30 mm exhaust. An exhaust stem at a mean 230 °C in a head at 100 °C takes up .18 mm. Without lash the valve stays open when hot. It then keeps only the heat path through its stem, reaches 1,250 K instead of 1,000 K and burns through in about an hour at full power. Too much lash lands beyond the clearance ramp at over 2 m/s instead of .35 m/s and wears the seat with the square of that.
+- Cam timing and duration change the filling through the cycle. Long cams give 2 % more torque at 9,000 rpm and 6 % less at 1,000 rpm. There are no pipe waves in this model, so the gain is smaller than on a tuned atmospheric engine.
+- A valve that lacks a keeper, retainer or spring drops on the piston at the first turn.
+
+Sources: Heywood ch. 6, 12 and 14 for flow areas, valve cooling and slider crank; Shigley ch. 10 for the spring rate; Norton for the cam. Valve, spring and tappet masses are typical of 33 and 28 mm valves in bucket tappet engines. These are estimates: the mean temperatures of stem and head, tip-height spread ±.06 mm, spring spread 3 to 4 %, sprocket spread ±3 crank degrees, seat life of 300 hours, and oil loss of .06 l an hour through an open guide.
+
+### Pistons, rings and rods
+
+- Ring gap: .47 mm on top and .58 mm below, cold. In the delivered alloy block .24 and .48 mm are left at full power. A new ring comes .15 mm tight and is filed open against a feeler gauge; filing cannot be undone. Not filed it still works at standard boost, but in the iron block, which grows less, or with more boost its ends meet and it scores the bore.
+- Leakage: the two gaps are orifices in series, .25 mm² in all when sound. That is 2.7 % of the charge at 1,000 rpm and .3 % at 9,800, so worn rings cost most at low revs. A leak-down tester reads 5 % on the delivered engine. Missing rings lose over 40 % of the work at 1,000 rpm.
+- Rod bolts: two M8 at 45 N m clamp 57.5 kN. The cap lifts when four fifths of the pull of piston and rod reach that, at 12,100 rpm, and the bolts yield at 12,800. Titanium rods and tapered pins move this past 13,300. A lifted cap hammers its bolts apart in 20 s, and the rod then stops the engine. This replaces the `limit` data of the rods.
+- A new piston or rod is up to 6 or 8 g over its drawing mass and is ground down on a scale. The oil ring keeps oil out of the chamber: without it the level falls. A wrist pin without its clip walks into the bore.
+
+Sources: ring gaps from the CP-Carrillo ring sheet (.0055 of the bore for boost; the second .1 to .2 mm more) and bracketed by the DSS sheet; leak-down orifice from FAA AC 43.13-1B; 1 to 10 % is the usual reading of a sound racing engine. Estimates: ring and bore temperatures, .5 mm land clearance, side leakage .16 mm², scuffing coefficient 1e-4, 40 hours for .1 mm of ring wear, 20 s for loose bolts, masses of pins, rings, pistons and rods.
+
+### Crankshaft bearings and oil
+
+- `engine_bearing` follows the journal of each main and rod bearing through 720 crank degrees under the gas and inertia forces of its rods. The delivered engine runs on .6 to 6 um of oil. Metal touches only below 3,000 rpm at full load and when the oil is hot: pulling hard from 1,000 rpm wears a rod bearing out in 5 hours.
+- Clearance: .050 mm on the mains and .045 mm on the rods, .0009 and .0008 of the journal. A new crank, rod, block or shell is a few um off its drawing size. Shells come in grades of 3 um.
+- `engine_oil` balances the pump against what leaves through the bearings (clearance cubed) and the holes to heads, turbochargers and piston jets. Oil for a rod has to enter the turning journal against rho (w R)^2/2, 3.2 bar at 9,000 rpm. One main cap left loose drops the pressure at idle from 2 bar to .2, and the rod bearings starve. This replaces `firm('mains')**2`, and `firm('oilpump')` now scales the pump.
+- Without a pump, pickup or sump the engine still runs. All bearings are then dry: at 8,000 rpm the overlay lasts about 3 seconds, at 3,000 rpm a quarter of a minute. The bearing seizes and stops the engine.
+- Oil grade: 10W-60 takes 1.6 N m at 540 N m and cuts bearing wear in hot oil by half or more; 5W-30 gives .4 N m and wears up to twice as fast.
+- Engine friction is FRICTION_ plus the difference between the bearings of this build and the delivered ones. These take 9 of the 36 N m at 6,000 rpm.
+- Thrust washers leave .15 mm of end float. With less than .03 mm the hot crank is clamped and drags 11 N m; above .20 mm it rubs the middle bearing.
+- A missing crank seal loses half the oil. Without its oil jet a piston runs hotter, and its rings need more gap.
+- Bolts from the side hold each main cap against the push of the 90 degree banks. Without them the caps slide 6 to 9 um: a small effect in the delivered engine.
+- Rebalancing the crank for lighter rods was tried as a setting and dropped: with 250 g too much on each throw the friction changed by .06 N m and no bearing wore. The masses still count in the bearing loads.
+
+Sources: clearance .0007 to .001 of the diameter from MAHLE Aftermarket (Clevite); end play .004 to .008 in from EngineLabs' article on thrust bearings; oils from the data sheets of Mobil 1 0W-40 (77 and 13.5 mm²/s) and Castrol EDGE 10W-60 (160 and 22.7 mm²/s). 5W-30 with 61.7 and 11.0 mm²/s is typical of the grade (estimate). Estimates: shear thinning .85, roughness .45 um, wear coefficient 1e-7 with oil and 1e-6 without, overlay 15 um of 120 MPa, oil holes 4 mm², bolt stiffness 1e9 N/m, pressure trace of 95 bar at full load.
+
+### Block, heads, gaskets and measuring
+
+- Head bolts share one gasket and let each other go: a bolt that gains clamp takes 10 % of that from its neighbours, fading over .12 m. After one round the first bolt holds 87 %, after three all are right. The crew goes down in rounds of 40, 70 and 100 % from the middle outwards and repeats the last until nothing moves.
+- Compression ratio follows from the volumes: 499.6 cm³ swept, 52 cm³ in the head, the gasket's fire ring and the crown. A new head has chambers up to .5 cm³ off, a new block a deck up to .04 mm off.
+- A missing gasket or seal costs oil or water, boost behind the turbochargers, or exhaust gas in front of them. A core plug that is missing empties the cooling system, an oil gallery plug takes the oil pressure.
+- The chain without its tensioner runs the cams 6 degrees late, without its guide 3.
+- Head dowels have no number of their own. The gasket and head cannot go on without them.
+
+Estimates: all shares in SEALS and at the manifold gaskets, slack of the chain, the settling of the gasket (range from Bickford, *Introduction to the Design and Behavior of Bolted Joints*: 10 to 40 % in a round), spreads of chamber and deck.
+
+### Against a real engine
+
+Quantities that follow from the layout (90 degree V8, 4 camshafts, 4 valves, 5 main bearings) are exact. The others are estimates for an engine of this kind.
+
+| Family | Real V8 | In the game | Left out, and why |
+|---|---|---|---|
+| Pistons, rods, rod caps | 8 + 8 + 8 | 8 + 8 + 8 | |
+| Wrist pins and clips | 8 + 16 | 8 + 16 | Pin bushes, 8: part of the rod |
+| Piston rings | 24, the oil ring in 3 pieces: 40 pieces | 24 | Rails and expander of the oil ring are one part |
+| Rod and main bearing shells | 16 + 10 | 16 + 10 | |
+| Thrust washers | 2 to 4 (estimate) | 2 | |
+| Crankshaft, main caps, crank seals | 1 + 5 + 2 | 1 + 5 + 2 | Caps are often one ladder frame |
+| Valves, seats, springs, seals, retainers | 32 each | 32 each | |
+| Keepers | 64 | 64 | |
+| Spring washers, lash shims, bucket tappets | 32 each with shims, else hydraulic | 32 each | |
+| Valve guides | 32 | 0 | Pressed in for life; the game has no wear of a guide |
+| Camshafts, sprockets | 4 + 4 | 4 + 4 | Cam phasers and their valves: this engine has fixed, slotted sprockets |
+| Cam bearing caps | 20 | 20 | |
+| Timing chains, tensioners, guides | 1 to 4, 1 to 4, 2 to 8 (estimate) | 1 + 1 + 1 | One chain in the game |
+| Oil jets | 8 | 8 | |
+| Oil pump, pickup, filter, sump | 1 each, a dry sump has several pump stages | 1 each | Inside of the pump: one part |
+| Core plugs, gallery plugs | 8 + 3 to 15 (estimate) | 8 + 3 | Only the plugs of the main gallery |
+| Dowels | 4 for the heads, about 10 more (estimate) | 4 | Dowels of covers and gearbox place nothing that changes the car |
+| Gaskets | about 20 to 30 (estimate) | 2 head, 2 cam cover, sump, timing cover, 2 intake, 2 exhaust, water pump, 2 drain washers: 13 | O-rings of sensors, plug tubes, injectors, throttle and turbo lines: each would only repeat the effect of its neighbour |
+| Plugs, coils, injectors, rails | 8 + 8 + 8 + 2 | 8 + 8 + 8 + 2 | High-pressure pump and lines |
+| Sensors, wiring, brackets, hoses | about 100 (estimate) | loom and computers of the car | No effect of their own in the simulation |
+| Screws of the engine | 200 to 400 (estimate) | 241 | Clips, brackets and covers without an effect |
+
+In all the engine group has 538 parts and 241 screws, 779 pieces. Turbochargers, manifolds and cooling are counted in their own groups. For comparison: Bentley gives more than 700 parts and 26 hours for its twin-turbo V8 (EngineLabs; the text does not say whether screws are counted). Bugatti names more than 1,800 bolted joints for the final assembly of a Chiron, 1,068 with a documented torque. An ordinary car is often said to have about 30,000 parts, a rough figure without a primary source.
+
+Putting the engine together from new parts takes 538 parts, 241 screws with 2,177 turns (8,708 strokes of a quarter turn with a ratchet), 62 tightenings more for the rounds on the heads, and about 44 shims, shells and rings to choose or file. The whole car: 814 parts, 1,161 screws, 10,715 turns, 42,860 strokes. There are 142 different measurements to take. These are counts of what the simulation needs. Real assembly has more steps, cleaning and oiling among them.

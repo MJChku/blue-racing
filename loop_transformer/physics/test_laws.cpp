@@ -1,5 +1,7 @@
 #include <string>
 #include <algorithm>
+#include "work_cycle.hpp"
+#include "bearing.hpp"
 #include "system.hpp"
 #include "friction_grid.hpp"
 #include "block.hpp"
@@ -384,6 +386,86 @@ static void flow_sections(){
  near(rut_resistance(65000,.25,.01),162.5,0,"swept volume work");
  near(soil_shear(4000,.025,1200,.4),1630,0,"cohesion plus normal friction");
 }
+// A journal in oil: data-sheet viscosity, the steady closed-form solution against the path, and metal contact.
+static void journals(){
+ near(oil_viscosity(313.15,77e-6,13.5e-6),77e-6,1e-10,"viscosity at 40 C");near(oil_viscosity(373.15,77e-6,13.5e-6),13.5e-6,1e-11,"viscosity at 100 C");
+ check(oil_viscosity(423.15,77e-6,13.5e-6)<6.5e-6 && oil_viscosity(423.15,77e-6,13.5e-6)>5e-6,"a 40 oil keeps 5 to 6.5 mm2/s at 150 C");
+ // Petroff: mu 10 mPa s, 600 rad/s, 25 mm, 17 mm wide, 25 um: 2 pi .01 600 .025^3 .017/25e-6 = .4006 N m
+ near(film_torque(.01,600,.025,.017,25e-6,0),.40055,1e-4,"Petroff");
+ near(asperity_pressure(1e-6,.25e-6,1.6e8),0,0,"four times the roughness keeps the faces apart");check(asperity_pressure(.3e-6,.5e-6,1.6e8)>1e6,"a film thinner than the roughness lets them touch");
+ // The path under a steady load ends at the eccentricity of Ocvirk's closed form. Booker's fit is good to 2 %.
+ for(double e:{.2,.5,.8,.9}){
+  JournalBearing b{.025,.0125,25e-6};b.roughness=1e-9;const double w=600;const BearingOil oil{383.15,77e-6,13.5e-6,0,1};BearingMotion m{};double T=383.15,fx[90],fy[90]{};
+  for(int k=0;k<30;k++){
+   const double mu=(870-.65*(T-288))*oil_viscosity(T,oil.at40,oil.at100)*oil.thinning,F=short_bearing_load(mu,w*b.radius,b.length,b.clearance,e);
+   for(double& f:fx)f=F;
+   m=journal_path(b,oil,fx,fy,90,.002,w/2,w);T=m.film_temperature;}
+  near(1-m.least_film/b.clearance,e,.02,"steady journal");}
+ // No oil: metal bears all of the load, and friction is .10 F R.
+ double fx[60],fy[60]{};for(double& f:fx)f=5000;
+ const auto dry=journal_path({.025,.017,25e-6},{383.15,77e-6,13.5e-6,0,0},fx,fy,60,.002,300,600);
+ near(dry.contact,5000,50,"dry journal");near(dry.torque,.1*5000*.025,.5,"dry friction");
+}
+// Crank and cam mechanisms, one-sided contact, and a whole four-stroke cycle.
+static void reciprocation(){
+ SliderCrank crank{.043,.143};double h=1e-5;
+ near(crank.drop(0),0,0,"dead centre");near(crank.drop(pi),.086,1e-15,"stroke");
+ for(double a:{.3,1.2,2.5,4.}){
+  near(crank.slope(a),(crank.drop(a+h)-crank.drop(a-h))/(2*h),1e-10,"slide speed per crank speed");
+  near(crank.curvature(a),(crank.slope(a+h)-crank.slope(a-h))/(2*h),1e-9,"slide acceleration");
+ }
+ near(crank.curvature(0),.043*(1+.043/.143),1e-15,"r (1 + r/l) at dead centre");       // Heywood, eq. 14.4
+ near(mean_slide_speed(.086,150),25.8,1e-12,"86 mm at 9000 turns a minute");
+ LiftProfile cam(.010,1.25,.0003,.35);
+ near(cam.at(0).height,cam.height(),1e-15,"full lift");near(cam.at(0).slope,0,0,"dwell of the nose");
+ near(cam.at(1.25).height,.0003,2e-6,"ramp at the foot of the lobe");near(cam.at(1.7).height,0,0,"base circle");
+ double sum=0;for(double c:cam.c)sum+=c;near(sum,-1,1e-12,"polynomial closes");
+ for(double a:{-.9,.2,.8,1.1,1.4}){
+  near(cam.at(a).slope,(cam.at(a+h).height-cam.at(a-h).height)/(2*h),1e-9,"cam slope");
+  near(cam.at(a).curvature,(cam.at(a+h).slope-cam.at(a-h).slope)/(2*h),1e-7,"cam curvature");
+ }
+ // The spring keeps a mass on the nose up to w^2 = F/(m |h''|), Newton's second law.
+ Follower f{.1,30000,250,0};double nose=-cam.at(0).curvature,expected=std::sqrt((250+30000*cam.height())/(.1*nose)),limit=lift_off_speed(f,cam);
+ check(limit<=expected*(1+1e-12) && limit>.93*expected,"float follows spring force over inertia");
+ near(lift_off_speed({.4,30000,250,0},cam),limit/2,1e-9*limit,"four times the mass floats at half the speed");
+ std::vector<double> z(720);
+ auto calm=follow(f,cam,.8*limit,pi,720,z.data()),wild=follow(f,cam,1.35*limit,pi,720,z.data());
+ check(calm.least_force>0 && calm.flight==0,"contact below the limit");check(wild.least_force<0 && wild.flight>.0005,"flight above it");
+ auto quiet=follow({.1,30000,250,.0002},cam,300,pi,720,z.data()),loud=follow({.1,30000,250,.0008},cam,300,pi,720,z.data());
+ check(loud.seating_speed>4*quiet.seating_speed,"play beyond the ramp lands hard");
+ // Without friction the contact force averages to the mean spring force: momentum returns to its start each turn.
+ double spring=0;auto slow=follow({.1,30000,250,0},cam,.5*limit,pi,720,z.data());for(double x:z)if(x>0)spring+=(250+30000*x)/720;
+ near(slow.mean_force,spring,.02*spring,"impulse over a turn");
+ // A steel ring of 86 mm that is 100 K hotter than its bore of the same steel: pi 86 mm 12e-6 100 = .324 mm less gap.
+ near(end_gap(.0005,.086,12e-6*200,12e-6*100),.0005-.000324,1e-6,"ring gap closes with heat");
+ near(ring_pressure(.0001,.086,.0032,200e9),200e9*.0001/(pi*.086)*.0032/.043,1,"hoop stress of a butted ring");near(ring_pressure(-1e-4,.086,.0032,200e9),0,0,"an open ring only has its own spring");
+ near(archard_rate(1e-4,2e6,20,2e9),2e-6,1e-18,"Archard");
+ // 0.6 kg on an 86 mm stroke at 9000 turns a minute: .6 * .043 * 942.5^2 * 1.3007 = 29.8 kN.
+ near(inertia_speed(crank,.6,0,29809),942.5,.3,"inertia load of a piston at dead centre");
+ near(rupture_time(1000,23000),3.6e6,1e-3,"Larson-Miller: 1000 h at 1000 K for P = 23000");
+}
+static void four_strokes(){
+ // Shut valves, cold walls removed from play by a short stroke time: compression is adiabatic, p V^k = const.
+ constexpr int n=720;std::vector<double> none(n,0.),in(n),out(n);
+ Chamber c{{.043,.143},.086,56.77e-6};c.wall=310;
+ for(int i=0;i<n;i++){double a=(i+.5)*720/n;in[i]=a>350&&a<590?6e-4*std::sin((a-350)*pi/240):0;out[i]=a>130&&a<370?5e-4*std::sin((a-130)*pi/240):0;}
+ CycleInput d{300,101325,300,101325,900,0};
+ auto cold=work_cycle(c,in.data(),out.data(),d,n);
+ const double swept=.25*pi*.086*.086*.086,ratio=1+swept/56.77e-6;
+ check(cold.work<0,"a motored engine takes work");
+ near(cold.fresh/(101325/(287.*300)*swept),.97,.12,"filling at moderate speed");
+ // Fuel: no more work than the ideal Otto cycle, and a fair part of it.
+ d.heat=2.5e6;auto hot=work_cycle(c,in.data(),out.data(),d,n);double otto=1-std::pow(ratio,-.34),eta=hot.work/(hot.fresh*d.heat);
+ check(eta<otto && eta>.55*otto,"below the Otto efficiency 1 - r^(1-k)");
+ // Heywood fig. 5-9: a naturally aspirated engine at full load peaks at 50 to 90 bar.
+ check(hot.peak_pressure>45e5 && hot.peak_pressure<95e5,"peak pressure of an atmospheric engine");
+ Chamber tight=c;tight.clearance=50e-6;check(work_cycle(tight,in.data(),out.data(),d,n).work>hot.work,"compression pays");
+ // A leak costs more at low speed: its share goes with the time the gas has.
+ Chamber leaky=c;leaky.leak=1e-6;double slow,fast;{auto r=work_cycle(leaky,in.data(),out.data(),d,n);fast=r.leaked;d.speed=100;slow=work_cycle(leaky,in.data(),out.data(),d,n).leaked;}
+ near(slow/fast,3,.7,"leak share against speed");
+ auto held=out;for(double& x:held)x=std::max(x,2e-5);d.speed=300;check(work_cycle(c,in.data(),held.data(),d,n).work<.9*hot.work,"a valve held open loses the pressure");
+ near(valve_area(1,.033,.8),.8*.72*.25*pi*.033*.033,1e-12,"throat limits a wide open valve");near(valve_area(.001,.033,1),pi*.033*.001*.7071,1e-12,"curtain of a small lift");
+}
 int main(int argc,char** argv){
  // Uniform normal pressure on a complete circular lip acts through its centre.
  V centre=lip_centroid({},V{1,0,0},.25,.12,V{-1,0,0},V{.12,0,.25},.01,-.3,.3);
@@ -391,6 +473,6 @@ int main(int argc,char** argv){
  near(flange_opening(-1000,0,0,.05),0,0,"compression closes the seated joint");
  near(flange_opening(-1000,100,0,.05),2000*std::sqrt(2.)-1000,1e-9,"eccentric four-fastener load");
  vocabulary(argc>1?argv[1]:std::filesystem::path(__FILE__).parent_path());
- flow_sections();folding();environment();rounded_contacts();loading_cycle();distributed_impact();reductions();motion();shared_rotor();pendulum();solids();collisions();machines();thermal_scenes();balance();
+ flow_sections();folding();environment();rounded_contacts();loading_cycle();distributed_impact();reductions();motion();shared_rotor();pendulum();solids();collisions();machines();thermal_scenes();balance();reciprocation();journals();four_strokes();
  std::cout<<"mechanics scenes passed\n";
 }

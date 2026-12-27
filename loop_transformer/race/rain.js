@@ -152,12 +152,12 @@ export function createRain(scene,track,model){
    let ahead=0
    if(wet&&!menu)follow(dt,list,cars,hero,camera,mode);else if(placed){placed=false;stamp=-1;slots.clear();free.length=0;for(let i=7;i>=0;i--)free.push(i);trail.fill(0)}
    if(mist.visible){const h=list.find(c=>c.id===hero.id);if(h)for(const c of list){const gap=c.s-h.s;if(c!==h&&gap>3&&gap<55&&Math.abs(c.y-h.y)<4)ahead+=smooth(8,40,c.v)*Math.min(1,now.water)*(1-gap/55)}}
-   now.soak=clamp(now.rain*(.55+.45*Math.min(1,hero.v/30))+.8*ahead,0,1.5)
+   now.soak=clamp(now.rain*(.55+.45*Math.min(1,(hero.go??hero.v)/30))+.8*ahead,0,1.5)
    const T_=wipers(dt,wet&&!menu&&now.soak>.015);now.wipe=phase
    const car=cars.get(hero.id);if(glass)glass.visible=false
    if(car&&wet&&!menu){fitted(car);if(glass){
     const m=car.models[0];glass.visible=car.near&&!car.look.off.includes('windscreen')&&!(car.blows.some(b=>b.depth>.12));glass.userData.glass.visible=cab||mode==='Bonnet'||mode==='Chase'&&stage!=='Low'
-    const u=glass.userData.u;u.wipe.value.set(phase,now.rate||phase?T_:strokes?T_:0,rest>0?Math.max(0,3.2-9*now.soak-rest):0,strokes%512);u.soak.value=now.soak;u.pace.value=Math.min(1,hero.v/45)}}
+    const u=glass.userData.u;u.wipe.value.set(phase,now.rate||phase?T_:strokes?T_:0,rest>0?Math.max(0,3.2-9*now.soak-rest):0,strokes%512);u.soak.value=now.soak;u.pace.value=Math.min(1,(hero.go??hero.v)/45)}}
    else if(glass&&car===worn&&car){glass.visible=car.near;glass.userData.glass.visible=false}
   }
  }
@@ -167,7 +167,7 @@ export function createRain(scene,track,model){
   for(const c of list){
    const car=cars.get(c.id);if(!car)continue
    let i=slots.get(c.id),fresh=false;if(i===undefined){if(!free.length)continue;i=free.pop();slots.set(c.id,i);fresh=true}
-   const o=i*MARKS*4,p=car.root.position,e=car.root.matrixWorld.elements,on=c.on_roof?0:smooth(7,46,c.v)*Math.min(1.25,Math.pow(now.water/.9,.6))*((c.offroad||0)>=3?.45:1),jump=Math.abs(trail[o]-p.x)+Math.abs(trail[o+2]-p.z)>14
+   const o=i*MARKS*4,p=car.root.position,e=car.root.matrixWorld.elements,on=c.on_roof?0:smooth(7,46,c.go??c.v)*Math.min(1.25,Math.pow(now.water/.9,.6))*((c.offroad||0)>=3?.45:1),jump=Math.abs(trail[o]-p.x)+Math.abs(trail[o+2]-p.z)>14
    if(fresh||jump)for(let k=0;k<MARKS;k++){trail[o+k*4]=p.x;trail[o+k*4+1]=p.y;trail[o+k*4+2]=p.z;trail[o+k*4+3]=0}
    else if(stamp>=0&&tick>stamp){
     for(let k=Math.min(MARKS,tick-stamp);k--;)trail.copyWithin(o+4,o,o+(MARKS-1)*4)

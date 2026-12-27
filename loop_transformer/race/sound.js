@@ -2,7 +2,7 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),step=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 // Shared state layout for the page and its audio worklet.
 export const FIELDS=['rpm','gas','boost','gear','v','brake','on','kerb','grass','scrape','rattle','miss','limit','steam','slip0','slip1','slip2','slip3','load0','load1','load2','load3','slide0','slide1','slide2','slide3','temp0','temp1','temp2','temp3','wet','kerb0','kerb1','flat0','flat1','flat2','flat3','turn0','turn1','turn2','turn3','buffet','stop','abs']
-const RATIOS=[3.08,2.19,1.63,1.29,1.03,.84,.69],G=9.81,ROAD=6,RAIL=10,AIR=343,RIVALS=4
+const RATIOS=[3.08,2.19,1.63,1.29,1.03,.84,.69],G=9.81,AIR=343,RIVALS=4
 // Loudness of exhaust, engine bay and road, then the cut-off in Hz for each, then the room. Inside, the exhaust comes through the body.
 const PLACES={
  Chase:[.62,.26,.85,9000,6000,9000,.10],Trackside:[.85,.34,.95,15000,11000,15000,.16],Bonnet:[.42,.50,.95,2600,6500,13000,.05],
@@ -11,20 +11,39 @@ const INSIDE=/Cockpit|Passenger/
 const four=(...names)=>{for(const x of names)if(x&&x.length>=4&&Number.isFinite(x[0]))return x;return null}
 const num=(...x)=>x.find(Number.isFinite)
 
+// Slip speed in m/s, load in N and tread temperature for one wheel, from per-wheel data when it is there.
+// v: speed of the hub over the ground, ahead: the part of it along the nose. In a spin they have little to do with each other.
+export function wheelWork(c,i,out,v=c.go??Math.max(0,c.v||0),ahead=v){
+ const rear=i>1
+ let ratio=c.slip_ratio?.[i],angle=c.slip_angle?.[i]
+ if(ratio===undefined){ratio=(!rear&&c.locked>i?-1:0)+(rear&&c.spinning>i-2?.6:0);angle=rear?(c.slip||0):0}
+ // Along the wheel: tread speed minus road speed. Near grip the ratio of the engine is finer than two rounded speeds.
+ const roll=v*Math.cos(angle||0),turning=c.spin?.[i]
+ out.along=Math.abs(ratio||0)>.15&&turning!==undefined?turning*.343-(ahead<0?-roll:roll):(ratio||0)*roll;out.across=Math.abs(Math.sin(angle||0))
+ out.slip=Math.hypot(out.along,out.across*v)
+ out.load=c.loads?.[i]??(rear?4300:3300);out.temp=c.tread_temp?.[i]??c.temps?.[i]??90
+ out.soil=c.soil_cover?.[i]||0;out.stop=c.stop_load?.[i]||0
+ out.earth=c.surface?c.surface[i]>=1.5:(c.offroad||0)>=2
+ // How far the tyre slides past its grip peak (about 10 % or 6 degrees): 0 is normal hard driving, 1 a full slide.
+ out.loose=clamp((out.slip/Math.max(v,4)-.12)/.16,0,1)
+ out.power=.95*out.load*out.slip;return out
+}
+const work={}
 // What the physics state says about noise. Newer fields are used when they exist, and estimated from older ones when not.
 export function values(c,track,out,memory,dt,wet=0){
  const raw=Math.max(0,c.v||0),gear=clamp(Math.round(c.gear||1),1,7),given=num(c.throttle,c.gas)
  const pull=memory.v===undefined||dt<=0?0:clamp((raw-memory.v)/dt,-20,20);memory.v=raw;memory.a=(memory.a||0)+(pull-(memory.a||0))*Math.min(1,dt*6)
  // After a wreck the server stops the car's clock. The car slides to a halt and the engine dies.
- const over=c.wrecked?memory.over=(memory.over||0)+dt:memory.over=0,v=c.wrecked&&c.finish!=null?raw*Math.exp(-over/.9)*(over<4?1:0):raw
+ const over=c.wrecked?memory.over=(memory.over||0)+dt:memory.over=0,go=c.go??raw,hubs=Math.hypot(go,1.4*(c.turn||0)),v=c.wrecked&&c.finish!=null?go*Math.exp(-over/.9)*(over<4?1:0):go   // go: over the ground, also sideways and backwards
  const gas=over?0:given??(c.brake>.05?0:clamp(.35+memory.a*.14,0,1)),health=Math.min(num(c.engine_health,1),1-.6*(c.engine||0))
  const rpm=num(c.rpm,clamp(raw/.343*RATIOS[gear-1]*5.14*60/Math.PI/2,1000,9100))*(over?Math.exp(-over*1.1)*(over<2.3?1:0):1)
  const y=Math.abs(c.y||0),tilt=Math.abs(Math.sin(c.yaw||0)),reach=2.2*tilt+Math.abs(Math.cos(c.yaw||0))
  const at=((((c.s||0)%track.length)+track.length)%track.length/4)|0,bend=Math.abs(track.bend[at%track.n]||0)
  const body=Math.max(0,...(four(c.body)||[0])),roof=c.on_roof||c.roof?1:0,off=Array.isArray(c.offroad)?c.offroad.filter(Boolean).length:+c.offroad||0
- const o={wet,rpm,gas,boost:Number.isFinite(c.boost)?clamp(c.boost/1e5,0,1.4):-1,gear,v,brake:over?0:c.brake||0,on:over>2.3||c.finish!=null&&!c.wrecked&&raw<.5?0:1,
-  kerb:bend>.0075&&y+.83>ROAD-.1&&y-.83<ROAD+.95?1:0,grass:clamp(off/4,0,1),
-  scrape:v>.3?Math.max(y+reach>RAIL-.12?1:0,roof,over?.8:0,c.scrape||0):0,rattle:clamp(Math.max(c.suspension||0,body*.8,(c.separated||0)*.4),0,1),
+ const edge=track.half(c.s||0),rail=track.rail(c.s||0,c.y||0)
+ const o={wet,rpm,gas,boost:Number.isFinite(c.boost)?clamp(c.boost/1e5,0,1.4):-1,gear,v,brake:over?0:c.brake||0,on:over>2.3||c.finish!=null&&!c.wrecked&&go<.5?0:1,
+  kerb:bend>.0075&&y+.83>edge-.1&&y-.83<edge+.95?1:0,grass:clamp(off/4,0,1),
+  scrape:v>.3?Math.max(y+reach>rail-.12?1:0,roof,over?.8:0,c.scrape||0):0,rattle:clamp(Math.max(c.suspension||0,body*.8,(c.separated||0)*.4),0,1),
   miss:over?clamp(.35+over*.3,0,.95):clamp((.8-health)*1.1,0,.6),limit:c.limiter||8950,steam:c.coolant_leak_area!==undefined?(c.coolant_leak_area>0?clamp(.35+c.coolant_leak_area*2500,.35,1)*Math.exp(-over/16):0):over>.4?Math.exp(-over/16)*step(.4,1.6,over):clamp((.45-health)*.9,0,.4)}
  const ratio=four(c.slip_ratio,c.slipRatio,c.ratio),angle=four(c.slip_angle,c.slipAngle,c.angle),loads=four(c.load,c.loads),temps=four(c.temps,c.tread_temp)
  // Without slip per wheel: grip in use from the accelerations, and the slip angle of the rear axle.
@@ -32,7 +51,7 @@ export function values(c,track,out,memory,dt,wet=0){
  for(let i=0;i<4;i++){
   const back=i>1,stuck=back?c.spinning:c.locked
   if(over){o['slip'+i]=3;o['slide'+i]=v}
-  else if(ratio||angle){const k=ratio?ratio[i]:0,a=angle?angle[i]:0;o['slip'+i]=Math.hypot(k/.10,a/.12);o['slide'+i]=raw*Math.hypot(Math.max(-1,k),Math.sin(a))+(raw<5?Math.min(8,Math.abs(k)*3):0)}
+  else if(ratio||angle){const k=ratio?ratio[i]:0,a=angle?angle[i]:0;o['slip'+i]=Math.hypot(k/.10,a/.12);o['slide'+i]=wheelWork(c,i,work,hubs,Math.cos(c.drift||0)).slip}
   else{o['slip'+i]=Math.max(use*.92,back?rear/.11:0)+(stuck?1.3:0);o['slide'+i]=Math.max(raw*Math.sin(Math.min(1.5,back?rear:use*.08)),stuck?back?7:raw:0)}
   o['load'+i]=loads?clamp(loads[i]/3900,0,2.5):1;o['temp'+i]=temps?temps[i]:85
  }
@@ -147,7 +166,7 @@ export async function graph(ctx,track,url='sound-worklet.js'){
   if(place!==mode&&!inside&&dull>ctx.currentTime){ears.frequency.cancelScheduledValues(ctx.currentTime);ramp(ears.frequency,20000,.05)}
   place=mode
   ramp(race.gain,quiet?0:.9,quiet?.12:.06);ramp(cabin.wet.gain,inside?k[6]*3:0,.05);ramp(outside.wet.gain,inside?0:k[6],.05);ramp(muffle.frequency,inside?4200:15000,.05)
-  const pours=!quiet&&!!(weather?.rain||weather?.rate);if(pours||poured)rain.port.postMessage({rain:pours?weather.rain:0,inside:inside?1:0,v:Math.max(0,me.v||0),wipe:weather?.wipe||0,rate:pours?weather.rate||0:0});poured=pours
+  const pours=!quiet&&!!(weather?.rain||weather?.rate);if(pours||poured)rain.port.postMessage({rain:pours?weather.rain:0,inside:inside?1:0,v:Math.max(0,me.go??me.v??0),wipe:weather?.wipe||0,rate:pours?weather.rate||0:0});poured=pours
   if(quiet){if(!rested){rested=true;setTimeout(()=>{if(rested)for(const s of sources.values())s.node.port.postMessage('rest')},700)}return}
   rested=false
   const close=list.filter(c=>c.id!==me.id&&Math.abs(c.s-me.s)<330).sort((a,b)=>Math.abs(a.s-me.s)-Math.abs(b.s-me.s)).slice(0,RIVALS);close.push(me)

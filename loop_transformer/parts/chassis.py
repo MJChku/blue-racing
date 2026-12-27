@@ -1,8 +1,9 @@
 """Tub, subframes, bodywork, aerodynamic parts, cabin, fuel and electrics. Panels use the car model's own nodes."""
 import math
-from .book import extra
+from .book import extra,PLACE
 from .geometry import MODEL_OFFSET
 from .materials import plate_mass,density
+from . import shells
 def at(x,y,z):return [x,y-MODEL_OFFSET[1],z-MODEL_OFFSET[2]]     # model coordinates to car space
 SIDES=(('l',1,'left'),('r',-1,'right'))
 
@@ -46,7 +47,8 @@ def aero(b):
     for i,s in enumerate(('l','r')):
         g=1 if s=='l' else -1
         for j,(y,z) in enumerate(((.30,2.05),(.42,1.97))):
-            id=f'canard_{"lower" if j==0 else "upper"}.{s}';sc=P(id,f'{"Lower" if j==0 else "Upper"} dive plane, {"left" if g>0 else "right"}',.32,None,(1.09*g,y,z),['front_clam'],f'aero.{2+i}',[(1.062*g,y+.014,z+d) for d in (-.08,0,.08)],[g,0,0],'M5x0.8',14,mesh=dict(shape='plate',size=[.09,.006,.24],finish='carbon'),onto='front_clam',explode=(.4*g,.1,.3),size=(.09,.01,.24))
+            id=f'canard_{"lower" if j==0 else "upper"}.{s}';sc=P(id,f'{"Lower" if j==0 else "Upper"} dive plane, {"left" if g>0 else "right"}',.32,None,(1.09*g,y,z),['front_clam'],f'aero.{2+i}',[(1.062*g,y+.014,z+d) for d in (-.08,0,.08)],[g,0,0],'M5x0.8',14,mesh=dict(shape='plate',size=[.09,.006,.24],finish='carbon'),onto='front_clam',explode=(.4*g,.1,.3),size=(.09,.01,.24),
+              variants=[('standard','Standard dive plane',.32,'',dict(size=1.)),('large','Large dive plane',.47,'Half as large again: more front downforce for more drag',dict(size=1.5))])
             b.adjust(f'canard_angle_{"lower" if j==0 else "upper"}.{s}',f'{"Lower" if j==0 else "Upper"} dive plane angle, {"left" if g>0 else "right"}',id,at(1.08*g,y,z+.08),[g,0,0],'hole','deg',0,20,2,10,sc[2])
     P('vents','Front wing vents',1.1,['BodyHoodTopgrill'],(0,.782,1.809),['front_clam'],'aero.4',[(x,.80,z) for x in (-.45,.45) for z in (1.65,1.95)],[0,1,0],'M5x0.8',14,onto='front_clam',explode=(0,.7,.4),size=(1.,.05,.45),
       variants=[('open','Open louvres',1.1,'Lets air out of the arches',dict(lift=1.,drag=1.)),('closed','Closed panel',1.3,'Less drag, less front grip',dict(lift=.2,drag=.4))])
@@ -71,24 +73,37 @@ def aero(b):
     b.part('gurney','Gurney flap','aero',.22,[0,wing[1]+.03,wing[2]-.14],dict(shape='plate',size=[1.62,.010,.003],finish='alloy'),['wing'],explode=[0,1.15,-.7],variants=[('mm10','10 mm flap',.22,'',dict(height=.010)),('mm5','5 mm flap',.14,'',dict(height=.005)),('mm20','20 mm flap',.38,'More downforce and drag',dict(height=.020))])
     b.spots('gurney','wing',[[x,wing[1]+.03,wing[2]-.143] for x in (-.7,-.35,0,.35,.7)],[0,0,-1],'M4x0.7',10,name='Flap screw',grade='A4-70',head='torx',load=.5,joint='aero.8')
     for i,(s,g,n) in enumerate(SIDES):
-        sc=P(f'skirt.{s}',f'Side skirt, {n}',2.4,None,(1.05*g,.12,.1),['floor'],f'aero.{9+i}',[(1.057*g,.13,z) for z in (-.55,-.25,.1,.4,.7,.9)],[g,0,0],mesh=dict(shape='plate',size=[.012,.07,1.6],finish='carbon'),explode=(.5*g,-.2,0),size=(.012,.07,1.6),onto='floor')
+        sc=P(f'skirt.{s}',f'Side skirt, {n}',2.4,None,(1.05*g,.12,.1),['floor'],f'aero.{9+i}',[(1.057*g,.13,z) for z in (-.55,-.25,.1,.4,.7,.9)],[g,0,0],mesh=dict(shape='plate',size=[.012,.07,1.6],finish='carbon'),explode=(.5*g,-.2,0),size=(.012,.07,1.6),onto='floor',
+             variants=[('standard','Flat skirt',2.4,'',dict(seal=1.,drag=.002)),('footplate','Skirt with foot plate',3.6,'A ledge outside the skirt keeps more air from leaking under the car',dict(seal=.7,drag=.0026))])
         b.adjust(f'skirt_gap.{s}',f'Skirt height, {n}',f'skirt.{s}',at(1.05*g,.13,.1),[g,0,0],'shim','mm',10,60,2,34,sc[2])
 
 def body(b):
     P=lambda *a,**k:panel(b,*a,**k)
-    light=lambda m,share=.72:[('carbon','Carbon',m,'',{}),('fibreglass','Glass fibre',m/share,'Heavier',{})]
-    P('front_clam','Front clamshell',0,['BodyHood','BodyHoodInterior01','BodyHoodInterior02','BodyPanelsColor2','BodyHeadlights'],(0,.503,1.793),['crash_front'],'aero.11',[(x*g,y,z) for g in (1,-1) for x,y,z in ((.95,.80,1.20),(.60,.86,1.18),(1.05,.45,1.20),(1.05,.20,1.20),(.5,.20,2.38))],[0,1,0],explode=(0,.6,.9),size=(2.,.5,1.2),variants=light(18.))
-    P('rear_clam','Rear clamshell',0,['BodyRearPanelsColor1','InteriorRearPanels','BodyTaillightsPanels','InteriorRearHatch'],(0,.742,-1.2),['crash_rear'],'aero.12',[(x*g,y,z) for g in (1,-1) for x,y,z in ((.95,.90,-.52),(.60,1.10,-.50),(1.05,.50,-.52),(.5,.40,-1.90),(.9,.45,-1.80),(.8,.93,-1.60))],[0,1,0],explode=(0,.6,-.9),size=(2.,.6,1.4),variants=light(21.5))
+    P('front_clam','Front clamshell',0,['BodyHood','BodyHoodInterior01','BodyHoodInterior02','BodyPanelsColor2','BodyHeadlights'],(0,.503,1.793),['crash_front'],'aero.11',[(x*g,y,z) for g in (1,-1) for x,y,z in ((.95,.80,1.20),(.60,.86,1.18),(1.05,.45,1.20),(1.05,.20,1.20),(.5,.20,2.38))],[0,1,0],explode=(0,.6,.9),size=(2.,.5,1.2),
+      variants=shells.materials(17.76,3.4,3.2,2.5)+[('louvred','Carbon with louvres',18.46,'Slots over the front wheels let the pressure out of the arches: more front grip, a little drag',shells.LOUVRE)])
+    P('rear_clam','Rear clamshell',0,['BodyRearPanelsColor1','InteriorRearPanels','BodyTaillightsPanels','InteriorRearHatch'],(0,.742,-1.2),['crash_rear'],'aero.12',[(x*g,y,z) for g in (1,-1) for x,y,z in ((.95,.90,-.52),(.60,1.10,-.50),(1.05,.50,-.52),(.5,.40,-1.90),(.9,.45,-1.80),(.8,.93,-1.60))],[0,1,0],explode=(0,.6,-.9),size=(2.,.6,1.4),
+      variants=shells.materials(21.16,3.6,3.4,3.0)+[('longtail','Carbon long tail',24.36,'24 cm longer. Less drag, and side wind pushes further back, which steadies the car',dict(drag=shells.tail_drag(),side=round(shells.TAIL['side']*shells.SIDE,4)))])
     for i,(s,g,n) in enumerate(SIDES):
         S=s.upper();nodes=[f'BodyDoor{S}{x}' for x in ('Color1','Color2','Handle01','Handle02','WindowGasket')]+[f'InteriorDoor{S}0{j}' for j in range(1,7)]
-        P(f'door.{s}',f'Door, {n}',0,nodes,(1.02*g,.56,.16),['tub'],f'aero.{13+i}',[(.95*g,y,.97) for y in (.30,.38,.66,.74)],[0,0,1],'M8x1.25',30,explode=(.9*g,.1,0),size=(.2,.8,1.6),grade='8.8',head='hex',name='Hinge bolt',lock='patch',variants=light(19.5))
+        P(f'door.{s}',f'Door, {n}',0,nodes,(1.02*g,.56,.16),['tub'],f'aero.{13+i}',[(.95*g,y,.97) for y in (.30,.38,.66,.74)],[0,0,1],'M8x1.25',30,explode=(.9*g,.1,0),size=(.2,.8,1.6),grade='8.8',head='hex',name='Hinge bolt',lock='patch',variants=shells.materials(19.5,1.29,1.3,1.4))
         b.spots(f'door.{s}','tub',[at(.95*g,.55,-.66),at(.95*g,.60,-.66)],[g,0,0],'M8x1.25',25,name='Striker bolt',grade='8.8',head='torx',joint=f'aero.{13+i}')
         P(f'window.{s}',f'Side window, {n}',0,[f'BodyDoor{S}Window'],(.835*g,1.009,.144),[f'door.{s}'],None,[(.92*g,.92,z) for z in (-.3,.1,.5)],[g,0,0],'M5x0.8',14,onto=f'door.{s}',explode=(1.1*g,.4,0),size=(.2,.2,1.2),system='shell',variants=[('glass','Glass',3.9,'',{}),('polycarbonate','Polycarbonate',1.9,'Light and hard to break, but it scratches',dict(tough=10.))])
-        P(f'mirror.{s}',f'Mirror, {n}',.95,[f'BodyDoor{S}Mirror',f'BodyDoor{S}MirrorColor1',f'BodyDoor{S}MirrorColor2'],(1.05*g,.96,.40),[f'door.{s}'],'aero.15',[(.93*g,.94,z) for z in (.32,.40,.48)],[g,0,0],'M5x0.8',18,onto=f'door.{s}',explode=(1.2*g,.3,.1),size=(.2,.1,.3))
-    P('roof','Roof panel',0,['BodyRoofPanel'],(0,1.132,-.082),['tub'],None,[(x*g,1.14,z) for g in (1,-1) for x in (.6,) for z in (-.4,-.1,.2)],[0,1,0],explode=(0,.8,0),size=(1.3,.03,.75),system='shell',variants=[('carbon','Carbon',4.6,'',{}),('glass','Glass',11.5,'Raises the centre of gravity',{})])
+        P(f'mirror.{s}',f'Mirror, {n}',.95,[f'BodyDoor{S}Mirror',f'BodyDoor{S}MirrorColor1',f'BodyDoor{S}MirrorColor2'],(1.05*g,.96,.40),[f'door.{s}'],'aero.15',[(.93*g,.94,z) for z in (.32,.40,.48)],[g,0,0],'M5x0.8',18,onto=f'door.{s}',explode=(1.2*g,.3,.1),size=(.2,.1,.3),variants=[('standard','Mirror',.95,'',dict(drag=.0055)),('camera','Mirror camera',.42,'A pod with a third of the frontal area of the mirror, and a screen inside',dict(drag=.0014))])
+    P('roof','Roof panel',0,['BodyRoofPanel'],(0,1.132,-.082),['tub'],None,[(x*g,1.14,z) for g in (1,-1) for x in (.6,) for z in (-.4,-.1,.2)],[0,1,0],explode=(0,.8,0),size=(1.3,.03,.75),system='shell',variants=[('carbon','Carbon',4.6,'',{}),('glass','Glass',11.5,'Raises the centre of gravity',{}),('aluminium','Aluminium',round(4.6-shells.skins('carbon',.89,.4)+shells.skins('aluminium',.89,.4),2),'A little heavier than carbon',{}),
+      ('scoop','Carbon with air scoop',5.8,'Brings cooling air to the intercoolers, for a little drag',dict(drag=shells.scoop_drag(),cool=shells.scoop_cooling()))])
     P('windscreen','Windscreen',0,['BodyWindshield','BodyWindshieldGasket','BodyWindshieldWipers'],(0,.97,.874),['tub'],None,[(x*g,y,z) for g in (1,-1) for x,y,z in ((.6,1.10,.10),(.85,.90,.8),(.75,.82,1.4))],[0,1,0],explode=(0,.7,.3),size=(1.7,.3,1.6),system='shell',variants=[('glass','Laminated glass',15.5,'',{}),('light','Thin laminated glass',11.5,'Lighter, breaks sooner in a crash',{})])
     P('rear_window','Rear windows',0,['BodyRearwindow','BodyWindowsRearSides'],(0,1.063,-1.03),['rear_clam'],None,[(x*g,1.10,z) for g in (1,-1) for x,z in ((.5,-.55),(.5,-1.5))],[0,1,0],onto='rear_clam',explode=(0,1.,-.6),size=(1.4,.15,1.2),system='shell',variants=[('glass','Glass',7.8,'',{}),('polycarbonate','Polycarbonate',3.9,'Light and hard to break, but it scratches',dict(tough=10.))])
     P('rear_lights','Rear light bar',1.6,['BodyTaillights','BodyTurnsignalsRear'],(0,.964,-1.575),['rear_clam'],None,[(x,.96,-1.60) for x in (-.6,-.2,.2,.6)],[0,0,-1],'M5x0.8',14,onto='rear_clam',explode=(0,.7,-1.2),size=(1.3,.04,.1),system='lights')
+
+    # Arch trims screw onto the clamshells. Tyres that stand further out need the wide ones.
+    for k,(c,g,z) in enumerate((('fl',1,1.40),('fr',-1,1.40),('rl',1,-1.40),('rr',-1,-1.40))):
+        clam,axle=('front_clam','front') if k<2 else ('rear_clam','rear');a=shells.ARCH[axle]
+        b.part(f'arch.{c}',f'Wheel arch trim, {PLACE[c]}','body',0,[1.10*g,.343,z],dict(shape='arch',radius=.43,width=.030,angle=170,axis='x',finish='carbon'),[clam],rot=(math.pi/2,0,0),explode=[.55*g,.1,0],size=[.06,.45,.88],com=[1.10*g,.62,z],
+               variants=[('lip','Standard lip',.12,'',dict(wide=0.,area=0.)),('wide','Wide arch',.80 if k<2 else .92,f"Covers tyres that stand up to {a['wide']*1000:.0f} mm further out, for more frontal area",dict(a))])
+        b.spots(f'arch.{c}',clam,[[1.112*g,.343+.432*math.sin(t),z+.432*math.cos(t)] for t in (math.radians(q) for q in (22,56,90,124,158))],[g,0,0],'M5x0.8',14,name='Arch screw',grade='A4-70',head='torx',load=.5,system='trim')
+    b.part('fin','Dorsal fin','body',0,at(0,1.20,-1.05),dict(shape='plate',size=[.05,.004,1.18],at=[0,-.15,0],finish='carbon'),['rear_clam'],explode=[0,1.1,-.2],size=[.02,.2,1.1],com=at(0,1.17,-1.1),
+           variants=[('blank','Cover strip',.10,'',dict(side=0.,drag=0.)),('short','Short fin',.90,'Steadies the tail a little in side wind and slides',shells.fin_data('short')),('tall','Tall fin',1.70,'From the roof to the wing. Steadies the tail in fast slides',shells.fin_data('tall'))])
+    b.spots('fin','rear_clam',[at(x,y,z) for y,z in ((1.055,-.50),(1.055,-1.60)) for x in (.018,-.018)],[0,1,0],'M5x0.8',14,name='Fin screw',grade='A4-70',head='torx',load=.5,system='trim')
 
 def cabin(b):
     b.part('seats','Passenger seats','cabin',0,at(0,.55,-.4),dict(glb=['InteriorSeatsColor1','InteriorSeatsColor2','InteriorSeatsFrame1','InteriorSeatsFrame2']),['tub'],explode=[0,.8,0],size=[1.4,.8,1.4],com=at(0,.46,-.42),variants=[('leather','Trimmed seats',30.,'',{}),('shells','Bare carbon shells',16.,'Lighter, with no padding for passengers. The car itself loses nothing',{})])

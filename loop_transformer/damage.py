@@ -6,16 +6,18 @@ and records heat and wear. Suspension links bend in the engine, which says by ho
 import math
 from functools import lru_cache
 import numpy as np
+from parts import internals
+from internals import BEARINGS
 from parts import threads
 from parts.tables import *
 from parts.materials import MATERIALS,ULTIMATE,tube_area,tube_second
 ZONE_ENERGY=85e3                         # J for damage 1 in one hull zone, as in engine/world.cpp
 BREAK_ANGLE=.5                           # rad of kink at which a cold steel or titanium tube tears (estimate)
-KINDS=('bent','cracked','broken','burst','blown','scored','lost','repaired')
+KINDS=('bent','cracked','broken','burst','blown','scored','burnt','lost','repaired')
 # Energy that each kind of part takes up before it is destroyed, J per kg, and how it fails. Estimates: crash boxes and castings of
 # alloy take 8 to 20 kJ/kg when they fold well; thin panels, glass and lamps break with far less.
 EXPOSED={**{k:(e,'panel') for k,e in dict(front_clam=600,rear_clam=600,splitter=800,canard_lower=800,canard_upper=800,vents=600,diffuser=800,floor=800,skirt=1000,wing=800,endplate=800,gurney=800,
-                                         mirror=500,wheel_arch=400,headlight=400,rear_lights=300,brake_duct=500).items()},
+                                         mirror=500,arch=800,fin=800,wheel_arch=400,headlight=400,rear_lights=300,brake_duct=500).items()},
          **{k:(e,'glass') for k,e in dict(window=150,windscreen=150,rear_window=150).items()},
          **{k:(e,'core') for k,e in dict(radiator=2000,intercooler=1500,oil_cooler=1500).items()},
          **{k:(e,'frame') for k,e in dict(crash_front=8000,crash_rear=8000,wing_post=4000,door=2000,roof=1000,exhaust=2000,subframe_front=6000,subframe_rear=6000,rack=3000,damper=2000,tub=8000,gear_case=6000).items()},
@@ -25,6 +27,7 @@ FLANGE=.02                              # depth of a dent that has flattened the
 ELASTIC=.02                              # share of the destroying energy that a part springs back from
 FELT=300.                                # J, below this a touch only marks the paint
 CARBON={k for k,(e,m) in EXPOSED.items() if m=='panel' and k not in('mirror','headlight','rear_lights')}|{'tub','roof','door'}
+UNDER={'floor','splitter','skirt','diffuser','crash_front','crash_rear','subframe_front','subframe_rear','tub'}      # what the road can reach from below
 MOST_DENTS=40
 def kind_of(i):return i.split('.')[0]
 LINKS={f'{l}.{c}' for l in geo.LINK for c in CORNERS}
@@ -164,14 +167,14 @@ class Damage:
                 stub=self.on[s['onto']] and s['onto'] not in gone or s['part'] not in gone
                 self.screws[f]=[0.,0.,0.,min(self.screws[f][3],0.) or (0. if stub else -1.)]
         for p in gone:self.on[p]=False;self.harm[p]=dict(kind='lost',amount=1.)
-    def crush(self,point,energy):
-        """Spend crash energy on the parts behind `point`, the nearest first. Returns what is left over."""
+    def crush(self,point,energy,under=False):
+        """Spend crash energy on the parts behind `point`, the nearest first. The road below only reaches what lies there. Returns what is left over."""
         point=tuple(round(number(x),3) for x in point);way=unit([a-b for a,b in zip((0.,.39,-.22),point)]);left=energy
         # The first pass spreads the load over several layers, the second goes on until the energy is used up.
         for share in (.5,1.):
             for i in nearest(point):
                 if left<20.:return left
-                if not self.on[i]:continue
+                if not self.on[i] or under and kind_of(i) not in UNDER:continue
                 rate,mode=EXPOSED[kind_of(i)];h=self.hurt(i)
                 if self.harm.get(i,{}).get('kind') in('broken','burst') or h>=1:continue
                 full=rate*VARIANT[i,self.variant[i]]['mass'];full*=self.now(i).get('tough',1.);full=max(1.,full*self.firm(i)) if i in SYSTEM else full;take=min(share*left,full*(1-h));left-=take
@@ -203,7 +206,7 @@ class Damage:
         dents        hits as press() takes them
         link_shortening, link_fractured  per link in the order of link_len: metres lost in all since it was straight, and whether it tore, as in state.def
         rim_crush    lasting dent per rim in m, as rim_crush_m in state.def
-        damage       hull zones 0 to 1 as in state.def, or impacts=[{point:[x,y,z] in car space, energy: J}]
+        damage       hull zones 0 to 1 as in state.def, or impacts=[{point:[x,y,z] in car space, energy: J, under: true for the road under the car}]
         wear, burst  per tyre;  disc_temp  highest, per corner
         pad_wear, disc_wear  depth lost per face in m, per corner, as in state.def
         coolant_temp, oil_temp  highest;  engine_health, fuel (kg)  as at the end
@@ -220,10 +223,10 @@ class Damage:
         for n,(short,torn) in enumerate(zip(r.get('link_shortening') or [0.]*20,r.get('link_fractured') or [0.]*20)):
             i=f'{geo.LINK[n%5]}.{CORNERS[n//5]}'
             if self.on[i]:self.fold(i,number(short,0.,.1),number(torn)>.5)
-        hits=[(h['point'],number(h['energy'],0.)) for h in r.get('impacts') or []] or [(zone_point(z),ZONE_ENERGY*number(d,0.,1.)) for z,d in enumerate(r.get('damage') or [])]
+        hits=[(h['point'],number(h['energy'],0.),bool(h.get('under'))) for h in r.get('impacts') or []] or [(zone_point(z),ZONE_ENERGY*number(d,0.,1.),False) for z,d in enumerate(r.get('damage') or [])]
         self.press(r.get('dents') or [])
-        for point,energy in hits:
-            if energy>FELT:self.crush(point,energy)
+        for point,energy,under in hits:
+            if energy>FELT:self.crush(point,energy,under)
         for k,c in enumerate(CORNERS):
             t,d='tyre.'+c,'disc.'+c;worn=lambda i,x:self.worn.__setitem__(i,1-(1-self.worn[i])*(1-clip(x,0.,1.))) if self.on[i] else None
             worn(t,per('wear')[k]);self.worn[d]=clip(self.worn[d]+max(0.,per('disc_wear')[k])/self.now(d)['spare'],0.,1.)
@@ -233,9 +236,32 @@ class Damage:
             # Iron discs craze above about 650 C, carbon ceramic ones oxidise above about 1000 C.
             hot=(per('disc_temp')[k]-(1000. if self.variant[d]=='ceramic' else 650.))/300
             if hot>.02 and self.on[d]:self.mark(d,'cracked',max(self.hurt(d),hot))
+        bent,burnt,scored,thrown=[[number(x,0.,1.) for x in (r.get(k) or [0.]*8)] for k in ('valve_bent','valve_burnt','ring_scored','rod_failed')];known=r.get('valve_bent') is not None
+        lost=number(r['engine_health']) /health if r.get('engine_health') is not None and health>0 else 1.
+        if not known and lost<.999 and number(r.get('coolant_temp') or 0)<=120 and number(r.get('oil_temp') or 0)<=155:
+            # A report without the valves: they are what an engine of normal temperature loses. The ones with the least room go first.
+            hit=self.spec();weak=[(x,n) for n,x in enumerate(hit['rod_break_rpm']) if x>0]
+            if lost<.01 and weak and min(weak)[0]<min((x for x in hit['valve_hit_rpm'] if x>0),default=1e9):thrown[min(weak)[1]]=1.;lost=1.
+            order=sorted((x,n) for n,x in enumerate(hit['valve_hit_rpm']) if x>0);
+            for _,n in order[:math.ceil((1-lost)*8-1e-6)]:bent[n]=1.
+        for n in range(8):
+            if scored[n]>.01:self.mark(f'piston.{n+1}','scored',max(self.hurt(f'piston.{n+1}'),scored[n]))
+            if thrown[n]>=1:
+                for i in (f'con_rod.{n+1}',f'rod_cap.{n+1}',f'piston.{n+1}'):
+                    if self.on[i]:self.mark(i,'broken',1.)
+            met=self.meeting(n+1) if bent[n] else ()
+            for v in internals.VALVES if bent[n] or burnt[n]>.01 else ():
+                i=f'valve.{n+1}{v}'
+                if not self.on[i]:continue
+                if v in met:self.mark(i,'bent',1.)
+                elif burnt[n]>.01 and v[0]=='e' and self.warm_lash(i[6:])<0:self.mark(i,'burnt',max(self.hurt(i),burnt[n]))
+        self.running(self.ran,r.get('bearing_worn') is None);self.ran=0.
+        for b,x in zip(BEARINGS,r.get('bearing_worn') or ()):self.overlay(b,number(x,0.,1.))
+        seized=max([number(x) for x in r.get('bearing_worn') or ()],default=0.)>=1
         if r.get('engine_health') is not None and health>0:
             # What the engine lost: boiled coolant blows the head gaskets, hot or missing oil scores the bearings.
             kept=clip(number(r['engine_health'])/health,0.,1.)
+            valves=.125*sum(max(a,b,.5*c) for a,b,c in zip(bent,burnt,scored))/health+(max(thrown)>=1)+seized;kept=min(1.,kept+valves)
             if kept<.999:
                 water,oil=number(r.get('coolant_temp') or 0)-120,number(r.get('oil_temp') or 0)-155
                 if water>0 and water>=oil:
@@ -253,4 +279,4 @@ class Damage:
         if k=='broken' and i in LINKS:return n+': torn apart'
         if k=='bent' and 'dent' in h:return f"{n}: {'bent ('+a+') and ' if h['amount']>h['dent']/FLANGE+.001 else ''}dented, {h['dent']*1e3:.1f} mm"
         if k=='bent' and 'length' in h:return f"{n}: bent, {-h['length']*1e3:.1f} mm too short"
-        return n+': '+dict(bent=f'bent ({a})',cracked=f'cracked ({a})',broken='broken',burst='burst',blown=f'blown ({a})',scored=f'bearings scored ({a})',lost='torn off',repaired='repaired, weaker than new')[k]
+        return n+': '+dict(bent=f'bent ({a})',cracked=f'cracked ({a})',broken='broken',burst='burst',blown=f'blown ({a})',scored=(f'scored ({a})' if kind_of(i)!='crankshaft' else f'bearings scored ({a})'),burnt=f'burnt ({a})',lost='torn off',repaired='repaired, weaker than new')[k]

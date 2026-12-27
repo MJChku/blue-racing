@@ -9,6 +9,7 @@ Build::Build(const Spec& spec):s(spec){
  // Relative to the calibrated end-gas state of the standard combustion chamber.
  const double volume_ratio=compression/9.8;
  compression_t=2.36*std::pow(volume_ratio,.35);compression_p=20.4*volume_ratio*compression_t/2.36;
+ rev_limit=1e9;for(int i=0;i<8;i++)for(double x:{s.valve_hit_rpm[i],s.rod_open_rpm[i],s.rod_break_rpm[i]})if(x>0)rev_limit=std::min(rev_limit,x);
  compile_gears(s);esc_tangent=s.esc_threshold[0]>=pi/2?1e100:std::tan(std::max(0.,s.esc_threshold[0]));
  MassProperties shell;
  shell.add(s.mass[0],vec(s.com),tensor(s.inertia));
@@ -483,7 +484,9 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
  fresh.shift_start_clutch=shift_start_clutch;fresh.downshift=downshift;fresh.next_gear=std::clamp(next_gear,0,int(b->s.gears[0]));
  fresh.shift=shift;fresh.hold=hold;fresh.id=id;fresh.road=road;fresh.gear=std::min(gear,int(b->s.gears[0]));fresh.output.speed=output.speed;
  if(b->s.coolant_mass[0]==setup->s.coolant_mass[0]){fresh.core_opening=alive(*this,J_cooler)?core_opening:0;fresh.water_lost=water_lost;fresh.coolant.capacity=coolant.capacity;}
- if(b->s.engine_health[0]==setup->s.engine_health[0])std::copy(gasket_gap,gasket_gap+2,fresh.gasket_gap);
+ if(b->s.engine_health[0]==setup->s.engine_health[0]){std::copy(gasket_gap,gasket_gap+2,fresh.gasket_gap);
+  std::copy(valve_bent,valve_bent+8,fresh.valve_bent);std::copy(valve_burnt,valve_burnt+8,fresh.valve_burnt);
+  std::copy(ring_scored,ring_scored+8,fresh.ring_scored);std::copy(rod_failed,rod_failed+8,fresh.rod_failed);std::copy(bearing_worn,bearing_worn+13,fresh.bearing_worn);}
  fresh.crank.speed=crank.speed;fresh.coolant.temperature=coolant.temperature;fresh.oil.temperature=oil.temperature;fresh.block.temperature=block.temperature;
  std::copy(input,input+8,fresh.input);std::copy(damage,damage+8,fresh.damage);fresh.dented=dented;
  std::copy(crush,crush+8,fresh.crush);std::copy(residual,residual+8,fresh.residual);std::copy(dent,dent+8,fresh.dent);

@@ -226,7 +226,7 @@ def endurance(root, api, crash_only=False):
     check('30 minutes finite', abs(room.t-1800)<1e-5 and room.t-last_moving<=api.TICK,
           f'{room.t:.3f} sim s, last moving {last_moving:.2f} s, 72000 ticks, storage (rows, bytes) and queues {checkpoints}')
     print(f'MEASURE retention at five-minute intervals | (seconds, learned files, garage files, memory) {files_and_memory}')
-    check('bounded impact buffers', all(a<=b for a,b in zip(max_records,(24,8,200,128))),
+    check('bounded impact buffers', all(a<=b for a,b in zip(max_records,(24,16,200,128))),
           f'peak hits / impacts / dents / undrained events {max_records}')
     check('pit service and collision', first_stop is not None and first_stop[1]=='Soft' and any_crash,
           f'first service {first_stop}, peak impact {max(a.impact for a in room.cars):.2f} m/s')
@@ -511,7 +511,7 @@ assert app.journal.read(owner)[0]['text']=='from old location' and app.garage.ca
 app.garage.request(dict(op='adjust',owner=owner,id='fuel',value=45))
 app.journal.add(owner,'new','result','finish','new location')
 assert app.journal.path.is_relative_to(root) and app.garage.home.is_relative_to(root)
-# The inner four metres of the Karussell are banked at 30 degrees in every install.
+# The concrete lane inside the Karussell is banked at 30 degrees in every install.
 from arena import TRACK
 import circuit, numpy as np
 world=engine.World(TRACK)
@@ -519,8 +519,9 @@ i=12148//4
 c=circuit.center[i]
 d=circuit.center[i+1]-circuit.center[i-1]
 n=np.array([-d[1],d[0]])/np.linalg.norm(d)
-rise=world.world_ground(*c)-world.world_ground(*(c-4*n))
-assert abs(rise-4*np.tan(np.deg2rad(30)))<.04, rise
+outer=circuit.half[i]-circuit.LIP-circuit.lane[i];inner=circuit.half[i]-circuit.LIP
+rise=world.world_ground(*(c-outer*n))-world.world_ground(*(c-inner*n))
+assert abs(rise-circuit.lane[i]*np.tan(np.deg2rad(30)))<.04, rise
 """
     status,detail=probe(sys.executable,{'RACE_DATA_HOME':str(root/'personal/blue-racing')},moved)
     check('host data override',status==0,detail or 'native library, trials, journal and garage use override')

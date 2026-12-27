@@ -80,6 +80,12 @@ class Crash(unittest.TestCase):
                 rate=damage.EXPOSED[damage.kind_of(i)][0];used.append(more*rate*A.VARIANT[i,car.variant[i]]['mass']);self.assertLessEqual(amount,1.0001);dent(i,mode,amount,more,*x)
             car.dent=count;left=car.crush((1.1,.35,2.33),energy)
             self.assertLess(left,20);self.assertLessEqual(sum(used),energy);self.assertGreater(sum(used),.8*energy)      # the rest went into parts that sprang back
+    def test_road_under_the_car(self):
+        """The same blow in the same place: the road reaches the splitter or the floor, never the glass or a wheel arch."""
+        for point in ([-.08,.2,-.1],[1.03,.13,1.67]):
+            for energy in (1000.,20e3):
+                car=A.Assembly();car.damage(dict(impacts=[dict(point=point,energy=energy,under=True)]))
+                self.assertTrue(car.harm);self.assertLessEqual({damage.kind_of(i) for i in car.harm},damage.UNDER)
     def test_place_and_size(self):
         front=self.hit(0,.3);self.assertTrue(all(BOOK.box[i][1][2]>-.4 for i in front.harm),[i for i in front.harm]);self.assertIn('front_clam',front.harm)
         rear=self.hit(3,.3);self.assertIn('rear_clam',rear.harm);self.assertNotIn('front_clam',rear.harm)
@@ -144,7 +150,8 @@ class Repair(unittest.TestCase):
         self.assertTrue(all(t.endswith('weaker than new') for t in texts(car)))
         for i in list(car.harm):self.assertIn(i,('tub','subframe_front','subframe_rear'))
         for o in json.loads(json.dumps(r['ops'])):twin.act(o)
-        self.assertEqual(twin.state(),car.state());car.harm={};car.act(dict(op='service',scope='all'));self.assertEqual(car.state(),A.Assembly().state());self.assertEqual(outcome(car),outcome(A.Assembly()))
+        self.assertEqual(twin.state(),car.state());car.harm={};car.act(dict(op='service',scope='all'));self.assertEqual(car.state(),A.Assembly().state());self.assertLess(max(abs(x-y) for x,y in zip(car.spec()['torque_nm'],A.Assembly().spec()['torque_nm'])),.5)      # new journals and shells are a few um off
+        car.serial={};car.cache=None;self.assertEqual(outcome(car),outcome(A.Assembly()))
         self.assertGreater(len(r['work']),25);self.assertGreater(r['seconds'],300);self.assertIn('Tyre, front left: new part fitted',[w['text'] for w in r['work']]);self.assertEqual(car.act(dict(op='service'))['work'],[])
     def test_pit_stop(self):
         car=A.Assembly();car.damage(dict(wear=[.5]*4));r=car.act(dict(op='service',scope='wheels'));self.assertEqual(len(r['work']),4);self.assertEqual(car.state(),A.Assembly().state())
@@ -200,7 +207,7 @@ class Builds(unittest.TestCase):
         s=made['drift'].spec();self.assertGreater(s['rack_max'][0],b['rack_max'][0]+.014);self.assertGreater(s['diff_preload'][0],2000);self.assertEqual((s['tc_on'],s['esc_gain']),([0.],[0.]));self.assertGreater(s['tyre_mu'][0],s['tyre_mu'][2]);self.assertLess(made['drift'].inspect()['sheet']['camber'][0],-3.4)
         s,h=made['wet'].spec(),made['wet'].inspect()['sheet'];self.assertGreater(s['tyre_tread'][0],b['tyre_tread'][0]);self.assertLess(h['frequency'][0],sheet['frequency'][0]-.2);self.assertLess(s['throttle_map'][1],b['throttle_map'][1]);self.assertLess(h['brake_front'],sheet['brake_front'])
         for n,car in made.items():
-            for t in car.inspect()['sheet']['toe'][2:]:self.assertTrue((-.05 if n=='qualifying' else -.01)<t<.4,(n,t))      # no toe-out behind; the qualifying order has 0.04 degrees, and says so
+            for t in car.inspect()['sheet']['toe'][2:]:self.assertTrue(-.01<t<.4,(n,t))      # no toe-out behind
         # From one build to another, and from a wreck.
         car=made['drift'];car.act(dict(op='build',id='wet'));self.assertEqual(car.state(),made['wet'].state())
         with self.assertRaises(ValueError):car.act(dict(op='build',id='banana'))

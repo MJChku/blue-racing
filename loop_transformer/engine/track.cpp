@@ -14,9 +14,10 @@ static inline double roughness_sine(double phase){
  const auto& p=phases.p[unsigned(int(k))&255u];
  return p.sin*(1+x*(-.5+x*(1./24.-x/720)))+p.cos*(d+d*x*(-1./6+x*(1./120.-x/5040)));
 }
-Track::Track(const double* data,int n,const double* surface):course(surface!=nullptr),stations(n){
+Track::Track(const double* data,int n,const double* surface,const double* width):course(surface!=nullptr),stations(n){
  for(int i=0;i<n;i++){auto& a=stations[i];const double* p=data+5*i;
-  a.p={p[0],p[2],p[1]};a.bend=p[3];if(surface){a.line=surface[2*i];a.bank=surface[2*i+1];}}
+  a.p={p[0],p[2],p[1]};a.bend=p[3];if(surface){a.line=surface[2*i];a.bank=surface[2*i+1];}
+  if(width){const double* w=width+4*i;a.half=w[0];a.rail[0]=w[1];a.rail[1]=w[2];a.lane=w[3];}}
  for(int i=0;i<n;i++){
   V prev=stations[(i+n-1)%n].p,next=stations[(i+1)%n].p;
   V d=next-prev;d.y=0;stations[i].t=unit(d);
@@ -43,6 +44,8 @@ Road Track::at(double s)const{
  r.p=a.p+(a.h1+(a.h2+a.h3*t)*t)*t;r.ahead=unit(a.t*(1-t)+b.t*t);
  if(course){r.course=true;r.line=a.line+t*(b.line-a.line);r.bank=a.bank+t*(b.bank-a.bank);
   r.bank_grade=(b.bank-a.bank)/a.d;r.kerb=std::abs(a.bend)>=.0075;}
+ r.half=a.half+t*(b.half-a.half);const double per=.25*a.inv_scale;r.half_grade=(b.half-a.half)*per;r.lane=a.lane;
+ for(int k=0;k<2;k++){r.rail[k]=a.rail[k]+t*(b.rail[k]-a.rail[k]);r.rail_grade[k]=(b.rail[k]-a.rail[k])*per;}
  r.left={r.ahead.z,0,-r.ahead.x};r.scale=a.d/4;r.inv_scale=a.inv_scale;r.slope=a.slope;
  r.normal=(V{0,1,0}-r.ahead*a.slope)*a.normal_y;r.bend=a.bend+(b.bend-a.bend)*t;
  return r;
@@ -74,17 +77,22 @@ static const Station& profile_segment(const Road& r,double ahead,double& t){
 static double profile_height(const Road& r,double advance){
  double t;const auto& a=profile_segment(r,advance,t);return a.p.y+t*a.h1.y;
 }
-// Mesh in race/world.js. At the outer edge the block drops to the soil.
-static constexpr double edges[]={5.95,6.18,6.62,6.98,7.06},levels[]={.028,.060,.072,.045,-.050};
+// Mesh in race/world.js, measured from the edge of the tarmac. At the outer edge the block drops to the soil.
+static constexpr double edges[]={-.05,.18,.62,.98,1.06},levels[]={.028,.060,.072,.045,-.050};
 static double kerb_profile(double y,double& gradient){
  int i=y<edges[1]?0:y<edges[2]?1:y<edges[3]?2:3;
  gradient=(levels[i+1]-levels[i])/(edges[i+1]-edges[i]);
  return levels[i]+gradient*(y-edges[i]);
 }
-static double bank_arm(double bank,double right){return clip(std::copysign(1.,bank)*right,-5.5,0.);}
+// The banked concrete lane begins a lip inside the low edge of the tarmac. Above it the road is level.
+static constexpr double lip=.7;
+static double bank_arm(const Road& r,double advance,double bank,double right,bool& slab){
+ double foot=lip-r.half-advance*r.half_grade,x=std::copysign(1.,bank)*right-foot;
+ slab=x>0 && x<r.lane;return clip(x,0.,r.lane)-r.lane;
+}
 static double camber_height(const Road& r,double advance,double right){
- double crossfall=r.bank+advance*r.bank_grade;
- return std::abs(crossfall)*bank_arm(crossfall,right);
+ double crossfall=r.bank+advance*r.bank_grade;if(crossfall==0)return 0;
+ bool slab;return std::abs(crossfall)*bank_arm(r,advance,crossfall,right,slab);
 }
 V surface_normal(const Road& r,V point){
  if(!r.profile && !r.course)return r.normal;
@@ -92,11 +100,12 @@ V surface_normal(const Road& r,V point){
  if(r.profile){double t;const auto& seg=profile_segment(r,along,t);slope=seg.slope;ny=seg.normal_y;}
  if(r.course){
   double right=-dot(point-r.p,r.left),y=std::abs(right),b=r.bank+along*r.bank_grade;
-  if(b!=0){double arm=bank_arm(b,right);across=arm<0 && arm>-5.5?b:0;
-   slope+=arm*std::copysign(1.,b)*r.bank_grade;}
-  if(r.kerb && y>=edges[0] && y<edges[4]){
-   double k;kerb_profile(y,k);across+=k*std::copysign(1.,right);
-  }else if(y<6)across-=.07*right/36;
+  double half=r.half+along*r.half_grade;
+  if(b!=0){bool slab;double arm=bank_arm(r,along,b,right,slab);across=slab?b:0;
+   slope+=arm*std::copysign(1.,b)*r.bank_grade+(slab?std::abs(b)*r.half_grade:0.);}
+  if(r.kerb && y-half>=edges[0] && y-half<edges[4]){
+   double k;kerb_profile(y-half,k);across+=k*std::copysign(1.,right);
+  }else if(y<half)across-=.07*right/(half*half); // the crown's grade along a widening road is below .0005
  }
  V n=V{0,1,0}-r.ahead*slope+r.left*across;
  if(!r.course)return n*ny;
@@ -110,20 +119,20 @@ double terrain(const Road& r,V p,int& surface,bool flat){
  if(flat){surface=0;return 0;}
  V delta=p-r.p;double u=dot(delta,r.ahead);
  double off=std::abs(dot(delta,r.left)),s=r.s+u*r.inv_scale;
- double height=r.p.y+u*r.slope;
+ double height=r.p.y+u*r.slope,half=r.half+u*r.half_grade;
  if(r.profile)height=profile_height(r,u);
  if(r.course){
   double right=-dot(delta,r.left);height+=camber_height(r,u,right);
-  if(r.bank>.05 && right<0 && right>-5.5)
+  if(bool slab=false;r.bank>.05 && (bank_arm(r,u,r.bank,right,slab),slab))
    height-=.002*std::max(0.,1-std::abs(std::remainder(s,3.))/.035);
-  if(r.kerb && off>=edges[0] && off<edges[4]){
+  if(r.kerb && off-half>=edges[0] && off-half<edges[4]){
    surface=1;double k;
    double joint=std::max(0.,1-std::abs(std::remainder(s,1.5))/.045);
-   return height+kerb_profile(off,k)-.003*joint;
+   return height+kerb_profile(off-half,k)-.003*joint;
   }
-  if(off<=6){surface=0;height+=.035*(1-off*off/36);}
+  if(off<=half){surface=0;height+=.035*(1-off*off/(half*half));}
   else {surface=2;return height-.04+.006*roughness_sine(s*1.8+off);}
- }else surface=off<=6?0:(off<6.9 && std::abs(r.bend)>.0075?1:2);
+ }else surface=off<=half?0:(off<half+.9 && std::abs(r.bend)>.0075?1:2);
  if(surface==1)return height+.024*(1-std::cos(2*pi*s/.82));
  if(surface==2)return height-.024+.006*roughness_sine(s*1.8+off);
  return height+.0009*roughness_sine(1.31*s+.3*off)+.00045*roughness_sine(3.64*s-.7*off);
@@ -135,7 +144,7 @@ double patch_height(const Road& r,V p,V dx,V dz,int& surface,bool plate){
  double lateral=dot(offset,r.left),width=std::abs(x)+std::abs(z);
  double centre=dot(offset,r.ahead),u=r.frac+centre*(.25*r.inv_scale),along=0;
  if(r.profile)along=(std::abs(ax)+std::abs(az))*(.25*r.inv_scale);
- if(std::abs(lateral)>width && std::abs(lateral)+width<=(r.course && r.kerb?edges[0]:6) &&
+ if(std::abs(lateral)>width && std::abs(lateral)+width<=r.half+centre*r.half_grade-.01+(r.course && r.kerb?edges[0]:0.) &&
     (!r.course || (r.bank==0 && r.bank_grade==0)) &&
     (!r.profile || std::floor(u-along)==std::floor(u+along))){
   // The four affine phases average to sin(centre)*cos(dx)*cos(dz).
@@ -145,7 +154,7 @@ double patch_height(const Road& r,V p,V dx,V dz,int& surface,bool plate){
    double x=a*a;return 1+x*(-.5+x*(1./24.-x/720));};
   double h=r.p.y+centre*r.slope;
   if(r.profile)h=profile_height(r,centre);
-  if(r.course)h+=.035*(1-(lateral*lateral+x*x+z*z)/36);
+  if(r.course){double half=r.half+centre*r.half_grade;h+=.035*(1-(lateral*lateral+x*x+z*z)/(half*half));}
   return h+.0009*roughness_sine(1.31*s+.3*off)*cosine(a1*ax+b1*x)*cosine(a1*az+b1*z)
           +.00045*roughness_sine(3.64*s-.7*off)*cosine(a2*ax+b2*x)*cosine(a2*az+b2*z);
  }

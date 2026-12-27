@@ -4,6 +4,7 @@ import {smooth,noise} from './track.js'
 import {geometry,hazy,air,AROUND} from './world.js'
 import {corner} from './effects.js'
 import {Driver} from './driver.js'
+import {signs} from './shell.js'
 import {PARTS,hotMaterial,cut,STANDARD,CORNERS,dentsOf,shoved,glaze,glassHarm} from './look.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 
@@ -35,6 +36,8 @@ export function mend(root,crease=Math.cos(.52),agree=Math.cos(.2)){
 // Panels on hinges, and the lamps and pipes drawn here by the part they belong to.
 const FLAP={hood:'front_clam',left:'door.l',right:'door.r'}
 const lampOf=(name,x,z)=>name==='Lining'?'headliner':z>0?'headlight.'+(x>0?'l':'r'):name==='Brakelight'?'rear_lights':'exhaust'
+// The model draws the dark lower trim of nose, sills and tail as one node. Each piece belongs to the part it is bolted to. y and z in model space.
+export const TRIM='BodyPanelsColor2',trimOf=(y,z)=>z>1.4?'front_clam':z<-1.3||y>.21?'rear_clam':'tub'
 // owner: node name -> part. The index of every mesh is sorted by part, and userData.ranges tells where each one is.
 export function readCar(gltf,owner){
  // Collapse the static parts to one mesh per material; keep wheels and the steering wheel movable.
@@ -53,7 +56,8 @@ export function readCar(gltf,owner){
      v.fromBufferAttribute(N,i).applyMatrix3(nm).normalize();b.n.push(v.x,v.y,v.z)
      b.u.push(U?U.getX(i):0,U?U.getY(i):0)
     }
-    if(!b.i.has(id))b.i.set(id,[]);const list=b.i.get(id);for(let i=0;i<g.index.count;i++)list.push(start+g.index.getX(i))
+    const list=k=>{if(!b.i.has(k))b.i.set(k,[]);return b.i.get(k)},I=g.index,split=id&&o.name===TRIM
+    for(let i=0;i<I.count;i+=3){const k=start+I.getX(i),l=list(split?trimOf(b.p[k*3+1],b.p[k*3+2]):id);l.push(k,start+I.getX(i+1),start+I.getX(i+2))}
    }
    for(const c of o.children)visit(c,id)
   }
@@ -136,14 +140,36 @@ function lamps(body){
   return {g,m}
  })
 }
+// What the clear coat and the flakes do to the light.
+const FINISH={
+ metallic:{metalness:.55,roughness:.31,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.15},gloss:{metalness:.05,roughness:.42,clearcoat:1,clearcoatRoughness:.02,envMapIntensity:1.1},
+ pearl:{metalness:.42,roughness:.30,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.2},satin:{metalness:.35,roughness:.46,clearcoat:.35,clearcoatRoughness:.38,envMapIntensity:1},
+ matt:{metalness:.05,roughness:.78,clearcoat:.001,clearcoatRoughness:.9,envMapIntensity:.85},vinyl:{metalness:.05,roughness:.45,clearcoat:.45,clearcoatRoughness:.16,envMapIntensity:1},
+ carbon:{metalness:.1,roughness:.40,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.1}}
+const PATTERNS=['plain','stripes','offset','split','fade','flash'],BLANK=new T.DataTexture(new Uint8Array(4),1,1);BLANK.needsUpdate=true
+// Colours look lighter under a clear coat in the sun than on a screen, so they are mixed darker.
+function tone(color){const c=new T.Color(color),h=c.getHSL({});return c.setHSL(h.h,Math.min(1,h.s*1.05),h.s<.15?h.l*.82:Math.min(h.l*.68,.42))}
 export class Livery{
  // Materials for one car. Paint, lamps and glass differ from the source file.
- constructor(color){this.grime={value:0};this.color=new T.Color(color);const h=this.color.getHSL({});this.color.setHSL(h.h,Math.min(1,h.s*1.05),h.s<.15?h.l*.82:Math.min(h.l*.68,.42));this.cache=new Map()}
+ constructor(color,paint=null){this.team=color;this.grime={value:0};this.color=tone(color);this.cache=new Map();this.uniforms={second:{value:new T.Color('#e9ebee')},style:{value:new T.Vector4()},signs:{value:BLANK},ink:{value:new T.Vector3()},span:{value:new T.Vector2()}};this.coat(paint)}
+ // Puts on the paint of a look: {base, second, finish, pattern, number, name}. Changes show at once, without a new shader.
+ coat(paint){
+  const p=paint||{},key=JSON.stringify(p);if(key===this.worn)return
+  this.worn=key;this.color.copy(tone(p.base||this.team));const u=this.uniforms,light=c=>c.r*.3+c.g*.59+c.b*.11,bare=p.finish==='carbon',ground=bare?0:light(new T.Color(p.base||this.team))
+  u.second.value.copy(tone(p.second||(ground>.35?'#17191c':'#f2f3f4')))
+  // Signs are cut from white or black film, whichever stands out from the colour they lie on, with an edge in the other: on the doors, behind them and on the tail.
+  const over=light(new T.Color(p.second||(ground>.35?'#17191c':'#f2f3f4'))),on=k=>ground+(over-ground)*k>.35?1:0,share={split:[1,1,1],fade:[.55,.93,1]}[p.pattern]||[0,0,0]
+  u.ink.value.set(...share.map(on))
+  if(u.signs.value!==BLANK)u.signs.value.dispose();const s=signs(p);u.signs.value=s||BLANK;if(s)u.span.value.set(...s.span)
+  u.style.value.set(PATTERNS.indexOf(p.pattern||'plain'),bare?1:p.finish==='pearl'?2:0,p.number!=null?1:0,p.name?1:0);if(this.paint){this.paint.color.copy(this.color);this.polish(p.finish)}
+  this.finish=p.finish
+ }
+ polish(finish){Object.assign(this.paint,FINISH[finish]||FINISH.metallic)}
  get(m){
   if(this.cache.has(m))return this.cache.get(m)
   const n=m.name;let out=m
   if(/^Paint 1/.test(n)){
-   out=this.paint=battered(new T.MeshPhysicalMaterial({color:this.color,metalness:.55,roughness:.31,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.15}),'paint',this.grime)
+   out=this.paint=battered(new T.MeshPhysicalMaterial({color:this.color,metalness:.55,roughness:.31,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.15}),'paint',this.grime,this.uniforms);this.polish(this.finish)
   }else if(/^Paint 2/.test(n))out=battered(new T.MeshPhysicalMaterial({color:'#08090a',metalness:0,roughness:.45,clearcoat:.35,clearcoatRoughness:.2}),'carbon',this.grime)
   else if(/^Glass/.test(n))out=this.glass=cracked(new T.MeshPhysicalMaterial({color:'#0a0e12',metalness:0,roughness:.02,transparent:true,opacity:.42,envMapIntensity:1.5,side:T.DoubleSide,depthWrite:false}))
   else if(/^Brakelight/.test(n)){out=this.brake=new T.MeshStandardMaterial({color:'#200',emissive:'#ff1408',emissiveIntensity:1.4,side:T.DoubleSide})}
@@ -204,9 +230,48 @@ const marked=(m,key,edit)=>{
  }
  hazy(m);m.customProgramCacheKey=()=>'marked '+key;return m
 }
+// Pattern and signs, placed on the car in metres: vPaint is the point on the undamaged car where the garage draws parts one by one.
+const LIVERY=`
+uniform vec3 second,ink;uniform vec2 span;uniform vec4 style;float film_=0.;uniform sampler2D signs;varying vec3 vPaint,vSide;
+float weft(vec3 p,vec3 n){vec3 a=abs(n);vec2 q=(a.x>=a.y&&a.x>=a.z?p.zy:a.y>=a.z?p.xz:p.xy)*200.,c=floor(q),f=fract(q)-.5;float w=max(length(fwidth(q)),0.),over=step(2.,mod(c.x+c.y,4.));
+ return mix(.62,mix(.55+.45*cos(f.x*2.6),.22+.30*cos(f.y*2.6),over),smoothstep(1.1,.35,w));}
+float within(float d){return smoothstep(-.5,.5,d/max(fwidth(d),1e-5));}
+// d: metres right and up from the middle of the sign. The canvas is 'tall' metres high, and the sign sits at height v0 between low and high.
+vec4 sign_(vec3 at,vec2 d,float tall,float v0,float low,float high){vec2 uv=vec2(.5+d.x/tall*.75,v0+d.y/tall),e=step(vec2(0.,low),uv)*step(uv,vec2(1.,high));return texture2D(signs,uv)*e.x*e.y;}
+// Narrow stripes stop around a sign: 1 inside its frame.
+float frame(vec2 d,float tall,float w,float h){vec2 q=vec2(w*tall/.75*1.,h*tall)-abs(d);return within(min(q.x,q.y));}
+vec3 livery(vec3 base,vec3 at,vec3 n,float facing){
+ float k=style.x,s=0.;vec3 c=base;
+ if(style.y>.5&&style.y<1.5)c=vec3(.017,.018,.020)*(.35+1.5*weft(at,n));
+ if(style.y>1.5){float g=1.-clamp(facing,0.,1.);c=mix(c,mix(c.brg*1.15+.03,second,.45),.75*g*g)+c*.10*(1.-g);}
+ float side=smoothstep(.62,.80,abs(at.x));
+ if(k>.5&&k<1.5)s=within(.092-abs(abs(at.x)-.155));
+ else if(k>1.5&&k<2.5)s=within(.12-abs(at.x-.34));
+ else if(k>2.5&&k<3.5)s=within(.10-(at.z-(at.y-.5)*.75));
+ else if(k>3.5&&k<4.5)s=smoothstep(1.7,-1.6,at.z+.10*sin(at.y*4.));
+ else if(k>4.5)s=side*step(.35,abs(n.x))*within(.012+.052*clamp((1.75-at.z)/3.4,0.,1.)-abs(at.y-.665-.035*at.z));
+ // Signs: the number on the doors, the name behind them and on the tail. They run to the right for whoever stands in front of the panel.
+ vec4 m=vec4(0.);float dark=0.,gap=0.;bool band=k>.5&&k<2.5||k>4.5;
+ if(style.z+style.w>.5){
+  float l=sign(at.x);vec2 d;
+  if(abs(n.x)>.4&&abs(at.x)>.8){
+   if(style.z>.5&&at.z>-.62){d=vec2(-l*(at.z+.06),at.y-.705);m=sign_(at,d,.50,.651,.34,1.);dark=ink.x;gap=frame(d,.50,span.x,.22);}
+   if(style.w>.5&&at.z<-.62){d=vec2(-l*(at.z+1.30),at.y-.885);m=sign_(at,d,.36,.161,0.,.33);dark=ink.y;gap=frame(d,.36,span.y,.125);}
+  }
+  if(n.z<-.35&&style.w>.5){d=vec2(-at.x,at.y-.660);m=sign_(at,d,.62,.161,0.,.33);dark=ink.z;gap=frame(d,.62,span.y,.125);}
+ }
+ c=mix(c,second,band?s*(1.-gap):s);
+ vec3 black=vec3(.003),white=vec3(.80,.82,.84);
+ c=mix(c,mix(black,white,dark),m.g);c=mix(c,mix(white,black,dark),m.r);film_=max(m.r,m.g);
+ return c;
+}`
 // Scraped paint: long scratches first, then primer, then bare torn material. Earth thrown up by the wheels dries on the lower body.
-function battered(m,kind,grime){return marked(m,kind,s=>{
+function battered(m,kind,grime,look=null){return marked(m,kind,s=>{
  s.uniforms.grime=grime
+ if(look){
+  Object.assign(s.uniforms,look)
+  s.vertexShader=s.vertexShader.replace('varying vec3 vSpot;','varying vec3 vSpot,vPaint,vSide;\n#ifdef USE_BATCHING\nattribute vec3 spot;\n#endif').replace('vSpot=position;','vSpot=position;vSide=normal;\n#ifdef USE_BATCHING\nvPaint=spot;\n#else\nvPaint=position;\n#endif')
+ }
  s.fragmentShader=s.fragmentShader.replace('void main() {','uniform float grime;float soil=0.;'+AROUND+'\nvoid main() {').replace('#include <color_fragment>',`#include <color_fragment>
 float scrape=0.;if(vHarm>.01){vec3 p=vSpot;float grain=.55*n1(p.zy*vec2(2.,95.))+.30*n1(p.zy*vec2(5.,260.)+p.x*3.)+.15*n1(p.xz*40.),flake=n1(p.zy*26.+p.x*17.)*.6+n1(p.zy*70.)*.4;
 scrape=smoothstep(.0,.10,vHarm-grain*.62-.03);float bare=smoothstep(.0,.08,vHarm-flake*.85-.42);
@@ -220,6 +285,10 @@ soil=clamp(grime*(.80*film+.40*thrown)+.85*smoothstep(.60,.36,flecks+.62-grime*(
 #if defined(USE_CLEARCOAT)&&defined(USE_FOG)
 if(nearRoad.w>.5)clearcoatRadiance=around(clearcoatRadiance,cameraPosition+vHaze,inverseTransformDirection(reflect(-geometryViewDir,geometryClearcoatNormal),viewMatrix),material.clearcoatRoughness);
 #endif`)
+ // Last, so that it stands before the scrapes and the dirt: those go through the pattern and the signs.
+ if(look)s.fragmentShader=s.fragmentShader.replace('void main() {',LIVERY+'\nvoid main() {').replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=livery(diffuseColor.rgb,vPaint,normalize(vSide),abs(dot(normalize(vNormal),normalize(vViewPosition))));')
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.62,film_);').replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-film_;')
+   .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\nmaterial.clearcoat*=1.-.94*film_;')
 })}
 // Laminated glass stays in place and clear: cracks run out from the blow, broken rings join them, and only the centre is crushed white.
 // `web` is the place on the pane as seen from the blow, in metres. Above 1.5 the pane was tempered glass, which is gone at once.
@@ -296,7 +365,7 @@ const wheelJoint=j=>j>=48&&j<56?(j-48)%4:-1   // wheel and hub joints of joints.
 export class RaceCar{
  constructor(rooms,color,look=STANDARD){
   this.root=new T.Group();this.tilt=new T.Group();this.root.add(this.tilt);this.root.rotation.order=this.tilt.rotation.order='YXZ'
-  this.rooms=rooms;this.look=look;this.livery=new Livery(color);this.spin=[0,0,0,0];this.off=[false,false,false,false];this.loose=[false,false,false,false]
+  this.rooms=rooms;this.look=look;this.livery=new Livery(color,look.paint);this.spin=[0,0,0,0];this.off=[false,false,false,false];this.loose=[false,false,false,false]
   this.fresh();this.models=rooms.kits.map((k,i)=>this.assemble(k,!i))
   this.felt={right:0,ahead:0,vx:0,vz:0};this.free=[];this.adrift=new Map()
   const shade=this.shade=new T.Mesh(RaceCar.shadowShape,RaceCar.shadowPaint);shade.position.set(0,.05,.09);shade.rotation.x=-Math.PI/2;shade.renderOrder=1;this.root.add(shade)
@@ -332,8 +401,8 @@ export class RaceCar{
  // Put on another look. A race takes parts off the car as it is; anything else builds the car anew.
  dress(look,at,state,racing){
   const old=this.look;if(look===old)return
-  this.look=look
-  const plain=l=>JSON.stringify([l.variant,l.set]),worse=(i,h)=>look.off.includes(i)||look.harm[i]&&look.harm[i][1]>=h[1]
+  this.look=look;this.livery.coat(look.paint)
+  const plain=l=>JSON.stringify([l.variant,l.set,l.paint?.rims,l.paint?.calipers]),worse=(i,h)=>look.off.includes(i)||look.harm[i]&&look.harm[i][1]>=h[1]
   if(!racing||plain(old)!==plain(look)||!old.off.every(i=>look.off.includes(i))||!Object.entries(old.harm).every(([i,h])=>worse(i,h))){this.rebuild();return}
   const gone=look.off.filter(i=>!old.off.includes(i));if(gone.length)this.tear(gone,at,state)
   for(const id in look.harm)if(glassHarm(id,look.harm[id])!==glassHarm(id,old.harm[id]))for(const m of this.models)for(const p of m.panels)if(/^Glass/.test(p.userData.kind)&&p.geometry.userData.ranges.has(id)){if(p.geometry===p.userData.source)p.geometry=own(p.geometry);glaze(p.geometry,id,glassHarm(id,look.harm[id]),this.blows)}
@@ -388,7 +457,7 @@ export class RaceCar{
  // What the people inside feel, m/s² to the right and forward. A hard knock can fall between two states,
  // so a sudden change of velocity counts as well.
  feel(state,at,dt){
-  const h=Math.atan2(at.tz,at.tx)+state.yaw,w=h+(state.slip||0),vx=Math.cos(w)*state.v,vz=Math.sin(w)*state.v,f=this.felt
+  const h=Math.atan2(at.tz,at.tx)+state.yaw,vx=state.vx,vz=state.vz,f=this.felt
   f.right=state.ay??state.roll??0;f.ahead=state.ax??state.pitch??0
   const gx=vx-f.vx,gz=vz-f.vz,jump=Math.sqrt(gx*gx+gz*gz);f.vx=vx;f.vz=vz
   if(jump>Math.max(.9,45*dt)&&jump<45&&dt>0){const k=Math.min(1/dt,400/jump);f.ahead=(gx*Math.cos(h)+gz*Math.sin(h))*k;f.right=(gz*Math.cos(h)-gx*Math.sin(h))*k}
@@ -399,7 +468,7 @@ export class RaceCar{
   this.rel=rel;this.models[0].g.visible=near;this.models[1].g.visible=!near;this.v=state.v
   if(pose){
    // The chassis origin is on the ground plane midway between the axles.
-   r.rotation.order='XYZ';r.quaternion.set(pose[4],pose[5],pose[6],pose[3]).normalize();r.position.set(pose[0],pose[1],pose[2])
+   r.rotation.order='XYZ';r.quaternion.set(pose[4],pose[5],pose[6],pose[3]).normalize();r.position.set(pose[0],pose[1]+(state.lift||0),pose[2])   // lift: on the jacks of the crew
    this.tilt.rotation.set(0,0,0)
   }else{
    r.rotation.order='YXZ';r.position.set(at.x,at.y+.03,at.z);r.rotation.set(-Math.atan(at.slope),Math.atan2(at.tx,at.tz)-state.yaw,0)
@@ -417,8 +486,8 @@ export class RaceCar{
     const k=i*3,q=12+i*4,mid=m.kit.mid,low=m.kit.low
     w.steer.position.set(rel[k],rel[k+1]+low,rel[k+2]+mid);w.steer.quaternion.set(rel[q+1],rel[q+2],rel[q+3],rel[q]).normalize()
    }else{const b=bent(i),f=b>.35?b:0;w.steer.position.copy(w.home);const s=i%2?1:-1,stand=state.stance,tilt=(stand?.camber?.[i]||0)/57.3,toe=(stand?.toe?.[i]||0)/57.3;w.steer.rotation.set(0,(i<2?-clamp(state.steering,-.6,.6):0)-s*.35*f+s*toe,s*.25*f+s*tilt,'YXZ')}
-   const T_=state.discs?.[i],e=T_>480?clamp((T_-480)/420,0,1):0
-   if(near&&w.disc&&(e||w.hot)){if(!w.hot)w.disc.material=w.hot=hotMaterial();w.hot.heat.setRGB(1.5*e*Math.sqrt(e),.24*e*e*e,.012*e*e*e)}   // dull red at 550 °C, orange near 850
+   const T_=state.discs?.[i],e=T_>480?clamp((T_-480)/420,0,1):0,earth=state.soil_cover?.[i]||0
+   if(near&&w.disc&&(e||earth>.02||w.hot)){if(!w.hot)w.disc.material=w.hot=hotMaterial();w.hot.heat.setRGB(1.5*e*Math.sqrt(e),.24*e*e*e,.012*e*e*e);w.hot.soil.value=earth}   // dull red at 550 °C, orange near 850
   }
   if(m.column)m.column.rotation.y=(m.driver?m.driver.level:.26)-clamp(state.steering*5.5,-2.3,2.3)
   if(m.driver&&distance<22)m.driver.pose(state,dt,RaceCar.calm,this.felt)
@@ -428,7 +497,7 @@ export class RaceCar{
   this.wear(state,dt);this.swing(state,dt,at)
   // Wheels beside the road throw earth and grass on the body; rain washes it off slowly.
   const soil=this.livery.grime,wide=state.surface?state.surface.reduce((n,x)=>n+(x>=1.5?1:0),0):state.offroad||0
-  if(wide)soil.value=Math.min(1,soil.value+dt*wide*Math.min(1,state.v/20)*.16);else if(soil.value)soil.value=Math.max(0,soil.value-dt*air.wet.value.z*.012)
+  if(wide)soil.value=Math.min(1,soil.value+dt*wide*Math.min(1,state.go/20)*.16);else if(soil.value)soil.value=Math.max(0,soil.value-dt*air.wet.value.z*.012)
  }
  // A contact reported by the engine: keep it as a blow in model space.
  strike(point,closing,impulse,other,at,hit){
@@ -499,16 +568,16 @@ export class RaceCar{
  }
  // Puts a panel and what is bolted to it on a hinge.
  hang(k){
-  const m=this.models[0],id=FLAP[k],ids=this.rooms.hanging(id,new Set([...this.rooms.parts.keys()].filter(i=>/^(vents|canard|headlight|window|mirror)/.test(i)))),meshes=this.take(m,ids);if(!meshes.length)return null
+  const m=this.models[0],id=FLAP[k],ids=this.rooms.hanging(id,new Set([...this.rooms.parts.keys()].filter(i=>/^(vents|canard|headlight|window|mirror|arch)/.test(i)))),meshes=this.take(m,ids);if(!meshes.length)return null
   const box=new T.Box3(),pivot=new T.Group(),inner=new T.Group();for(const p of meshes){p.geometry.computeBoundingBox();box.union(p.geometry.boundingBox);inner.add(p)}
   const hinge=k==='hood'?new T.Vector3(0,box.max.y,box.min.z):new T.Vector3(k==='left'?box.max.x-.12:box.min.x+.12,box.min.y,box.max.z-.05)
   pivot.position.copy(hinge);inner.position.copy(hinge).negate();pivot.add(inner);pivot.userData.flap=true;m.body.add(pivot);m.panels.push(...meshes);return this.flap[k]={pivot,angle:.03,rate:0}
  }
  // A part that has come away keeps the speed it had and falls under gravity. The server's own free bodies replace it when it sends them.
  release(object,at,state){
-  const scene=this.root.parent,v=state.v;if(!scene)return
-  scene.attach(object);const c=Math.cos(state.yaw),s=Math.sin(state.yaw),fx=at.tx*c-at.tz*s,fz=at.tz*c+at.tx*s
-  this.free.push({object,v:new T.Vector3(fx*v*.82,2.2,fz*v*.82),w:new T.Vector3(1.6,.9,2.1),floor:at.y,slope:[at.slope*at.tx-(at.cross||0)*at.tz,at.slope*at.tz+(at.cross||0)*at.tx],from:[at.x,at.z],rest:false});return this.free.at(-1)
+  const scene=this.root.parent;if(!scene)return
+  scene.attach(object)
+  this.free.push({object,v:new T.Vector3((state.vx||0)*.82,2.2,(state.vz||0)*.82),w:new T.Vector3(1.6,.9,2.1),floor:at.y,slope:[at.slope*at.tx-(at.cross||0)*at.tz,at.slope*at.tz+(at.cross||0)*at.tx],from:[at.x,at.z],rest:false});return this.free.at(-1)
  }
  shed(joint){
   // With wheel positions from the engine a loose wheel already moves on its own.
@@ -518,11 +587,11 @@ export class RaceCar{
   for(const p of w.spin.children){const m=new T.Mesh(p.geometry,p.material);m.castShadow=true;copy.add(m)}
   if(!this.root.parent)return
   this.root.parent.add(copy);const f=this.last;if(!f)return
-  this.free.push({object:copy,v:new T.Vector3(f.fx*f.v,1.8,f.fz*f.v),w:new T.Vector3(f.v/.343*.6,0,0),floor:f.y+.30,slope:[0,0],from:[0,0],rest:false,round:true})
+  this.free.push({object:copy,v:new T.Vector3(f.vx,1.8,f.vz),w:new T.Vector3(f.go/.343*.6,0,0),floor:f.y+.30,slope:[0,0],from:[0,0],rest:false,round:true})
  }
  // Parts lying around, moved by gravity and friction until they rest.
  drift(dt,at,state){
-  const c=Math.cos(state.yaw),s=Math.sin(state.yaw);const l=this.last||={};l.v=state.v;l.y=at.y;l.fx=at.tx*c-at.tz*s;l.fz=at.tz*c+at.tx*s
+  const l=this.last||={};l.go=state.go;l.y=at.y;l.vx=state.vx;l.vz=state.vz
   for(const b of this.free){
    if(b.rest)continue
    const o=b.object,p=o.position;b.v.y-=9.81*dt;p.addScaledVector(b.v,dt)
@@ -578,12 +647,28 @@ export class Dash{
 }
 
 // Pose, wheels and spin between two states of the same car.
-const pool=new Map(),TURNS=[['pose',[3]],['wheels',[12,16,20,24]]]
-export function between(o,a,b,t){
+const pool=new Map(),TURNS=[['pose',[3]],['wheels',[12,16,20,24]]],turned=x=>Math.atan2(Math.sin(x),Math.cos(x))
+const nose=p=>Math.atan2(1-2*(p[4]*p[4]+p[5]*p[5]),2*(p[4]*p[6]+p[3]*p[5]))
+// How the car really moves. `v` is only its speed along the nose and is 0 for a car that slides backwards, so this comes from the engine's poses.
+// Adds vx and vz in m/s, their size `go`, the turning speed `turn` in rad/s and `drift`, the angle from the nose to the path. Both are positive to the right.
+function motion(o,a,b,t,dt){
+ if(!b.way&&dt>.001&&a.pose?.length>6&&b.pose?.length>6){
+  const x=(b.pose[0]-a.pose[0])/dt,z=(b.pose[2]-a.pose[2])/dt;b.way=Math.hypot(x,z)<140?[x,z,turned(nose(b.pose)-nose(a.pose))/dt]:null   // a car that was put elsewhere did not drive there
+ }
+ const A=a.way||b.way,B=b.way;o.way=B||null;if(!B)return
+ o.vx=A[0]+(B[0]-A[0])*t;o.vz=A[1]+(B[1]-A[1])*t;o.turn=A[2]+(B[2]-A[2])*t;o.go=Math.hypot(o.vx,o.vz);o.drift=o.go>1?turned(Math.atan2(o.vz,o.vx)-nose(o.pose)):0
+}
+// The same from speed and slip angle, for a state without a pose.
+export function heads(c,at){
+ const h=Math.atan2(at.tz,at.tx)+(c.yaw||0),v=c.v||0,side=Math.tan(clamp(c.slip||0,-1.5,1.5))*Math.max(v,3)
+ c.vx=Math.cos(h)*v-Math.sin(h)*side;c.vz=Math.sin(h)*v+Math.cos(h)*side;c.turn=0;c.go=Math.hypot(v,side);c.drift=c.go>1?Math.atan2(side,v):0
+}
+export function between(o,a,b,t,dt=0){
  let mine=pool.get(o.id);if(!mine)pool.set(o.id,mine={pose:[],wheels:[]})
  for(const [k,at] of TURNS){
   const A=a[k],B=b[k];if(!A||!B||A.length!==B.length)continue
   const out=o[k]=mine[k],flat=at[0];for(let i=0;i<flat;i++)out[i]=A[i]+(B[i]-A[i])*t
   for(const q of at){let d=0;for(let i=q;i<q+4;i++)d+=A[i]*B[i];const s=d<0?-1:1;for(let i=q;i<q+4;i++)out[i]=A[i]*s*(1-t)+B[i]*t}
  }
+ motion(o,a,b,t,dt)
 }
