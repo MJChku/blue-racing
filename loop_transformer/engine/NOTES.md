@@ -667,3 +667,24 @@ Quantities that follow from the layout (90 degree V8, 4 camshafts, 4 valves, 5 m
 In all the engine group has 538 parts and 241 screws, 779 pieces. Turbochargers, manifolds and cooling are counted in their own groups. For comparison: Bentley gives more than 700 parts and 26 hours for its twin-turbo V8 (EngineLabs; the text does not say whether screws are counted). Bugatti names more than 1,800 bolted joints for the final assembly of a Chiron, 1,068 with a documented torque. An ordinary car is often said to have about 30,000 parts, a rough figure without a primary source.
 
 Putting the engine together from new parts takes 538 parts, 241 screws with 2,177 turns (8,708 strokes of a quarter turn with a ratchet), 62 tightenings more for the rounds on the heads, and about 44 shims, shells and rings to choose or file. The whole car: 814 parts, 1,161 screws, 10,715 turns, 42,860 strokes. There are 142 different measurements to take. These are counts of what the simulation needs. Real assembly has more steps, cleaning and oiling among them.
+
+## Wind tunnel
+
+**Balance.** `tunnel.cpp` holds the car over a belt; struts fix its place and heading and leave heave, pitch and roll to the springs. A moving car in still air and a held car in moving air meet the same `Car::aero`. The standard car at 250 km/h gives 2,047 N of drag, 925 N of downforce in front and 2,307 N at the rear; driving at that speed over a flat plate it gives 2,047, 925 and 2,306 N. The engine turns nothing here, the belt drives the wheels.
+
+| Standard car, 250 km/h | Drag N | Front N | Rear N |
+|---|---|---|---|
+| As delivered | 2,047 | 925 | 2,307 |
+| Wing 4° (8° as delivered) | 2,025 | 991 | 1,919 |
+| Wing 12° | 2,076 | 859 | 2,696 |
+| Splitter reach 0 | 2,035 | 803 | 2,339 |
+| Splitter reach 4 | 2,058 | 1,049 | 2,275 |
+| Diffuser 12° | 2,061 | 909 | 2,417 |
+
+On blocks the downforce is 3,413 N at 20 mm, 3,217 N at 50 mm and 3,002 N at 90 mm. The drag stays, because the ground effect of the engine acts on lift only.
+
+**Against the track.** In one lap of the standard car on straights the drag agrees within 0.1% between 180 and 288 km/h, the median downforce within about 6%. The split over the axles does not: the share in front averages 34% on slopes steeper than 4% downhill, 27% on the level and 21% on slopes steeper than 4% uphill, against 29% in the tunnel. The cause is in `Car::aero`: where the road has no crossfall, at 5,115 of 5,208 stations, it takes the ground under every panel at the height of the road's reference point and leaves out the slope and the 35 mm crown. With a crossfall of 0.1% the same car keeps 29% on every slope from −6% to 6%. This is open, because correcting it changes every lap.
+
+**Limits of the balance.** Coefficients belong to panels, not to the shape in detail. Side force comes from the cross-flow alone. A panel that has left is gone, without air of its own.
+
+**The air for the smoke.** `airflow.cpp` uses 88 × 46 × 168 cells of 6 cm. The Reynolds number is about 3,400 by the length of the car, against 20 million in reality. If a shape makes the calculation blow up, it runs again with air four times as thick. Wings and splitter are one or two cells thick, slanted skin is a staircase, the gap under the floor is about one cell, and the car fills about 13% of the section. For the standard car the calculation gives a drag area of 3.2 m² against 0.71 m² on the balance, and a lift area of 1.9 m² upwards against 1.12 m² downwards. In a wider tunnel it is 2.7 m². After longer time it is 3.4 m² of drag area and 2.9 m² of lift, so the picture is an early mean and not a settled one. Taking the wing off costs 0.41 m² of downforce on the balance; the coarse air misses it and shows 0.06 m² less lift. No force of the car, no number on the balance and no advice of the agent comes from it.

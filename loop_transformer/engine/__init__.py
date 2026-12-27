@@ -29,12 +29,12 @@ def _layout(data):
 
 
 _schemas = {HERE / (name+'.def'): (HERE / (name+'.def')).read_bytes()
-            for name in ('spec', 'state', 'joints', 'measure', 'cylinder', 'cylinder_out', 'bearing', 'bearing_out', 'oil', 'oil_out')}
-SPEC, STATE, JOINTS, MEASURE, CYLINDER, CYLINDER_OUT, BEARING, BEARING_OUT, OIL, OIL_OUT = map(_layout, _schemas.values())
+            for name in ('spec', 'state', 'joints', 'measure', 'cylinder', 'cylinder_out', 'bearing', 'bearing_out', 'oil', 'oil_out', 'tunnel')}
+SPEC, STATE, JOINTS, MEASURE, CYLINDER, CYLINDER_OUT, BEARING, BEARING_OUT, OIL, OIL_OUT, TUNNEL = map(_layout, _schemas.values())
 
 
 # ABI layouts have fixed widths for the lifetime of this loaded library.
-_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE,CYLINDER,CYLINDER_OUT,BEARING,BEARING_OUT,OIL,OIL_OUT)}
+_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE,CYLINDER,CYLINDER_OUT,BEARING,BEARING_OUT,OIL,OIL_OUT,TUNNEL)}
 
 def size(layout):
     count=_widths.get(id(layout))
@@ -120,6 +120,8 @@ def _build():
     if sys.platform == 'darwin':
         # Target the running interpreter, including x86_64 Python under Rosetta.
         flags.extend(['-arch', platform.machine(), '-Wl,-install_name,@rpath/libblue-racing.dylib'])
+    if sys.platform == 'linux':
+        flags.append('-pthread')                 # the threads of physics/lattice.cpp, before glibc 2.34
     if linux_x86:
         try:
             cpu_info = Path('/proc/cpuinfo').read_text()
@@ -183,7 +185,7 @@ for _name, _result, _args in [
     ('car_refit_installed',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit_joints',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit',I,[V,I,P,C.c_uint,C.c_uint]), ('car_respec',None,[V,I,P]), ('car_respec_parts',I,[V,I,P,C.c_uint]), ('car_input',None,[V,I,P]), ('car_state',I,[V,I,P]),
     ('car_uprights',I,[V,I,P]), ('car_tread_bands',I,[V,I,P]), ('car_tread_marks',I,[V,I,P]),
     ('car_joints',I,[V,I,P]), ('car_joint_loads',I,[V,I,P]), ('car_joint_feedback',I,[V,I,P]), ('car_joint_clamp',I,[V,I,I,D,D]), ('car_joint',None,[V,I,I,P]), ('car_measure',I,[P,P,P]), ('car_measure_installed',I,[P,P,P,P]),
-    ('engine_cylinder',I,[P,P]),
+    ('engine_cylinder',I,[P,P]), ('car_tunnel',I,[V,I,P,D,P]), ('air_flow',I,[V,V,D,P,I,V,I,V,P]),
     ('bolt_clamp',D,[P,D]), ('bolt_torque',D,[P,D]), ('bolt_loosen',D,[P,D,D,D])]:
     _fn = getattr(_lib,_name)
     _fn.restype, _fn.argtypes = _result, _args
@@ -233,6 +235,17 @@ def bearing(**values):
 def oil(**values):
     """The oil system as built (oil.def): pressure and what reaches the bearings (oil_out.def)."""
     return _solved('oil', _row('oil', values))
+
+
+def air_flow(solid,wheels=(),yaw=0.,steps=(900,250,450),threads=0):
+    """The air around a shape on a grid (engine/airflow.cpp). solid: bytes shaped (y,x,z), 0 air, 1 body, 2.. the wheels, whose rows are
+    centre x, y, z and radius in cells. Returns None when the flow blew up, else velocity, pressure and swing, shaped (5,y,x,z), over the
+    speed and the ram pressure of the wind, and the force on body and wheels over the ram pressure in cells squared. No car force comes from here."""
+    solid=np.ascontiguousarray(solid,np.uint8);y,x,z=solid.shape;w=_array(np.reshape(wheels,-1),4*len(wheels));out=np.empty((5,y,x,z),np.float32);force=np.empty((1+len(wheels),3))
+    three=lambda v:np.array(v,np.int32);size_,steps=three((x,y,z)),three(steps)
+    r=_lib.air_flow(size_.ctypes.data,solid.ctypes.data,float(yaw),_ptr(w),len(wheels),steps.ctypes.data,threads,out.ctypes.data,_ptr(force))
+    if r<0:raise ValueError('bad grid')
+    return (out,force) if r else None
 
 
 def _index(j):
@@ -465,6 +478,15 @@ class World:
         if _lib.car_state(self._w,i,_ptr(a)) < 0:
             raise IndexError(i)
         return unpack(a,STATE)
+
+    def car_tunnel(self,i,speed,dt,*,end=None,side=0.,heights=None):
+        """Hold car i over a moving belt for dt seconds and read the air on it (tunnel.def), averaged over that time.
+        speed: along the car, m/s, changing to `end`; side: wind from the left, m/s; heights: ride height front and rear, m, on blocks
+        instead of its springs. Only in a world without a track."""
+        a=np.empty(size(TUNNEL))
+        given=_array([speed,speed if end is None else end,side,heights is not None,*(heights or (0.,0.))],6)
+        if _lib.car_tunnel(self._w,i,_ptr(given),float(dt),_ptr(a))<0:raise ValueError('no such car, or the world has a road')
+        return unpack(a,TUNNEL)
 
     def car_joint_feedback(self,i):
         a = np.empty((size(JOINTS),6))

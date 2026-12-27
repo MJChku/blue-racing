@@ -17,7 +17,7 @@ def native_binary(exe,sources,sanitize,engine):
     linker=['-no-pie'] if sanitize and sys.platform.startswith('linux') else []
     compiler=shutil.which(os.environ.get('CXX','c++'))
     if compiler is None:raise RuntimeError('A C++17 compiler is required for native checks')
-    flags=['-std=c++17','-ffp-contract=off','-Wall','-Wextra','-Werror',*flags]
+    flags=['-std=c++17','-pthread','-ffp-contract=off','-Wall','-Wextra','-Werror',*flags]
     if sys.platform=='darwin':flags.extend(['-arch',platform.machine()])
     fingerprint=hashlib.sha256(repr((compiler,Path(compiler).stat().st_mtime_ns,sys.platform,platform.machine(),flags,linker)).encode())
     fingerprint.update(subprocess.check_output([compiler,'--version']))

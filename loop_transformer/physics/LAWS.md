@@ -112,3 +112,27 @@ With omitted constraints `fit_platform` in geometry.hpp solves (JᵀJ + λI)Δx 
 ### Coupled rotors under steady load
 
 `coupled_shaft` in `solid.hpp` solves a limited friction coupling and a Kelvin–Voigt torsion spring sharing the middle of three inertias. For input impulse J, delivered mesh impulse M and elastic impulse P, the momentum changes are −J, M−P and P (N m s). At lock ωA′ = rωB′. At slip |J| is the supplied torque capacity times Δt. The implicit spring gives P = Δt[kθ + (c+kΔt)(ωB′−ωC′)]. Elimination of P gives a scalar clamped solve for J. In forward power flow M = ηrJ. In reverse flow M = rJ/η. Mesh friction can hold a stationary intermediate rotor. These equations assume constant positive inertias in kg m², linear torsional stiffness in N m/rad and viscous damping in N m s/rad. See Shigley, *Mechanical Engineering Design*, for power transmission and elastic torsion, and Hairer & Wanner, *Solving Ordinary Differential Equations II*, for backward Euler. The heat account includes dissipation from implicit integration. In `shared_rotor`, 250 N m at ratio 4 and efficiency 0.9 balances 900 N m at the load with zero synchronous slip at three timesteps. Forward, reverse, slipping and open cases also close the kinetic, spring and heat ledger.
+
+### Air on a grid
+
+`lattice.hpp` solves the slow flow of a gas on cubic cells with the lattice Boltzmann method, 19 directions per cell (D3Q19). It works in lattice units: cell 1, step 1, density 1, speed of sound 1/√3.
+
+| Part | Equation | Assumptions and source |
+|---|---|---|
+| Streaming and collision, `Lattice::sweep` | fᵢ(x+cᵢ, t+1) = fᵢ − ω⁺(f⁺−f⁺ᵉ) − ω⁻(f⁻−f⁻ᵉ), with fᵉ = wᵢρ(1 + 3c·u + 4.5(c·u)² − 1.5u²). ν = (1/ω⁺ − ½)/3, and ω⁻ from (1/ω⁺ − ½)(1/ω⁻ − ½) = 3/16. | Two relaxation times, so that a flat wall stands half way between two cells whatever the viscosity. Valid for speeds well below that of sound; the error grows with the square of the Mach number. Ginzburg, Verhaeghe & d'Humières, *Commun. Comput. Phys.* 3 (2008) 427. |
+| Subgrid eddies | νₜ = (C Δ)² abs(S), with S from the local non-equilibrium stress | Smagorinsky model with a constant C, no damping at walls. Hou et al., *Fields Inst. Commun.* 6 (1996) 151. |
+| Body force | half of the force enters the velocity, the rest the collision | Guo, Zheng & Shi, *Phys. Rev. E* 65 (2002) 046308. |
+| Walls, `Lattice::bounce` | what runs into a wall returns along the same way with 6wᵢρ c·u_wall added; the force is the momentum exchanged | Half-way bounce back, so a slanted wall is a staircase. Ladd, *J. Fluid Mech.* 271 (1994) 285. |
+| Rim | the stream enters at its own speed; the other open sides are still air at even pressure; eight layers of thicker air damp waves. The even pressure lets sound out: with the pressure taken from inside, echoes disturbed the lift of the square beam | An open jet. A body that fills much of the section still changes the flow. |
+
+The sources are cited from memory; what the code does is checked by `test_lattice.cpp`:
+
+| Experiment | Result | Known |
+|---|---|---|
+| Flow between two plates (Poiseuille) | profile within 1.3·10⁻⁵ of the peak, wall friction 0.99999 of the push | exact solution |
+| Flow driven by a belt (Couette) | profile within 2.9·10⁻⁶, belt force 0.9998 | exact solution |
+| Decaying vortices (Taylor and Green) | rate 1.002 | exact solution |
+| Mass in a closed box | changes by 2·10⁻⁹ | 0 |
+| Sphere, Reynolds number 100, 8 cells across | drag coefficient 1.08, side force below 10⁻⁶ of the drag | 1.09 |
+| Square beam, Reynolds number 100, 12 cells | drag coefficient 1.47, Strouhal number 0.153 | about 1.5 and 0.146 |
+| One and five threads | the same to the last bit | |

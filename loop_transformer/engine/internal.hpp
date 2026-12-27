@@ -156,6 +156,7 @@ struct Car {
  // Body-axis aerodynamic wrench, held briefly between smooth-flow samples.
  int aero_age=0;bool tight_panels=true,panel_read=false;double sample_wake=0,sample_height=0;
  V sample_v{},sample_w{},aero_force{},aero_moment{};
+ V wind{}; // velocity of the air over the ground in world axes, m/s: still on the track, blown across in the wind tunnel
  void aero_step(double);void select_drive(double);void tyres(int,double,bool,const Track* track=nullptr);void drivetrain(double);void aero(double);void shock(double);void mounts(double);
  double elastic_energy()const;void collect(ImpactGroup&);
  void state(State&,double)const;

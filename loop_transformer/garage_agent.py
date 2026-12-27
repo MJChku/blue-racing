@@ -18,7 +18,7 @@ How to work:
 2. `part` shows one part: its screws with their specified torque, its versions and its adjusters.
 3. `fit`, `tighten`, `loosen`, `remove` and `adjust` do the work. A part needs the parts below it first, and stays loose until its screws are tightened. To take a part off, first loosen its screws and remove what stands on it. Names accept patterns such as "rim.*" and lists.
 4. `look` again until it says the car is ready and lists no problem.
-5. `tips` says what to change for a purpose. `measure` gives the set-up sheet, `gauge` measures new parts inside the engine, `test_drive` a timed lap. To tune, change one thing, drive again and keep it only if it helped.
+5. `tips` says what to change for a purpose. `measure` gives the set-up sheet, `gauge` measures new parts inside the engine, `wind_tunnel` the forces of the air, `test_drive` a timed lap. To tune, change one thing, drive again and keep it only if it helped.
 Corners are fl, fr, rl, rr (front left ... rear right). Torques are in N m. Do the same on the left and the right. Use `say` now and then to tell the owner, who is watching, what you are doing and why.'''
 
 # What a mechanic reaches for, and what one step does on the standard car (measured with Assembly.inspect).
@@ -27,7 +27,7 @@ TIPS=[
  ('toe','length_tie.*','One turn out: 1.2 deg toe-out at the front, 1.05 deg toe-in at the rear. Move it in small steps of 0.04.'),
  ('caster','length_upper_front.f* length_upper_rear.f*','Turn the two upper links against each other. One turn out of the front one alone: +0.7 deg.'),
  ('ride height','perch.*','One turn: 2.2 mm higher on that axle. Lower gives more downforce, until the floor or the dive planes touch the road or a kerb: test_drive then reports damage.'),
- ('downforce aero wing','wing_angle splitter_reach diffuser_angle canard_angle_lower.*','At 250 km/h: 1 deg of wing +95 N rear and -16 N front; one splitter hole +60 N front; 1 deg of diffuser +45 N rear. All cost drag. In single test laps of the standard car with soft tyres 4 to 7 deg of wing were the quickest, and 13 cost 2 s.'),
+ ('downforce aero wing','wing_angle splitter_reach diffuser_angle canard_angle_lower.*','At 250 km/h: 1 deg of wing +95 N rear and -16 N front; one splitter hole +60 N front; 1 deg of diffuser +45 N rear. All cost drag. In single test laps of the standard car with soft tyres 4 to 7 deg of wing were the quickest, and 13 cost 2 s. wind_tunnel shows within seconds what a change does to drag, downforce and their balance, and which part does it.'),
  ('brake balance bias','balance_bar','One turn: 2 % more brake force at the front. If the front wheels lock first, move it to the rear.'),
  ('understeer push front slides','arb_front arb_blade.f* wing_angle splitter_reach pressure.f*','Softer front anti-roll bar, more splitter or less wing, a little more negative front camber.'),
  ('oversteer rear slides loose tail','arb_rear wing_angle diff_preload map_tc length_tie.r*','Softer rear anti-roll bar, more wing, more rear toe-in, more traction control.'),
@@ -47,16 +47,16 @@ class Garage:
     def __init__(self,key,url='http://127.0.0.1:8081'):
         self.key,self.url=key.strip(),url.rstrip('/')
         if self.url.endswith(('/garage','/arena')):self.url=self.url.rsplit('/',1)[0]
-        self.book=self.last=self.sheet=None;self.notes=None;self.by_hand=os.environ.get('SLIPSTREAM_BY_HAND','') not in('','0')
+        self.book=self.last=self.sheet=self.wind=None;self.notes=None;self.by_hand=os.environ.get('SLIPSTREAM_BY_HAND','') not in('','0')
     def remember(self,file=None):
         """Keep the last sheet and drives in a private file, for a caller that starts this program anew for every tool."""
         self.notes=file or self.notes
         if file:
-            try:d=json.loads(open(file,encoding='utf-8').read());self.sheet=d['sheet'];self.last={tuple(k.split('|')):v for k,v in d['drives'].items()}
+            try:d=json.loads(open(file,encoding='utf-8').read());self.sheet=d['sheet'];self.wind=d.get('wind');self.last={tuple(k.split('|')):v for k,v in d['drives'].items()}
             except (OSError,ValueError,KeyError,AttributeError):pass
         elif self.notes:
             try:
-                with open(os.open(self.notes,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w',encoding='utf-8') as f:json.dump(dict(sheet=self.sheet,drives={'|'.join(k):v for k,v in (self.last or {}).items()}),f)
+                with open(os.open(self.notes,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600),'w',encoding='utf-8') as f:json.dump(dict(sheet=self.sheet,wind=self.wind,drives={'|'.join(k):v for k,v in (self.last or {}).items()}),f)
             except OSError:pass
     # ---------- the wire ----------
     def call(self,path,data=None,timeout=60):
@@ -69,7 +69,7 @@ class Garage:
                 except (ValueError,KeyError,TypeError):text=str(e.reason)
             raise ValueError(text) from None
         except URLError as e:raise ValueError(f'The game does not answer at {self.url} ({e.reason}). Is it running?') from None
-    def post(self,**d):return self.call('/garage',dict(d,owner=self.key),260 if d.get('op')=='drive' else 60)
+    def post(self,**d):return self.call('/garage',dict(d,owner=self.key),{'drive':260,'tunnel':140}.get(d.get('op'),60))
     def load(self):
         if self.book is None:
             b=self.call('/parts');self.book=b;self.parts={p['id']:p for p in b['parts']};self.screws={s['id']:s for s in b['fasteners']}
@@ -349,6 +349,27 @@ class Garage:
         if r['loosened']:out.append('Screws that worked loose: '+few([f"{x['id']} ({x['clamp_left']:.0%} of its clamp left)" for x in r['loosened']]))
         if r['finished']:self.last={**(self.last or {}),key:r}
         return '\n'.join(out)+'\nThe car in the garage is unchanged by the test. The same car gives the same lap, but a change of less than about half a second can be chance: the driver then brakes elsewhere.'
+    def wind_tunnel(self,speed=250,yaw=0,height=None,sweep=None):
+        """The forces of the air on a copy of the car, against the last run."""
+        r=self.post(op='tunnel',speed=speed,yaw=yaw,height=height,sweep=sweep)['tunnel'];old=self.wind;self.wind={k:v for k,v in r.items() if k!='sweeps'};same=old and all(old[k]==r[k] for k in ('speed_kmh','yaw_deg','height_mm'))
+        was=lambda k,d=0,m=1:f" ({(r[k]-old[k])*m:+,.{d}f})" if same and r[k] is not None and old[k] is not None and abs(r[k]-old[k])*m>=.5*10**-d else ''
+        where=f"{r['speed_kmh']:.0f} km/h"+(f", yaw {r['yaw_deg']:g} deg (wind from the {'left' if r['yaw_deg']>0 else 'right'})" if r['yaw_deg'] else '')+(f", on blocks at {r['height_mm']:g} mm" if r['height_mm'] is not None else ', on its springs')
+        share='no downforce' if r['balance'] is None else f"{r['balance']:.1%}{was('balance',1,100)} of it in front"
+        out=[f"At {where}{'. In brackets: change against your last run' if same else '. Your last run had other conditions, so there is no comparison' if old else ''}.",
+            f"Drag {r['drag']:,.0f} N{was('drag')}. Downforce {r['downforce']:,.0f} N{was('downforce')}: front {r['front']:,.0f} N{was('front')}, rear {r['rear']:,.0f} N{was('rear')}, {share}.",
+            f"Cd*A {r['cda']:.3f} m2{was('cda',3)}, Cl*A {r['cla']:.3f} m2{was('cla',3)}, downforce / drag {'-' if r['ratio'] is None else format(r['ratio'],'.2f')}{was('ratio',2)}."]
+        if r['yaw_deg']:out.append(f"Side force {r['side']:+,.0f} N{was('side')} (plus is to the left), yaw moment {r['yaw_moment']:+,.0f} N m{was('yaw_moment')} (plus turns the nose to the left).")
+        a,b=r['ride'],r['standing'];out.append(f"Ride height front {a[0]:g} mm, rear {a[1]:g} mm"+('' if r['blocks'] else f" (without wind {b[0]:g} and {b[1]:g})")+('. The floor touches the belt: raise the car or stiffen the springs' if r['touches'] else '')+('. It rests on the bump stops' if r.get('bump_stops') else '')+'.')
+        if r['lost']:out.append('Came off in the wind: '+'; '.join(x['name']+(f" at {x['kmh']} km/h" if x['kmh'] else ' at once')+f" ({', '.join(x['parts'])})" for x in r['lost'])+'. Its screws did not hold it: fit and tighten them. The numbers are without it.')
+        if r['loosened']:out.append('Screws that worked loose: '+few([f"{x['id']} ({x['clamp_left']:.0%} of its clamp left)" for x in r['loosened']]))
+        before={p['name']:p for p in old['parts']} if same else {};d=lambda p,k:f" ({p[k]-before[p['name']][k]:+,.0f})" if p['name'] in before and abs(p[k]-before[p['name']][k])>=.5 else ''
+        out.append('Each part, N: downforce front | rear | drag (below zero: lift)');out+=[f"  {p['name']}: {p['front']:,.0f}{d(p,'front')} | {p['rear']:,.0f}{d(p,'rear')} | {p['drag']:,.0f}{d(p,'drag')}" for p in r['parts']]
+        gone=[n for n in before if n not in {p['name'] for p in r['parts']}]
+        if gone:out.append('No longer there: '+', '.join(gone))
+        for name,l in r['sweeps'].items():
+            out.append({'speed':'Over speed (km/h)','yaw':'Over yaw (deg)','height':'Over ride height in front, on blocks (mm)'}[name]+': front | rear | drag'+(' | side force' if name=='yaw' else ' | share in front'))
+            out+=[f"  {x['at']:g}: {x['front']:,.0f} | {x['rear']:,.0f} | {x['drag']:,.0f} | "+(f"{x['side']:+,.0f}" if name=='yaw' else '-' if x['balance'] is None else f"{x['balance']:.1%}")+(f" (came off: {', '.join(x['lost'])})" if x.get('lost') else '')+(' (floor touches)' if x['touches'] else '') for x in l]
+        return '\n'.join(out)+'\nThe same physics as on the track, over a flat belt: on the road the drag is the same, the downforce differs by a few percent, and slopes move its share in front by several points. The car in the garage is unchanged by the test. More downforce helps in bends and costs top speed: check with test_drive.'
     def strip(self,keep=()):
         """Take the whole car apart, down to the tub on the floor."""
         r=self.post(op='strip',keep=list(keep) if isinstance(keep,(list,tuple)) else [keep] if keep else []);return r['message']+'. '+self.look()
@@ -387,6 +408,7 @@ TOOLS=[
  spec('measure','The set-up sheet: weights, ride height, camber, toe, power, downforce, brake balance, gearing. Shows what changed since the last time.'),
  spec('gauge','Read clearances and sizes inside the engine: valve lash, spring load, cam position and so on. Without id it lists what can be read and what is in the way. For a reading out of range it names the shim or shell size to fit with `adjust`. New parts differ a little, so read them before you close the engine.',id=dict(ID,description='A gauge id such as "lash.1i1", or a pattern such as "lash.*"')),
  spec('test_drive','A driver takes a copy of the car round the Nordschleife (about 20 km) and reports lap and split times, balance, temperatures, wear and anything that came loose. Takes 10 to 60 seconds.',mode=dict(type='string',enum=['Balanced','Push','Save fuel','Protect tyres','Drift','Slow down']),weather=dict(type='string',enum=['Dry','Rain']),laps=dict(type='integer',enum=[1,2])),
+ spec('wind_tunnel','Put a copy of the car on the balance of the wind tunnel, over a moving belt: drag, downforce front and rear and their balance, the share of every part, and the change against your last run. Shows badly fastened panels too: they fly off as on the road. A few seconds.',speed=dict(N,description='km/h, 30 to 350, usually 250'),yaw=dict(N,description='degrees, -20 to 20, plus for wind from the left'),height=dict(N,description='mm at the front, 15 to 120, to hold the car on blocks; leave it out to let it sink on its springs as on the road'),sweep=dict(type='string',enum=['speed','yaw','height','all'],description='also measure over a range')),
  spec('tips','What to change for a purpose, with measured effects: camber, toe, ride height, downforce, brake balance, understeer, oversteer, grip, power, weight, gearing, dampers, rain, drift. Read it before tuning.',topic=S),
  spec('strip','Take the whole car apart, down to the bare tub, to build it up again. `keep` names groups or parts that stay on.',keep=dict(type='array',items=S)),
  spec('builds',"List, save or load builds. Saving keeps the versions and settings under a name. Loading lets the workshop crew rebuild the car, so don't use it when you were asked to do the work yourself.",save=S,load=S),

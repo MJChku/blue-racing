@@ -84,6 +84,9 @@ def checks(long, memory):
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
     for file in ('test_assembly','test_internals','test_shells','test_garage_agent','test_damage','test_private_weights','test_seams'):
         yield file, 1, 1, [file+'.py']
+    yield 'wind tunnel', 1, 2, ['test_tunnel.py','Balance','Joints','Sweeps','Agent']
+    yield 'air around the car', 2, 2, ['test_tunnel.py','Flow']
+    yield 'air grid', 8, 6, ['test_tunnel.py','Grid']
     if shutil.which('node'):
         yield 'visible puddles', 1, 2, ['../loop_benchmark/puddles.py']
         yield 'lettering', 1, 2, ['../loop_benchmark/lettering.py']

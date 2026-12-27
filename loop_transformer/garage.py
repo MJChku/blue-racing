@@ -71,7 +71,7 @@ class Garage:
         self.pending_sync=False
         self.tallies={}                                   # file name -> what was done to that car, see Counted
         self.epoch=secrets.token_hex(4);self.news={}      # what changed lately in each garage, for a page that watches an agent work
-        self.driving=threading.BoundedSemaphore(2)
+        self.driving=threading.BoundedSemaphore(2);self.blowing=threading.BoundedSemaphore(2)
         drawings()
     @property
     def parts(self):return drawings().result()
@@ -179,6 +179,26 @@ class Garage:
         finally:self.driving.release()
         with self.lock:self.tell(owner,say=out['summary'])
         return dict(drive=out)
+    def wind(self,job,seconds):
+        if not self.blowing.acquire(blocking=False):raise ValueError('The wind tunnel is in use. Try again in a few seconds')
+        try:
+            r=subprocess.run([sys.executable,str(Path(__file__).with_name('tunnel.py'))],input=json.dumps(job),capture_output=True,text=True,encoding='utf-8',timeout=seconds,env=dict(os.environ,OPENBLAS_NUM_THREADS='1',PYTHONUTF8='1'))
+            if r.returncode:raise RuntimeError('The wind tunnel failed: '+(r.stderr.strip().splitlines() or ['no message'])[-1])
+            out=json.loads(r.stdout)
+        except subprocess.TimeoutExpired:raise RuntimeError('The wind tunnel took too long') from None
+        finally:self.blowing.release()
+        if 'refused' in out:raise ValueError(out['refused'])
+        return out
+    def tunnel(self,owner,d):
+        """A copy of the car on the balance of the wind tunnel (tunnel.py)."""
+        with self.lock:saved=self.car(owner).save()
+        out=self.wind(dict(car=saved,**{k:d.get(k) for k in ('speed','yaw','height','sweep')}),120)
+        with self.lock:self.tell(owner,say=out['summary'])
+        return dict(tunnel=out)
+    def flow(self,owner,d):
+        """The air around the shape that the page draws. It changes nothing on the car and gives no force of it."""
+        with self.lock:self.car(owner)
+        return dict(flow=self.wind({k:d.get(k) for k in ('size','solid','wheels','yaw','cell')},180))
     # ---------- the owner's own builds: versions and adjuster positions under a name ----------
     def shelf(self,owner):return self.file(owner).with_suffix('.builds')
     def mine(self,owner):
