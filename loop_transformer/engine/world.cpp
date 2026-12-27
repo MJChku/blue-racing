@@ -515,6 +515,10 @@ int car_add(World* w,const double* p,double pos,double off,double speed){
  }catch(...){return -1;}
 }
 void car_respec(World* w,int i,const double* p){if(auto c=get(w,i);c&&valid_spec(p))try{c->respec(build(*w,p));}catch(...){}}
+int car_adjust(World* w,int i,const double* p){
+ Car* c=get(w,i);if(!c || !valid_spec(p))return -1;
+ try{return c->adjust(p)?0:-2;}catch(...){return -1;}
+}
 int car_respec_parts(World* w,int i,const double* p,unsigned replaced){
  return car_refit(w,i,p,replaced,0);
 }

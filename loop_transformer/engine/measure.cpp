@@ -39,6 +39,8 @@ void Car::state(State& o,double time)const{
  o.coolant_leak_area[0]=core_opening;o.coolant_remaining[0]=std::max(0.,s.coolant_mass[0]-water_lost);
  std::copy(gasket_gap,gasket_gap+2,o.gasket_gap);std::copy(valve_bent,valve_bent+8,o.valve_bent);std::copy(valve_burnt,valve_burnt+8,o.valve_burnt);
  std::copy(ring_scored,ring_scored+8,o.ring_scored);std::copy(rod_failed,rod_failed+8,o.rod_failed);std::copy(bearing_worn,bearing_worn+13,o.bearing_worn);
+ o.oil_lost[0]=1e3*oil_lost;o.gear_oil_lost[0]=1e3*gear_oil_lost;for(int i=0;i<4;i++){o.brake_fluid_lost[i]=1e3*line_lost[i];o.line_air[i]=leaking?line_air[i]:s.brake_air[i];}
+ o.gears_scuffed[0]=gears_scuffed;o.oil_pressure[0]=leaking?oil_pressure:std::min(5.5e5,std::pow(6.4e-6*std::max(0.,crank.speed/rpm_unit)/60/2.39e-7,2));
  o.fuel[0]=fuel;o.fuel_burn[0]=burn;o.engine_health[0]=health;
  std::copy(damage,damage+8,o.damage);for(auto& j:joints)o.separated[0]+=j.broken;
  std::copy(crush,crush+8,o.crush_energy_j);o.contact_heat_j[0]=heat;o.elastic_energy_j[0]=elastic_energy()+shell_elastic+rail_elastic;

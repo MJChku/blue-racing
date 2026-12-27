@@ -10,7 +10,7 @@ from circuit import LENGTH, STEP, center, height, bend, index, section, np
 from room_paths import data_path, host_engine
 host_engine()
 from engine import World, SPEC, STATE, JOINTS, pack
-from assembly import Assembly, ADJUST, CORNERS, JOINED, PARTS
+from assembly import Assembly, ADJUST, CORNERS, JOINED, PARTS, SCREWS
 from damage import zone_point,FELT
 from garage import Garage
 from look import Look,KITS,fallen,fitted
@@ -48,6 +48,10 @@ def spot(joint):
     if not 0<=k<n:raise ValueError('Unknown joint '+str(joint))
     return at+k
 PLACES=('front left','front right','rear left','rear right')
+FLUIDS=dict(oil_lost=(('oil_level',),1.),gear_oil_lost=(('gear_oil',),1.),brake_fluid_lost=(('brake_fluid_front',)*2+('brake_fluid_rear',)*2,1000.),coolant_lost=(('coolant',),1.))      # state: settings, and their units in a litre
+def told(i):
+    """A part that came off, or a row of screws that fell out of a part that stays."""
+    return 'Lost the '+PARTS[i]['name'].lower() if i in PARTS else f"The {SCREWS[i]['name'].lower()} fell out of the {PARTS[SCREWS[i]['part']]['name'].lower()}"
 class Refused(ValueError):
     """A car that cannot start. `reason` tells a program what the message tells a person."""
     def __init__(self,name,faults,damaged):
@@ -92,7 +96,7 @@ class Car(Look,Sensors):
         self.last=0 if owner else math.inf
         self.camera=''
         self.messages,self.events=[],deque(maxlen=128)
-        self.wear_base={}
+        self.wear_base={};self.drained={}      # litres that had run out when the garage last heard of it
         self.settled=False
         self.action_seq=-1;self.radio_ack=0;self.image_clock=None
         self.caution=set();self.crooked=False
@@ -135,6 +139,7 @@ class Car(Look,Sensors):
         self.free=False                         # traction and stability control switched off
         self.bill=[]                            # damage found after the race: part and text
         self.blows={};self.peaks={};self.impacts=[];self.bumps={};self.scars=[0.]*4   # for the garage: hottest values, hits, dents the pit crew left
+        self.noticed,self.adjusted=None,0.      # slack screws when the engine last heard of them
         self.crush_recorded=[0.]*8;self.crush_cells={};self.scraped={};self.look_revision=0
         self.build()
     def wet_fraction(self):
@@ -185,6 +190,11 @@ class Car(Look,Sensors):
             k=index(self.s);x,z=center[k];tx,tz=center[index(self.s+STEP)]-center[k];n=math.hypot(tx,tz);side=math.copysign(1.,(point[2]-z)*tx-(point[0]-x)*tz);way=inside(q,[tz*side/n,0.,-tx*side/n])
         else:way=[-math.copysign(1.,on[0]),0.,0.] if flank else [0.,0.,-math.copysign(1.,on[2])]
         return dict(on=[round(v,3) for v in on],way=[round(v,3) for v in way])
+    def running(self):
+        """What the engine and the car do at the moment, for the screws that are not tight."""
+        f=self.raw.__getitem__;at=SPEC['ratio'].start+max(0,int(f('gear')));ratio=float(self.spec[at]);final=float(self.spec[SPEC['final'].start])
+        return dict(ratio=ratio,overall=ratio*final,rpm=f('rpm'),load=f('throttle'),torque=f('engine_torque'),boost=f('boost'),speed=self.v,oil=f('oil_pressure'),line=f('brake_pressure'),foot=4500*f('brake'),
+                                           mass=self.dry_mass,engine_mass=max(50.,float(self.spec[SPEC['engine_mass'].start])))
     def stint_wear(self,key):
         raw=self.many(key);base=self.wear_base.get(key,(0.,)*4)
         if key=='wear':
@@ -206,6 +216,11 @@ class Car(Look,Sensors):
                                       **{k:list(self.many(k)) for k in ('valve_bent','valve_burnt','ring_scored','rod_failed','bearing_worn') if k in STATE}))     # an engine without such parts does not report them
         for p,amount in consumed.items():
             if not self.assembly.on[p]:self.assembly.worn[p]=amount
+        self.assembly.env=None
+        for k,(names,scale) in FLUIDS.items():
+            now=[max(0.,float(self.spec[SPEC['coolant_mass'].start])-self.raw['coolant_remaining'])/1.05] if k=='coolant_lost' else [self.raw[k]] if isinstance(self.raw[k],float) else list(self.raw[k]);was=self.drained.get(k,[0.]*len(now));gone=[max(0.,x-(y if x>=y else 0.)) for x,y in zip(now,was)];self.drained[k]=now
+            for n,x in zip(names,gone):
+                if x>1e-3:self.assembly.stray(n,max(0.,round(self.assembly.set[n]-x*scale,3)))
         self.used=[self.assembly.worn[p] for p in tyres]
         self.wear_base={k:self.many(k) for k in ('wear','pad_wear','disc_wear')}
         self.look_revision+=1
@@ -453,11 +468,26 @@ class Room:
                 if len(a.lost)<=4:
                     text='Lost the '+joint_name(j)+' · '+section(a.s);a.events.append(text);self.log(a,'incident',text)
             if a.owner and not a.settled:
-                a.feel()
+                a.feel();a.assembly.env=a.running()
                 for k,x in (a.assembly.wear(loads,seconds) or {}).items():
                     j=spot(k);x=a.assembly.installed_joint(k,x)
                     if x!=a.joints.get(j):
                         a.joints[j]=x;self.world.car_joint(a.car,j,x)
+                self.come_loose(a,seconds)
+    def come_loose(self,a,seconds):
+        """Screws that no joint of the engine knows: what they let go, and what the car is like without them."""
+        car=a.assembly
+        if not car.slack() and not car.crept and a.noticed is None:return      # once something was slack, the engine has to hear of the last loss too
+        if a.noticed is None:a.noticed=car.state_of_slack()          # the car was built like this
+        off=car.fell+car.service(car.env,seconds);car.fell=[]
+        for n,i in enumerate(off[:3]):
+            text=told(i)+(f' and {len(off)-2} more parts' if n==2 and len(off)>3 else '')+' · '+section(a.s);a.events.append(text);self.log(a,'incident',text)
+        now=car.state_of_slack()
+        if now!=a.noticed and self.t-a.adjusted>=1:
+            a.noticed,a.adjusted=now,self.t;a.spec=pack(car.spec());self.world.car_adjust(a.car,a.spec)
+            for k in car.gone_joints():                # what a lost part carried goes with it
+                j=spot(k)
+                if a.joints[j][0]:a.joints[j]=[0.]*4;self.world.car_joint(a.car,j,a.joints[j])
     # ---------- driving ----------
     def decide(self,a,ghost=False):
         """One driver's controls: steering, throttle, brake."""

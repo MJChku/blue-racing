@@ -28,6 +28,8 @@ At 10% torque the five wheel nuts start to slide at 4.6 kN, against 45.7 kN at t
 
 **Over a full lap.** The reference took 497.50 s. With the wheel nuts at 10% the car retired after 5.14 km. With the left cylinder head at 10% it finished 19.28 s later.
 
+**Screws that nobody tightened.** Below half its clamp each row of screws is followed while the car drives, down to the last thread. engine/NOTES.md explains how. The table there lists what every kind of screw does over two laps at 10%.
+
 **Limits of the simulation.** The turbo responds to whether its flange is attached, so it misses the exhaust leak from a loose flange. The disc bolts and anti-roll bar link can carry force or break, but play at those joints does not delay braking or roll resistance. A loose damper mount keeps the full spring rate and only takes up its clearance, at most 0.4 mm, so it costs no measurable time in this run. These cases should not be used to pick a torque.
 
 At twice the specified torque, the 132 N·m toe-link bolt snapped before the wrench clicked. The garage refused the start.

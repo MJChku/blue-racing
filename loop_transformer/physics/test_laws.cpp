@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "work_cycle.hpp"
 #include "bearing.hpp"
+#include "fastener.hpp"
 #include "system.hpp"
 #include "friction_grid.hpp"
 #include "block.hpp"
@@ -82,6 +83,14 @@ static void pendulum(){
  for(int i=0;i<7000;i++){s.step(.0005);double x=s.bodies[1].p.x;
   if(x<0 && prev>=0){if(first<0)first=s.clock.time;else period=s.clock.time-first;}prev=x;}
  near(period,2*pi/std::sqrt(9.81),.001,"pendulum period");
+}
+static void fasteners(){
+ near(face_load(1000,500,.2),600,1e-12,"faces under a pull");near(face_load(1000,2000,.2),0,0,"faces part");
+ near(loose_reach(100,10,1e-3),1e-3,0,"reach stops at the hole");near(loose_reach(1,100,1),1/(4e4*pi*pi),1e-15,"reach of a shaken part");
+ near(slide_rate(1e-4,50),.02,1e-15,"slide there and back");near(second_harmonic(.5,.04,.16,600),.5*.04*36e4*.25,1e-9,"second harmonic");
+ Seal s{1000,1e-3,2e-4,.1,2,1e-4};                                // the fluid pushes with p A, the lip needs m p Ac
+ near(seal_opening(s,5e5),0,0,"pressed seal");near(seal_opening(s,1e6),1e-5,1e-18,"lifted seal");near(seal_opening(s,1000/1.2e-3),1e-5*.5,1e-9,"half lifted seal");
+ near(seal_opening(s,0),0,0,"no pressure");Seal open{0,1,0,1,0,3e-4};near(seal_opening(open,10),3e-4,1e-18,"open hole");
 }
 static void solids(){
  near(orifice_resistance(1000,.002,.0002,1,.5),25,1e-12,"orifice force");
@@ -472,6 +481,7 @@ int main(int argc,char** argv){
  near(norm(centre-V{.12,0,0}),0,1e-14,"uniform circular pressure centroid");
  near(flange_opening(-1000,0,0,.05),0,0,"compression closes the seated joint");
  near(flange_opening(-1000,100,0,.05),2000*std::sqrt(2.)-1000,1e-9,"eccentric four-fastener load");
+ fasteners();
  vocabulary(argc>1?argv[1]:std::filesystem::path(__FILE__).parent_path());
  flow_sections();folding();environment();rounded_contacts();loading_cycle();distributed_impact();reductions();motion();shared_rotor();pendulum();solids();collisions();machines();thermal_scenes();balance();reciprocation();journals();four_strokes();
  std::cout<<"mechanics scenes passed\n";

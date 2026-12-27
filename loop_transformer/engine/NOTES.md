@@ -667,3 +667,56 @@ Quantities that follow from the layout (90 degree V8, 4 camshafts, 4 valves, 5 m
 In all the engine group has 538 parts and 241 screws, 779 pieces. Turbochargers, manifolds and cooling are counted in their own groups. For comparison: Bentley gives more than 700 parts and 26 hours for its twin-turbo V8 (EngineLabs; the text does not say whether screws are counted). Bugatti names more than 1,800 bolted joints for the final assembly of a Chiron, 1,068 with a documented torque. An ordinary car is often said to have about 30,000 parts, a rough figure without a primary source.
 
 Putting the engine together from new parts takes 538 parts, 241 screws with 2,177 turns (8,708 strokes of a quarter turn with a ratchet), 62 tightenings more for the rounds on the heads, and about 44 shims, shells and rings to choose or file. The whole car: 814 parts, 1,161 screws, 10,715 turns, 42,860 strokes. There are 142 different measurements to take. These are counts of what the simulation needs. Real assembly has more steps, cleaning and oiling among them.
+
+## Screws that were not tightened
+
+A screw used to act once: the car was worked out with its clamp at the start, and only the 90 joints of the engine felt anything later. Now every row of screws with less than half its clamp is followed while the car drives (`slack.py`, `engine/slack.def`, laws in `physics/fastener.hpp`). A careful car has no such row, so its states are the same bit for bit and no code of this runs for it.
+
+**Friction first.** The faces slide only when the shove on the part is more than friction times what is left of the clamp after the pull. Otherwise nothing happens, however small the torque was. The shove is the part's weight times the vibration where it stands, plus the part's own load. Vibration: on the engine the second-order force of two flat banks of four at 90 degrees, sqrt(2) 4 m r w^2 r/l, over the engine's mass, at twice the crank speed; a wheel carrier 120 m/s2 at 12 Hz and the body 15 m/s2 at 15 Hz at 60 m/s (both estimates), and on the body the engine's shake through its mounts.
+
+**Then turning.** Faces that slide turn the screw by the distance they slid (`threads.loosen`), and this goes on without any clamp until the last thread. A loose part follows the shake only as far as it lags behind, a/w^2, and never further than its hole lets it (.15 mm each way, ISO 273 fine to medium holes). Rows that are not joints turn at .15 of the old rate, some .2 degrees a cycle, the size of what transverse vibration benches show (estimate, no source found with numbers for these sizes). `wear()` keeps its rate for joints of the chassis, but a slack one now works at the frequency of its place, not 4 times a second. Locks keep their estimated shares. That a nyloc nut can come right off under a pull and a shake together is known from bench work (Eccles, Sherrington and Arnell, 2010, cited from memory). Fatigue uses the same endurance limit as before with the real number of cycles: 533 a second for a flywheel bolt at 8,000 rpm.
+
+**Own loads** (estimates unless a law of the engine gives them): flywheel twice the mean torque at each power stroke over a circle of 38 mm; clutch cover the force of the diaphragm spring, torque / (2 x .3 x .09 m); crank bolt the belt and .1 degree of twist at the nose; cam sprockets 25 N m to and fro; cam caps the two valve springs at full lift, from the spring that is fitted; main caps two pistons stopped at the top; plugs and injectors the firing pressure on their seats, 25 to 100 bar with the throttle; caliper halves the line pressure on the pistons.
+
+Ten joints of the engine are only open or closed there (seat, fuel cell, battery, steering column, sump, exhaust, intake, coolers, bell housing, differential). Their screws are followed here as well: bell housing and crown wheel against the torque in the engaged gear, manifolds and boost pipes against the gas pressure, the rest against their own weight with fuel, driver or gears on it. The crown wheel holds its torque of third gear by friction with 7 % to spare when tight. Without clamp its ten bolts carry it in shear.
+
+**Seals.** A seal leaks when what is left of the clamp is less than factor x pressure x contact area. Factors: rubber 1, flat copper 4.75 (gasket factors m of ASME BPVC VIII-1, appendix 2, from memory), metal cone 2 (estimate). The gap is the unevenness of the faces, .03 to .2 mm (estimates), the flow that of an orifice with coefficient .62. The oil filter needs 2.5 kN at 5.5 bar: at 5 % of its torque it has 1.6 kN and pours out 8 l in about 20 s, at 10 % it has 3.2 kN and stays dry. What follows from the loss:
+
+| Fluid | What happens |
+|---|---|
+| Oil | The gallery pressure falls when the hole takes more than the pump has to spare. Below 2 l the pump draws air. A rod gets oil only against rho (w r)^2 / 2 of the turning journal. The share that is missing wears the bearings at their dry rate, and a worn one seizes |
+| Coolant | After a third is gone the pump draws air, after two thirds nothing moves (estimates). The heads (21 kJ/K, estimate) take up the heat |
+| Brake fluid | What leaves during a stroke is missing at the end of 18 mm of piston travel (estimate) and the pressure of that axle falls. After 50 ml per corner air comes in |
+| Gearbox oil | 2 l. With less than a quarter left the teeth scuff through in 8 minutes at full load (estimate), and nothing drives any more |
+| Fuel | Runs out of the tank sooner. There is no fire |
+
+**Covers in the wind.** `panel_pull` is pressure coefficient times area of each cover, -.3 to -.5 as typical of closed cars (Hucho, Aerodynamics of Road Vehicles, from memory; areas of this shell). Only the fastening feels it, as the air inside pushes back on the shell. It counts once a joint has play, with eddies at a Strouhal number of .2 (.3 of the pull, half of it sideways, estimates). They slide the cover to and fro and its screws turn out. A missing floor, diffuser or splitter now adds drag, .06, .03 and .02 m2 (estimates after Hucho).
+
+**Links.** A rod with play knocks each time its load changes sign, and each knock slides its pins by the play. Without its lock nuts the tube turns with that, so camber and toe wander, and after its last thread the link falls out. The way it turns is an assumption: always out.
+
+**Cams.** A cap that backs off lets the camshaft rise, and the valves of that bank open less. A sprocket that slips on its cam runs later and later by .02 of the slip (estimate), up to 10 degrees, and the valves meet the pistons as for any wrong timing.
+
+### Every kind of screw at a tenth of its torque
+
+Two laps in Push on a dry track, all 1,161 screws in 215 kinds, one kind at a time on all corners. A careful car takes 497 s a lap.
+
+| What happens | Screws | Which |
+|---|---|---|
+| The car stops or crashes | 246 | Rod bolts .3 km, wheel nuts .5, vernier screws of the cams 1.6, cam caps 3.5, caliper halves 3.8, hub bearings 4.3, sprocket bolts 5.7, crank bolt 5.8, lock nuts of the tie rods 7.8, main caps 8.4, alternator 11.2, climate compressor 11.6 (both share the belt of the water pump), shift actuator 16.5, head bolts 17.1, engine mounts 17 to 30, rack 18.1, link bolts and pick-ups 18 to 42, bell housing 22.9, clutch cover 30.4 |
+| A part or its screws are lost, the lap goes on | 131 | Clamshells, floor, diffuser, dive planes, skirts, gurney flap, roof, side and rear windows, down pipes, silencer, side bolts of the main caps, loom clips (22 s a lap), mats, insulation |
+| Slower | 61 | Front toe pick-ups 183 to 241 s a lap, lower outer link bolts 6 to 20, lower lock nuts up to 14, banjo bolts 8, wastegate 2 to 6, gear hub screws 3, pad pins 2.5, intercooler 1 to 2 |
+| Clamp all gone, still in place after 42 km | 128 | Flywheel, crown wheel, dampers, upper outer link bolts and lock nuts, anti-roll bars, disc bobbins, driver's seat, pedal box, mirrors, shift drum. They would go later: the flywheel after 11 minutes at full load |
+| Nothing | 595 | See below |
+
+Why nothing happens to the rest: a screw at a tenth of its torque still presses with a tenth of its clamp, some 700 N for an M6 and 2,300 N for an M10. The share of the clamp below which each starts to slide or leak at full load, whichever comes first:
+
+| Share | Kinds |
+|---|---|
+| Up to 1 % | Drain plugs of sump and gearbox, coolant pipe clips, radiator hoses, header tank, battery terminals, balance bar, fuel pump and unions, oil cooler lines, valve stem nuts, steering wheel nut, crash structures |
+| 1 to 3 % | Hose clamps at the pump and thermostat, oil lines of the turbos, bleed screws, column bracket, wheel sensors, radiators, fan, covers of cams, chain and gearbox, exhaust hanger |
+| 3 to 6 % | Unions of the brake hoses and lines, steering joint and pinion clamp, thermostat, water pump, plenum, intake manifold, sump, coils |
+| 6 to 10 % | Oil filter, fuel cell, side cover of the differential, manifold nuts, turbo hoses, chain guide and tensioner, belt tensioner, spark plugs, injectors, battery strap, windscreen |
+
+Joints of the engine that hold at a tenth: caliper bolts, wing and wing posts, drive shafts, subframes, splitter, doors, rear anti-roll bar. Their load stays under friction, or they slide so little that more than half of the clamp is left after two laps.
+
+`car_adjust` hands the changed car to the engine while it drives: engine map, clutch, cooling, brakes, seals, rod lengths and air forces. Position, speed, temperatures and wear stay as they are. Masses change at the next stop.

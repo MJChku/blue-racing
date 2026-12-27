@@ -95,6 +95,7 @@ The fields of `spec.def` keep their names. Where a field is an empirical figure 
     void   world_assign(World *to, const World *from);                   // reuse memory; same car count
     int    car_add(World*, const double *spec, double s, double y, double speed);   // settles at ride height, wheels at speed
     void   car_respec(World*, int car, const double *spec);              // pit work: same pose, new parts
+    int    car_adjust(World*, int car, const double *spec);              // what loose screws change on the move; motion, masses and hard points stay
     void   car_remove(World*, int car);                                 // stops simulating it
     void   car_input(World*, int car, const double in[8]);               // steer rad at the road wheel, throttle, brake, gear request (0 = automatic), water depth FL, FR, RL, RR in metres
     void   car_joint(World*, int car, int joint, const double state[4]); // stiffness factor, free play m, load that bends the bolts N, strength N
@@ -181,6 +182,10 @@ Factory parts have their drawing sizes. A part that is fitted new has its own, d
 The bolts of a cylinder head share one gasket. `turn` and `torque` on one of them can take clamp from the others, so `changed.screws` may hold up to ten. They are done in rounds until the last one moves nothing; the crew, the garage page and `garage_agent.py` do that themselves.
 
 `valve_hit_rpm` and `valve_burn` in spec.def carry what can go wrong while driving, `valve_bent` and `valve_burnt` in state.def what did. `ring_scuff`, `rod_open_rpm` and `rod_break_rpm` do the same for rings and rods, with `ring_scored` and `rod_failed`, and `bearing_wear` and `bearing_dry` for the 13 crankshaft bearings, with `bearing_worn`. `damage()` takes these five as optional keys; without them it blames the valves for health lost at normal temperatures.
+
+### Slack screws while driving
+
+`Assembly.slack()` lists the rows of screws with less than half their clamp that no joint of the engine knows; it is empty for a careful car. The race room calls `service(state, seconds)` for them after `wear()`. It turns and tires the screws and returns parts that came off (ids) and rows of screws that fell out of a part that stays (id of the first screw). When `state_of_slack()` has changed, at most once a second, the room sends a new `spec()` with `car_adjust`. `env` holds the running state meanwhile; while it is set, fluids do not vanish from `spec()`, as the engine drains them itself. `settle()` clears it and takes what ran out (`oil_lost`, `gear_oil_lost`, `brake_fluid_lost`, `coolant_remaining` in state.def) off the fill settings. `seals` in spec.def lists up to 24 seals with slack screws, `panel_pull` the suction on each cover.
 
 ### Damage, repair and builds
 

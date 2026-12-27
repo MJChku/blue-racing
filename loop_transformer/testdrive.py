@@ -40,7 +40,7 @@ def drive(car,mode='Balanced',weather='Dry',laps=1):
             if now>blows and (not touched or touched[-1][0]!=section(a.s)):touched.append((section(a.s),round(a.v*3.6),road))
             blows=now
             for e in a.events:
-                if e.startswith(('Off','Hit','Heavy','Lost','Car f')):off.append(f'{section(a.s)}: {e}')
+                if e.startswith(('Off','Hit','Heavy','Lost','Car f','The ')):off.append(f'{section(a.s)}: {e}')
             a.events.clear()
             if done>=(len(splits)+1)*LENGTH/SPLITS:splits.append(round(room.t-mark,2));mark=room.t
             if done>=(len(times)+1)*LENGTH:times.append(round(room.t-last,2));last=room.t

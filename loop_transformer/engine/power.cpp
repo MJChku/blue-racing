@@ -165,7 +165,7 @@ void Car::drivetrain(double h){
  // Compact finned core. Integrate heat each tick; air-side conductance varies on the flow time scale.
  if(rpm>setup->rev_limit)internals(rpm,0,h);
  if((thermal_tick++&31u)==0){
-  internals(rpm,rpm*opening/6000,32*h);bearings(rpm,opening,32*h);
+  internals(rpm,rpm*opening/6000,32*h);if(s.seal_n[0]>0 || leaking)fluids(rpm,opening,32*h);bearings(rpm,opening,32*h);
   double length=.060,re=reynolds_number(1.16,.24*inlet_speed,length,1.85e-5);
   double air_h=std::max(5.,convection_coefficient(nusselt_plate(re,.71),.0265,length));
   oil_ua=air_h*s.oil_area[0]*8*.75;
@@ -178,6 +178,10 @@ void Car::drivetrain(double h){
   double pressure=4500+90000*clip((coolant.temperature-293.15)/80.,0.,1.);
   water_lost=std::min(s.coolant_mass[0],water_lost+h*1000*std::sqrt(pressure/orifice_pressure_drop(1.,1000.,core_opening,.62)));
   coolant.capacity=4180*std::max(.1,s.coolant_mass[0]-water_lost);
+ }
+ if(water_lost>0){
+  // The pump draws air once a third of the coolant is gone, and moves nothing when two thirds are (estimates). The heads then take up the heat.
+  cooling*=clip(2-3*water_lost/std::max(.1,s.coolant_mass[0]),0.,1.);coolant.capacity=std::max(coolant.capacity,21000.);
  }
  coolant=heat_added(coolant,h*(hz*cycle.coolant+jacket-cooling));
  if(coolant.temperature>399 || oil.temperature>440)health=std::max(0.,health-h*.015);
@@ -200,7 +204,7 @@ void Car::drivetrain(double h){
  // A lifted pedal lowers the launch speed at once. Closing fully on a crank that
  // still runs far above the wheels would send its momentum through the shafts.
  if(rpm>coupled_rpm+300)demand=std::min(demand,launch.clamp);
- if(launch.staged || (speed<.5 && pedal<.01))demand=0.;
+ if(launch.staged || (speed<.5 && pedal<.01) || gears_scuffed>=1)demand=0.;
  clutch=shift>0?shift_start_clutch*release:relax(clutch,demand,h,demand<clutch?.009:.033);
  double avg=(c[2].spin.speed+c[3].spin.speed)*.5;
  double rate=std::max(0.,s.shaft_rate[0]+s.shaft_rate[1]);
@@ -270,13 +274,23 @@ bool Car::panel_reaction(int i,V force){
  int j=setup->panel_joint[i];double axial=dot(force,panel_axes[j]);
  bool held=joints[J_aero+j].resultant(axial,dot(force,force));if(!held)aero_age=0;return held;
 }
+// The stream sucks at a loose cover and shakes it. The air inside the shell pushes back on the shell, so only the fastening feels this. Eddies as long
+// as the cover pass at a Strouhal number of .2; they carry three tenths of the suction, half of that sideways (estimates).
+V Car::flutter(int i,double h){
+ const double speed=std::max(0.,dot(body.v,body.R.z)),pull=dynamic_pressure(1.20,speed)*setup->s.panel_pull[i];
+ double& phase=panel_phase[i];phase=std::remainder(phase+2*pi*.2*speed/1.*h,2*pi);
+ const V axis=panel_axes[setup->panel_joint[i]],side=std::abs(axis.x)>.5?V{0,0,1}:V{1,0,0};const double eddy=.3*std::sin(phase);
+ return axis*(pull*(1+eddy))+side*(pull*.5*eddy);
+}
 V Car::aero_reaction(int i,V force,double h){
  const auto& s=setup->s;auto& joint=joints[J_aero+setup->panel_joint[i]];
  if(joint.play>0 && s.aero_mass[i]>0){
   auto& seat=panel_seat[i];V before=seat.velocity;
   V axis=panel_axes[setup->panel_joint[i]];
-  seat.advance(joint,force-axis*dot(force,axis),s.aero_mass[i],h);
-  force=force-(seat.velocity-before)*(s.aero_mass[i]/h);}
+  const V pull=s.panel_pull[i]>0?flutter(i,h):V{},felt=force+pull;
+  seat.advance(joint,felt-axis*dot(felt,axis),s.aero_mass[i],h);
+  force=force-(seat.velocity-before)*(s.aero_mass[i]/h);
+  return panel_reaction(i,force+pull)?force:V{};}
  return panel_reaction(i,force)?force:V{};
 }
 
@@ -304,13 +318,50 @@ void Car::internals(double rpm,double load,double h){
 void Car::bearings(double rpm,double load,double h){
  if(aligning || rpm<100)return;
  const auto& s=setup->s;const double x=clip((rpm-1000)/2000,0.,4.),hot=clip((oil.temperature-383.15)/40,0.,1.5);const int k=std::min(3,int(x));const double u=x-k;
- const bool dry=!alive(*this,J_sump);auto at=[&](const double* row){return row[k]+(row[k+1]-row[k])*u;};
+ const bool dry=!alive(*this,J_sump);const double thin=dry?0:oil_dry;auto at=[&](const double* row){return row[k]+(row[k+1]-row[k])*u;};
  for(int i=0;i<13;i++){
-  const double cool=at(s.bearing_wear+5*i),warm=at(s.bearing_wear+65+5*i),rate=dry?at(s.bearing_dry):std::max(0.,cool+(warm-cool)*hot);
+  const double cool=at(s.bearing_wear+5*i),warm=at(s.bearing_wear+65+5*i);double rate=dry?at(s.bearing_dry):std::max(0.,cool+(warm-cool)*hot);
+  if(thin>0)rate=std::max(rate,at(s.bearing_dry)*thin);
   if(rate<=0)continue;
   bearing_worn[i]=std::min(1.,bearing_worn[i]+rate*std::max(.1,load)*h);
   if(bearing_worn[i]>=1)health=0;
  }
+}
+
+// What runs out through seals with slack screws, and what the car misses then. Oil: the gallery pressure falls when the hole takes more than the pump
+// has to spare, and below two litres the pump draws air. A rod gets its oil against the spin of the journal. Brakes: what leaves during a stroke is
+// missing at the end of the pedal, and with an empty reservoir air comes back. Gears without oil scuff.
+void Car::fluids(double rpm,double load,double h){
+ if(aligning)return;
+ const auto& s=setup->s;const double full=std::max(1e-6,s.oil_mass[0]/870),left=std::max(0.,full-oil_lost),drawn=6.4e-6*std::max(0.,rpm)/60*clip(left/.002,0.,1.);
+ if(!leaking)for(int i=0;i<4;i++)line_air[i]=s.brake_air[i];
+ leaking=true;const int n=int(clip(s.seal_n[0],0,24));
+ auto hole=[&](int kind,double pressure){double sum=0;
+  for(int i=0;i<n;i++){const double* q=s.seals+7*i;if(int(q[0])==kind)sum+=seal_opening({q[1],q[2],q[3],q[4],q[5],q[6]},pressure);}
+  return sum;};
+ auto flow=[](double area,double density,double pressure){return area>0?std::sqrt(pressure/orifice_pressure_drop(1.,density,area,.62)):0.;};
+ // The engine itself takes 1.07e-4 m3/s at 2 bar (from engine_oil for the standard build).
+ double p=5.5e5,out;
+ auto want=[&](double x){return 2.39e-7*std::sqrt(x)+flow(hole(0,x),870,x);};
+ if(want(p)>drawn){double low=0;for(int k=0;k<20;k++){const double m=.5*(low+p);(want(m)>drawn?p:low)=m;}}
+ out=std::min(flow(hole(0,p),870,p),drawn);oil_pressure=p;
+ oil_lost=std::min(full,oil_lost+h*(out+(left>0?flow(hole(1,3e3),870,3e3):0)));oil.capacity=2050*std::max(.5,870*(full-oil_lost));
+ const double turn=rpm*rpm_unit*.030,head=std::max(3e4,.5*830*turn*turn);oil_dry=rpm>300?1-clip(left/.002,0.,1.)*std::min(1.,p/head):0;
+ const double hot=4500+90000*clip((coolant.temperature-293.15)/80.,0.,1.),water=hole(2,hot);
+ if(water>0){water_lost=std::min(s.coolant_mass[0],water_lost+h*1000*flow(water,1000,hot));coolant.capacity=4180*std::max(.1,s.coolant_mass[0]-water_lost);}
+ if(rpm>100)fuel=std::max(0.,fuel-h*745*flow(hole(3,4e5),745,4e5));
+ for(int axle=0;axle<2;axle++){
+  const double stroke=s.master_area[axle]*.018,reserve=5e-5;double lost=0,sucked=0;
+  for(int i=2*axle;i<2*axle+2;i++){
+   const double line=c[i].line,leak=line>1e4?flow(hole(4+i,line),1050,line)*h:0;line_lost[i]+=leak;lost+=leak;
+   const double excess=std::max(0.,line_lost[i]-reserve);sucked+=excess;line_air[i]=std::max(s.brake_air[i],clip(excess/std::max(1e-5,s.line_volume[axle]),0.,.9));
+  }
+  stroke_lost[axle]=std::max(c[2*axle].line,c[2*axle+1].line)>1e4?stroke_lost[axle]+lost:0;
+  line_share[axle]=clip(1-(stroke_lost[axle]+sucked)/std::max(1e-7,stroke),0.,1.);
+ }
+ // Two litres, of which the teeth need a quarter. Dry teeth scuff through in about 8 minutes at full load (estimate).
+ constexpr double box=.002;gear_oil_lost=std::min(box,gear_oil_lost+h*flow(hole(8,3e3),880,3e3));
+ gears_scuffed=std::min(1.,gears_scuffed+clip((gear_oil_lost-.75*box)/(.25*box),0.,1.)*std::max(.1,load)*h/480);
 }
 
 // Peak envelope of one firing cylinder per bank. The four chambers share the

@@ -9,6 +9,7 @@
 #include "../physics/friction_grid.hpp"
 #include "../physics/impact_group.hpp"
 #include "../physics/elements.hpp"
+#include "../physics/fastener.hpp"
 #include <array>
 #include <memory>
 #include <limits>
@@ -162,9 +163,16 @@ struct Car {
  int measure(Measure&)const;
  Clearance rack_seat,subframe_seat[2],panel_seat[16];V subframe_force[2]{},rack_reaction{};
  double core_opening=0,water_lost=0,gasket_gap[2]{},valve_bent[8]{},valve_burnt[8]{},ring_scored[8]{},rod_failed[8]{},bearing_worn[13]{};
+ // Fluids that ran out (m3), what a stroke of the pedal has pushed out on each axle, and what follows from it.
+ double oil_lost=0,oil_pressure=0,oil_dry=0,gear_oil_lost=0,gears_scuffed=0,line_lost[4]{},stroke_lost[2]{},line_air[4]{},line_share[2]{1,1};bool leaking=false,thirsty=false;
+ double panel_phase[16]{};signed char rod_side[4][5]{};
  // Rare work, kept out of the code of the tick.
  [[gnu::noinline,gnu::cold]] void internals(double rpm,double load,double h);
  [[gnu::noinline,gnu::cold]] void bearings(double rpm,double load,double h);
+ [[gnu::noinline,gnu::cold]] void fluids(double rpm,double load,double h);
+ [[gnu::noinline,gnu::cold]] V flutter(int i,double h);
+ [[gnu::noinline,gnu::cold]] void rattle(int i,const Row* row);
+ bool adjust(const double* p);
  double head_seal(double peak_pressure,double charge,double hz,double h);
  double caliper_capacity(int i,Body& support,V axis,double torque,double h);
  V aero_reaction(int i,V force,double h);bool panel_reaction(int i,V load);

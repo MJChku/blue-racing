@@ -113,6 +113,8 @@ class Workshop:
         new={i for i in chosen if self.on[i] and i not in fix and (self.worn[i]>limit or self.harm.get(i,{}).get('kind','repaired')!='repaired' or variants.get(i,self.variant[i])!=self.variant[i])}
         absent={i for i in chosen if not self.on[i] and i not in self.kit}
         absent|={i for i in chosen if i in self.kit and rider(i) in absent}|{n for i in chosen if i in absent for n in RIDES.get(i,()) if n in self.kit}
+        # What a drive has moved goes back: the length of a link, a cam's timing, the fluids that ran out.
+        settings={**{a:x for a,x in self.strayed.items() if ADJUST[a]['part'] in chosen and (self.on[ADJUST[a]['part']] or ADJUST[a]['part'] in absent)},**settings}
         lone={i for i in chosen if i in self.kit and i not in absent and variants.get(i,self.variant[i])!=self.variant[i]};absent|=lone
         for i in list(lone):del self.kit[i]
         for i in chosen:

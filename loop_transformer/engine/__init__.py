@@ -29,12 +29,12 @@ def _layout(data):
 
 
 _schemas = {HERE / (name+'.def'): (HERE / (name+'.def')).read_bytes()
-            for name in ('spec', 'state', 'joints', 'measure', 'cylinder', 'cylinder_out', 'bearing', 'bearing_out', 'oil', 'oil_out')}
-SPEC, STATE, JOINTS, MEASURE, CYLINDER, CYLINDER_OUT, BEARING, BEARING_OUT, OIL, OIL_OUT = map(_layout, _schemas.values())
+            for name in ('spec', 'state', 'joints', 'measure', 'cylinder', 'cylinder_out', 'bearing', 'bearing_out', 'oil', 'oil_out', 'slack', 'slack_out')}
+SPEC, STATE, JOINTS, MEASURE, CYLINDER, CYLINDER_OUT, BEARING, BEARING_OUT, OIL, OIL_OUT, SLACK, SLACK_OUT = map(_layout, _schemas.values())
 
 
 # ABI layouts have fixed widths for the lifetime of this loaded library.
-_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE,CYLINDER,CYLINDER_OUT,BEARING,BEARING_OUT,OIL,OIL_OUT)}
+_widths={id(layout):max(span.stop for span in layout.values()) for layout in (SPEC,STATE,JOINTS,MEASURE,CYLINDER,CYLINDER_OUT,BEARING,BEARING_OUT,OIL,OIL_OUT,SLACK,SLACK_OUT)}
 
 def size(layout):
     count=_widths.get(id(layout))
@@ -180,10 +180,10 @@ for _name, _result, _args in [
     ('world_assign',None,[V,V]), ('world_step',None,[V,D]), ('world_ground',D,[V,D,D]),
     ('world_scrapes',I,[V,P,I]),
     ('car_mount_rates',I,[V,I,P]), ('world_events',I,[V,P,I]), ('world_loose',I,[V,P,I]), ('car_add',I,[V,P,D,D,D]), ('car_remove',None,[V,I]),
-    ('car_refit_installed',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit_joints',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit',I,[V,I,P,C.c_uint,C.c_uint]), ('car_respec',None,[V,I,P]), ('car_respec_parts',I,[V,I,P,C.c_uint]), ('car_input',None,[V,I,P]), ('car_state',I,[V,I,P]),
+    ('car_refit_installed',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit_joints',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit',I,[V,I,P,C.c_uint,C.c_uint]), ('car_respec',None,[V,I,P]), ('car_adjust',I,[V,I,P]), ('car_respec_parts',I,[V,I,P,C.c_uint]), ('car_input',None,[V,I,P]), ('car_state',I,[V,I,P]),
     ('car_uprights',I,[V,I,P]), ('car_tread_bands',I,[V,I,P]), ('car_tread_marks',I,[V,I,P]),
     ('car_joints',I,[V,I,P]), ('car_joint_loads',I,[V,I,P]), ('car_joint_feedback',I,[V,I,P]), ('car_joint_clamp',I,[V,I,I,D,D]), ('car_joint',None,[V,I,I,P]), ('car_measure',I,[P,P,P]), ('car_measure_installed',I,[P,P,P,P]),
-    ('engine_cylinder',I,[P,P]),
+    ('engine_cylinder',I,[P,P]), ('engine_shake',D,[D,D,D,D]),
     ('bolt_clamp',D,[P,D]), ('bolt_torque',D,[P,D]), ('bolt_loosen',D,[P,D,D,D])]:
     _fn = getattr(_lib,_name)
     _fn.restype, _fn.argtypes = _result, _args
@@ -193,7 +193,7 @@ def _ptr(a):
     return a.ctypes.data_as(P)
 
 
-_solvers = {'cylinder': (CYLINDER, CYLINDER_OUT), 'bearing': (BEARING, BEARING_OUT), 'oil': (OIL, OIL_OUT)}
+_solvers = {'cylinder': (CYLINDER, CYLINDER_OUT), 'bearing': (BEARING, BEARING_OUT), 'oil': (OIL, OIL_OUT), 'slack': (SLACK, SLACK_OUT)}
 
 
 def _row(name, values):
@@ -233,6 +233,16 @@ def bearing(**values):
 def oil(**values):
     """The oil system as built (oil.def): pressure and what reaches the bearings (oil_out.def)."""
     return _solved('oil', _row('oil', values))
+
+
+def slack(**values):
+    """One cluster of slack screws at work (slack.def): how far it slides and what its screws carry (slack_out.def). The load is never the same twice, so nothing is kept."""
+    return _solved.__wrapped__('slack', _row('slack', values))
+
+
+def shake(mass, radius, rod, rpm):
+    """Second-order shake in N of four pistons of `mass` kg that go up and down together two by two."""
+    return _lib.engine_shake(mass, radius, rod, rpm)
 
 
 def _index(j):
@@ -431,6 +441,11 @@ class World:
         if len(controls)<8:
             full=np.zeros(8);full[:len(controls)]=controls;controls=full
         _lib.car_input(self._w,i,_ptr(controls))
+
+    def car_adjust(self,i,spec):
+        """Take over what loose screws change while the car drives: engine, clutch, cooling, brakes, seals, rod lengths. The motion goes on."""
+        values=pack(spec)
+        if _lib.car_adjust(self._w,i,_ptr(values)):raise ValueError('The engine cannot take this setup over')
 
     def car_joint(self,i,j,state):
         values=_array(state)

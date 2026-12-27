@@ -82,7 +82,7 @@ def checks(long, memory):
     yield 'pitstop', 1, 1, ['check_all.py','--bench','1','pitstop']
     yield 'live driver protocol', 1, 1, ['test_agent_races.py',transport,'--session']
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
-    for file in ('test_assembly','test_internals','test_shells','test_garage_agent','test_damage','test_private_weights','test_seams'):
+    for file in ('test_assembly','test_internals','test_careless','test_shells','test_garage_agent','test_damage','test_private_weights','test_seams'):
         yield file, 1, 1, [file+'.py']
     if shutil.which('node'):
         yield 'visible puddles', 1, 2, ['../loop_benchmark/puddles.py']

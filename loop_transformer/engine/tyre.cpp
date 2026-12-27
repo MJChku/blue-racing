@@ -276,7 +276,8 @@ void Car::tyres(int i,double h,bool plate,const Track* track){
  if(pedal<1e-10 && t.line<.01)t.line=0;
  if(pedal>=1e-10 || t.line>0){
   double line=force_pressure(pedal*s.pedal_force[0]*s.pedal_ratio[0]*bias,std::max(1e-6,s.master_area[i/2]));
-  double modulus=mixture_bulk_modulus(1.5e9,s.brake_air[i],101325+line,1.4);
+  if(leaking)line*=line_share[i/2];
+  double modulus=mixture_bulk_modulus(1.5e9,leaking?line_air[i]:s.brake_air[i],101325+line,1.4);
   t.line=relax(t.line,line,h,.0015*(1.5e9/modulus)*std::max(.1,s.line_volume[i/2]/.00008));
   pad=sample(s.pad_temp,s.pad_mu+5*i,5,t.disc.temperature-273.15);
   if(alive(*this,J_caliper+i)&&alive(*this,J_disc+i)&&t.pad_wear<s.pad_depth[i])

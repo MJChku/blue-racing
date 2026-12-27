@@ -14,6 +14,7 @@ from parts import shells
 from workshop import Workshop
 from internals import Internals,RIDES,rider,BASE_RPM
 import internals
+from slack import HALF,PULL,Slack
 from parts.internals import VALVES
 
 def planes(name):
@@ -25,13 +26,15 @@ def cluster(ids):
 CLUSTERS={j:[cluster(ids) for ids in c.values()] for j,c in JOINED.items()}
 SHAFTS=[f'shaft.{i}' for i in range(4)];GEARS=[f'gear.{g}' for g in range(1,8)]
 GEAR_LIFE=60*3600.                       # s of driving until the teeth are pitted, the usual overhaul interval of a race gearbox (estimate)
+HELD=.02                                 # share of its clamp with which a seal holds the weight of the fluid over it
+GAS=.09                                  # share of its clamp below which the firing pressure lifts a plug or an injector off its seat, see slack.py
 def short(v):return [round(v[0],4),round(v[1],1),round(v[2],2),round(v[3],4)]
 
 # Kinds of parts that came after the first saves. Add a new kind here, or a car in pieces from an older save gets it hanging in the air.
 LATER=set('''arch cam_cap_exhaust cam_cap_intake cam_cover_gasket chain_guide chain_tensioner core_plug crank_seal drain_washer engine_oil_type fin head_bolts
     head_dowel header_gasket intake_gasket keeper main_shell oil_jet oil_pickup oil_plug pin_clip retainer ring_oil ring_second ring_top rod_cap rod_shell
     shim spring_seat sump_gasket tappet thrust_washer timing_cover_gasket valve valve_seal valve_seat valve_spring water_pump_gasket wrist_pin'''.split())
-class Assembly(Damage,Workshop,Internals):
+class Assembly(Damage,Workshop,Internals,Slack):
     def __init__(self,saved=None,seed=0):
         self.on=dict.fromkeys(PARTS,True)
         self.variant={i:p['default'] for i,p in PARTS.items()}
@@ -47,8 +50,11 @@ class Assembly(Damage,Workshop,Internals):
         self.kit={}                              # part that is off the car -> the part it is still mounted on
         self.serial,self.seed,self.ran={},seed,0.   # part -> how many have been fitted since delivery; draws their sizes, see internals.py; s of hard driving since the last damage()
         self.loads={}                            # joint -> what wear() has seen since the last damage()
+        self.strayed={}                          # adjuster that a drive has moved, or a fluid that ran out -> what it was set to
+        self.fell=[]                             # parts that wear() let go, until the race has told so
+        self.told=set()                          # rows of screws whose loss has been reported
         if saved:self.load(saved)
-        self.cache=None
+        self.cache=self.watched=None
     # ---------- saving ----------
     def save(self):
         out={'parts':{},'screws':{},'adjusters':{}}
@@ -67,6 +73,7 @@ class Assembly(Damage,Workshop,Internals):
         out['adjusters']={i:v for i,v in self.set.items() if v!=ADJUST[i]['default']}
         tired={i:v for i,v in self.tired.items() if v>1e-5}
         if tired:out['fatigue']=tired
+        if self.strayed:out['strayed']=dict(self.strayed)
         if self.dents:out['dents']=self.shape()
         if self.serial:out['seed']=self.seed
         if self.paint:out['paint']=dict(self.paint)
@@ -106,8 +113,12 @@ class Assembly(Damage,Workshop,Internals):
         self.dents=[[float(x) for x in v] for v in shape.get('list',[])[:MOST_DENTS] if len(v)==8 and all(math.isfinite(float(x)) and abs(float(x))<3 for x in v)]
         self.mended={i:int(clip(int(n),0,len(self.dents))) for i,n in shape.get('mended',{}).items() if i in PARTS}
         self.tired={i:clip(float(v),0.,1.) for i,v in d.get('fatigue',{}).items() if i in SCREWS and math.isfinite(float(v))}
-        for i,v in d.get('adjusters',{}).items():
-            if i in ADJUST and math.isfinite(float(v)):self.set[i]=clip(float(v),ADJUST[i]['min'],ADJUST[i]['max'])
+        for key,to in (('adjusters',self.set),('strayed',self.strayed)):
+            for i,v in d.get(key,{}).items():
+                if i in ADJUST and math.isfinite(float(v)):to[i]=clip(float(v),ADJUST[i]['min'],ADJUST[i]['max'])
+    def stray(self,i,value):
+        """A drive moves adjuster i. The next service puts it back."""
+        self.strayed.setdefault(i,self.set[i]);self.set[i]=value
     def part(self,i):
         out=dict(on=self.on[i],variant=self.variant[i],wear=round(self.worn[i],4))
         if i in self.kit:out['kit']=True
@@ -125,7 +136,7 @@ class Assembly(Damage,Workshop,Internals):
     def act(self,op):
         kind=op.get('op');f=getattr(self,'do_'+str(kind),None)
         if not f:raise ValueError('Unknown workshop operation')
-        self.cache=None
+        self.cache=self.watched=self.env=None
         return f(op)
     def changed(self,parts=(),screws=(),adjusters=(),**k):
         shape=dict(dents=self.shape()) if self.reshaped else {};self.reshaped=False
@@ -242,7 +253,7 @@ class Assembly(Damage,Workshop,Internals):
         for n in USERS.get(a['part'],[]) if a.get('bare') else ():
             if self.on[n]:raise ValueError(f"Remove {PARTS[n]['name'].lower()} first")
         x=a['min']+round((clip(x,a['min'],a['max'])-a['min'])/a['step'])*a['step']
-        self.set[a['id']]=round(clip(x,a['min'],a['max']),4)
+        self.set[a['id']]=round(clip(x,a['min'],a['max']),4);self.strayed.pop(a['id'],None)
         return self.changed(adjusters=[a['id']])
     def do_paint(self,op):
         """Paint the car. Only the entries that are given change; null goes back to the paint of delivery."""
@@ -262,13 +273,21 @@ class Assembly(Damage,Workshop,Internals):
         """Mean tightness of a local system, 1 once each screw has a fair share of its clamp."""
         ids=SYSTEM[system];return sum(min(1.,self.screws[i][1]/(need*CLAMP[i])) if self.holds(i) else 0. for i in ids)/len(ids)
     def tight(self,system):
-        """How well a fluid system holds its fluid: its worst part decides, and an open drain plug empties it."""
+        """How well a fluid system at rest holds its fluid: its worst part decides, and an open drain plug empties it. The weight of the fluid hardly pulls,
+        so a screw that only just touches is enough. What leaks under pressure runs out while the car drives, see slack.py."""
+        if self.env:return 1.
         groups={}
         for i in SYSTEM[system]:
-            f=min(1.,self.screws[i][1]/(.3*CLAMP[i])) if self.holds(i) else 0.
+            f=min(1.,self.screws[i][1]/(HELD*CLAMP[i])) if self.holds(i) else 0.
             if 'drain' in i and not f:return 0.
             groups.setdefault(SCREWS[i]['part'],[]).append(f)
         return min(sum(g)/len(g) for g in groups.values())
+    def gripped(self):
+        """Share of its torque that the clutch passes on. Loose flywheel bolts still drive by their shanks. A cover that backs off its screws lets
+        the diaphragm spring go slack: 2.5 mm of travel (estimate) take all of its force."""
+        if not any(self.holds(i) for i in PARTS['flywheel']['fasteners']):return 0.
+        ids=PARTS['clutch']['fasteners'];held=[i for i in ids if self.holds(i)]
+        gap=sum(max(0.,SCREWS[i]['turns']-self.screws[i][0])*SCREWS[i]['pitch'] for i in held)/max(1,len(held));return max(0.,1-gap/2.5)*bool(held)
     def members(self,name):
         """What carries the load of a joint, one after the other: clusters of screws, and for a link its tube and bracket.
         Each has a stiffness factor, free play (m), and the loads (N) at which it bends for good and at which it parts. None when the joint is open."""
@@ -359,7 +378,9 @@ class Assembly(Damage,Workshop,Internals):
                     side=shear if told or slip>0 else min(shear,grip*sum(CLAMP[i] for i in ids))
                     slides=side>grip*max(0.,faces if told else clamp)*(1+1e-6) or high>0>=faces
                     # Faces that slide move by the hole clearance with each shake of the car.
-                    move=slip if slip>0 else CLEARANCE*SHAKE*seconds*slides;most=max(most,move)
+                    move=slip if slip>0 else CLEARANCE*SHAKE*seconds*slides
+                    if self.env and slides and clamp<LOOSE*sum(CLAMP[i] for i in ids):move=max(move,self.jolt(SCREWS[ids[0]]['onto'])*seconds)      # nothing holds it still between the peaks
+                    most=max(most,move)
                     # Swing of the bolt load, and shear once the bolts bear on their holes. A tenth of the limit does nothing.
                     bear=side/(pins*n*area) if slides else 0.
                     if ((high-low)/(2*n*area)+2*bear)>.1*limit:
@@ -388,8 +409,16 @@ class Assembly(Damage,Workshop,Internals):
             # An unlocked thread creeps as its part shakes.
             if a['lock'] and a['kind']=='thread' and self.on[a['part']] and self.free(a['lock']):
                 j=f"coil_top.{CORNERS.index(a['id'][6:])}" if a['id'].startswith('perch.') else SCREWS[a['lock']]['joint'];slip=loads[j][1] if j in loads else .0002*seconds
-                if slip>0:self.set[a['id']]=clip(self.set[a['id']]-threads.loosen(slip,12.,'none')*4,a['min'],a['max']);touched|={j} if j else set()
-        if touched:self.cache=None
+                # The tube of a link turns towards the end of its threads, and falls out there.
+                link=a['id'].startswith('length_');way=1 if link else -1
+                if slip>0:
+                    self.stray(a['id'],clip(self.set[a['id']]+way*threads.loosen(slip,12.,'none')*(1 if link else 4),a['min'],a['max']));touched|={j} if j else set();self.crept=True
+                    if link and self.set[a['id']]>=a['max']:self.tear(a['part']);self.fell.append(a['part']);touched.add('link_out.'+j.partition('.')[2])
+        if self.env:
+            for j in [j for j in touched if j.startswith('aero.')]:
+                for p in {k[0] for k in JOINED[j]}:
+                    if self.on[p] and not any(map(self.holds,MOUNTS[p])):self.tear(p);self.crept=True;self.fell.append(p)       # the wind has it
+        if touched:self.cache=self.watched=None
         return {j:self.joint(j) for j in touched}
 
 # ---------- the physical car ----------
@@ -450,6 +479,7 @@ class Spec:
     def build(self):
         self.masses()
         for f in (self.suspension,self.tyres,self.aero,self.engine,self.drivetrain,self.brakes,self.electronics):f()
+        rows=self.a.seals();self.out.update(seal_n=[float(len(rows))],seals=sum(rows,[])+[0.]*(168-7*len(rows)),panel_pull=[PULL.get(i,0.) for i in range(16)])
         return self.out
     def masses(self):
         a,v,o=self.a,self.v,self.out;groups={}
@@ -553,7 +583,7 @@ class Spec:
             t='tyre.'+c;on=a.on[t];front=k<2;size=self.size(c);wide=size*(.265 if front else .305);d=lambda n:self.data(t,n)
             rim=self.data('rim.'+c,'width',.2);support=1+.9*(rim-(.241 if front else .292)*size)/.292;support*=self.data('rim.'+c,'stiff',.9)
             hub=self.data('upright.'+c,'stiff',.5)
-            h=a.harm.get('rim.'+c,{});bad=0. if h.get('dent',0.)<=.004 and h.get('amount',0.)<=h.get('dent',0.)/FLANGE+.001 else a.hurt('rim.'+c);flat=a.harm.get(t,{}).get('kind')=='burst';p=v['pressure.'+c]*1e5*a.firm('valve.%d'%k)*max(0.,1-1.2*bad);      # a bent rim does not seal, but a dent up to 4 mm does, as in the engine
+            h=a.harm.get('rim.'+c,{});bad=0. if h.get('dent',0.)<=.004 and h.get('amount',0.)<=h.get('dent',0.)/FLANGE+.001 else a.hurt('rim.'+c);flat=a.harm.get(t,{}).get('kind')=='burst';p=v['pressure.'+c]*1e5*a.firm('valve.%d'%k,HELD)*max(0.,1-1.2*bad);      # a bent rim does not seal, but a dent up to 4 mm does, as in the engine
             T=v['blanket.'+c]
             row=(.3560 if front else .3570,wide,d('mu')*size**.09,.09,(19. if front else 23.5)*d('stiff')*support*(.9+.1*hub),(25. if front else 28.)*d('stiff'),p,(88e3 if front else 104e3)+3.*p*wide,
                  d('best'),d('width'),T,1.9e-11*d('wear'),(d('tread') if 'tread' in VARIANT[t,a.variant[t]]['data'] else .005)*(1-a.worn[t]),
@@ -573,6 +603,7 @@ class Spec:
         q=lambda p,n:self.data(p,n,0.)
         arch=lambda c:self.data('arch.'+c,'area',0.)*self.whole('arch.'+c)*shells.LOCAL      # wide arches meet the wind like the body they grow out of
         holes=sum(.035 for p in ('front_clam','rear_clam','door.l','door.r') if not on[p])+sum(.02 for p in ('windscreen','window.l','window.r','rear_window','roof') if not on[p])
+        holes+=.06*(not on['floor'])+.03*(not on['diffuser'])+.02*(not on['splitter'])           # bare tubes and brackets under the car; a flat floor saves about that much (Hucho, estimates)
         holes+=.02*(a.hurt('windscreen')+a.hurt('rear_window')+a.hurt('window.l')+a.hurt('window.r'))+.004*sum(a.hurt(p) for p in ROUGH);tape=v['radiator_tape']/100
         duct=sum((q('brake_duct.'+c,'flow') if on['brake_duct.'+c] else 1.)*v['duct_shutter.'+c]/4-1 for c in CORNERS)*.0022
         cool=(q('radiator','area')-1)*.018+(q('oil_cooler','area')-1)*.006+sum(q(f'intercooler.{s}','cool')-1 for s in 'lr')*.004-.022*tape
@@ -615,13 +646,13 @@ class Spec:
         if not a.on[f'piston.{n}'] or not a.on['head_gasket.'+s]:return [0.]*16,0.,None
         gap=v[f'plug_gap.{n}'];spark=1-1.1*max(0.,gap-.75)**2*4-.8*max(0.,.6-gap)**2;made=a.cylinder(n,(P0+self.boost*1e5)/(P0+.8e5))
         if not all(a.on[f'{p}.{n}'] for p in ('con_rod','rod_cap','wrist_pin','plug','coil','injector')):return [0.]*16,0.,made
-        k=clip(spark,0,1)*(1+.004*(8-self.data(f'plug.{n}','heat')))*a.firm(f'cylinder.{n}')
+        k=clip(spark,0,1)*(1+.004*(8-self.data(f'plug.{n}','heat')))*a.firm(f'cylinder.{n}',GAS)
         return [k*max(0.,x/y) for x,y in zip(made['work'],standard()['work'])],a.compression(n),made
     def engine(self):
         a,v,o=self.a,self.v,self.out;on=a.on
         q=lambda p,n,off=0.:self.data(p,n,off)
         gate=sum((1+.04*v['wastegate.'+s])*(.5+.5*a.firm('wastegate.'+s)) if on['wastegate.'+s] else .45 for s in 'lr')/2
-        turbo=[q('turbo.'+s,'max',0.) for s in 'lr'];self.boost=min(v['map_boost']*gate,sum(turbo)/2)
+        turbo=[q('turbo.'+s,'max',0.) for s in 'lr'];self.boost=(min(v['map_boost']*gate,sum(turbo)/2))*a.charged()
         # Without its gasket a manifold flange leaks: boost behind the turbochargers, or the gas that should drive them (estimates).
         self.boost*=math.prod(.88 for i in ('intake_gasket.l','intake_gasket.r') if not on[i])*math.prod(.92 for i in ('header_gasket.l','header_gasket.r') if not on[i])
         pressure=1+.05*v['fuel_pressure'];flow=q('fuel_pump','flow')*q('fuel_filter','flow')*math.sqrt(max(.1,pressure))*a.tight('fuel')
@@ -635,7 +666,7 @@ class Spec:
         peak=1-.12*a.hurt('exhaust')                       # a crushed pipe holds the gas back
         spark=1-.0010*(v['map_ignition']-1)**2+.001;lam=1-2.6*(self.mixture-.86)**2
         # Without its turbochargers the engine breathes at atmospheric pressure: about half the torque.
-        health=all(on[f'main_cap.{i}'] for i in range(1,6))*a.firm('chain')*math.prod(max(.0,a.firm(f'cam.{s}')) for s in 'lr')
+        health=all(on[f'main_cap.{i}'] for i in range(1,6))*a.firm('chain',HELD)*math.prod(a.cam_share(s) for s in 'lr')
         health*=self.whole('head_gasket.l')*self.whole('head_gasket.r')*self.whole('crankshaft');missing=[p for p in FIRING if not on[p]]
         if missing or not a.firm('battery')>.2 or not a.firm('starter')>.2:health=0.      # it cannot be started
         capacity=1.14*injector*flow
@@ -670,7 +701,7 @@ class Spec:
         o['cool_area']=[.24*q('radiator','area')*self.whole('radiator')*(1-v['radiator_tape']/100)*2.6*pump*q('thermostat','open',.4)*(.85+.15*a.firm('water_fan'))]
         o['oil_mass']=[self.oil*q('oil_filter','flow')];o['oil_area']=[.23*q('oil_cooler','area')*self.whole('oil_cooler')*v['oil_thermostat']/100*(on['oil_cooler_lines'])]
         o['intercooler']=[clip(.70*sum(q('intercooler.'+s,'cool')*self.whole('intercooler.'+s) for s in 'lr')/2*(.6+.4*a.firm('intercooler'))*max(1.,self.data('roof','cool',1.)),0.,.92)]
-        o['engine_health']=[clip(health,0.,1.)*(.6+.4*a.firm('ecu'))]
+        o['engine_health']=[clip(health,0.,1.)*(.6+.4*a.firm('ecu',HELD))]
         rates=[self.data(f'engine_mount.{i}','rate',0.) for i in range(1,5)];o['mount_rate']=rates if COUNT['mount_rate']==4 else [sum(rates)/4]      # front left, front right, rear left, rear right
         o['mount_pos']=sum((list(PARTS[f'engine_mount.{i}']['pos']) for i in range(1,5)),[]);o['intercooler_effectiveness']=o['intercooler']
     def bearings(self,torque,fr):
@@ -694,7 +725,7 @@ class Spec:
         level=v['gear_oil'];starve=max(0.,1.6-self.gear_oil/.88)
         o['drive_efficiency']=[clip(.90+.030*(1-q('gear_oil_type','drag',1.6))-.012*max(0.,level-3)-.05*starve-.01*(7-sum(a.firm(f'gear.{g}') for g in range(1,8)))-.05*(1-a.firm('gears'))-.0125*max(0.,sum(a.worn[g] for g in GEARS)/7-.2),.4,.97)]        # pitted teeth lose about 1 % more
         o['gear_inertia']=[.012+.0012*len(have)]
-        o['clutch_torque']=[q('clutch','torque')*a.firm('clutch')];slow=1/(.25+.75*a.firm('shift'))
+        o['clutch_torque']=[q('clutch','torque')*a.gripped()];slow=1/(.25+.75*a.firm('shift'))
         o['shift_up_time']=[q('shifter','up',.5)*slow];o['shift_down_time']=[q('shifter','down',.6)*slow]
         o['shift_up_rpm']=[99999.]+[v[f'map_up.{g}'] for g in range(1,7)]+[99999.];o['shift_down_rpm']=[0.,0.]+[v[f'map_down.{g}'] for g in range(2,8)];o['blip']=[v['map_blip']/100]
         o['shaft_rate'],o['shaft_strength']=[],[]
@@ -720,7 +751,7 @@ class Spec:
             pads=[p for p in (f'pad_inner.{c}',f'pad_outer.{c}') if a.on[p]];cal='caliper.'+c;disc=a.on['disc.'+c]
             circuit='front' if k<2 else 'rear'
             # Piston area of one bank: line pressure times this area presses each of the two pads, so the torque is 2 mu p A r. Without one of its pads the caliper cannot clamp.
-            bores=q(cal,'bores',());o['piston_area'].append(math.pi/4*sum(b*b for b in bores)*(len(pads)==2)*disc*(1-.5*a.hurt('disc.'+c))*a.firm(f'caliper.{k}')*(.7+.3*a.firm(f'bell.{k}'))*(.5+.5*a.firm(f'pad.{k}')))
+            bores=q(cal,'bores',());o['piston_area'].append(math.pi/4*sum(b*b for b in bores)*(len(pads)==2)*disc*(1-.5*a.hurt('disc.'+c))*a.firm(f'caliper.{k}')*(.7+.3*a.firm(f'bell.{k}',HELD))*(.5+.5*a.firm(f'pad.{k}')))
             r=q('disc.'+c,'radius',.18);o['pad_radius'].append(r-.028)
             mus=[self.data(p,'mu') for p in pads] or [(0.,)*5];o['pad_mu']+=[sum(x)/len(mus) for x in zip(*mus)]
             o['pad_wear_factor'].append(sum(q(p,'wear',1.) for p in pads)/len(pads) if pads else 1.)
@@ -732,7 +763,7 @@ class Spec:
             duct=(q('brake_duct.'+c,'flow')*self.whole('brake_duct.'+c) if a.on['brake_duct.'+c] else .5)*(.4+.6*a.firm(f'duct.{k}'));o['duct_flow'].append(duct*(.1+.9*v['duct_shutter.'+c]/4))
             depth=min([PAD_DEPTH*(1-a.worn[p]) for p in pads] or [0.]);o['pad_depth'].append(depth)
             low=clip(1-v['brake_fluid_'+circuit]/45,0.,1.)
-            sealed=min(a.firm(f'fluid.{k}'),a.firm('fluid.'+circuit)) if a.on[f'brake_hose.{c}'] and a.on['brake_line_'+circuit] and a.on['master_'+circuit] else 0.
+            sealed=min(a.firm(f'fluid.{k}',HELD),a.firm('fluid.'+circuit,HELD)) if a.on[f'brake_hose.{c}'] and a.on['brake_line_'+circuit] and a.on['master_'+circuit] else 0.
             o['brake_air'].append(clip(max(low,1-sealed),0.,1.))
     def electronics(self):
         a,v,o=self.a,self.v,self.out
@@ -830,7 +861,7 @@ def effect(self,kind,ids):
     if stem in('link_in','link_out','coil_top','coil_bottom'):return 'The bolt loses its clamp within a lap.' if share<.2 else 'It holds for a lap. Tighten it before a longer run.'
     if stem=='engine_mount' and share<.1:return 'The engine moves on this mount.'
     # Other joints have not been measured, so nothing is claimed about them.
-    return 'No effect within a lap. A longer run can still shake it loose.' if kind_of(s['part']) in('caliper','disc','arb_link','engine_mount','turbo','splitter','wing','battery') else None
+    return 'No effect within a lap. A longer run can still shake it loose.' if kind_of(s['part']) in('caliper','disc','arb_link','turbo','wing','battery') and 'bridge' not in s['name'] else None
 def current(self):
     """Electric current the car uses, what the alternator gives (A), and how many minutes the battery lasts alone. Consumer currents are estimates."""
     on=self.on;use=18.+12.*on['headlight.l']+16.*on['radiator_fan']+(14. if self.variant['fuel_pump']=='twin' else 9.)+(25. if self.variant['water_pump']=='electric' else 0.)

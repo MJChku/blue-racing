@@ -33,3 +33,5 @@ X(engine_torque,1) /* net crank torque, N m, before the clutch */
 X(valve_bent,8) X(valve_burnt,8) /* per cylinder, 0 to 1 */
 X(ring_scored,8) X(rod_failed,8) /* per cylinder, 0 to 1 */
 X(bearing_worn,13) /* main 1-5 and rod 1-8, 0 to 1: at 1 the overlay is gone and the bearing seizes */
+X(oil_lost,1) X(gear_oil_lost,1) X(brake_fluid_lost,4) /* litres that ran out */
+X(oil_pressure,1) /* Pa in the main gallery */ X(line_air,4) /* 0-1 air in each brake line */ X(gears_scuffed,1) /* 0 to 1: at 1 the teeth are gone */

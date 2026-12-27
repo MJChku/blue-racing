@@ -208,6 +208,7 @@ void Car::links(int i,double h){
  subframe_force[i/2]+=carried*(-1/h);
  t.prior_lock=t.locked;
  if(i<2)rack_reaction+=row[4].n*(-row[4].applied);
+ if(!t.tight)rattle(i,row);
  for(int j=0;j<5;j++){int k=5*i+j;auto& r=t.rods[j];auto& x=joints[J_link_in+k];auto& y=joints[J_link_out+k];
   if(row[j].shortened>0 && !r.broken){
    const auto& load=row[j];double before=t.rate[j];
@@ -228,6 +229,16 @@ void Car::links(int i,double h){
   x.peak=std::max(x.peak,r.peak);y.peak=std::max(y.peak,r.peak);
   if(r.broken){t.tight=false;x.accepts(r.peak);y.accepts(r.peak);}
   if(r.slip)pin_slip(a,t,j,x,y,inner,outer);}
+}
+// A rod with play knocks from one end of it to the other whenever its load changes sign. Each knock slides its pins through their holes.
+void Car::rattle(int i,const Row* row){
+ for(int j=0;j<5;j++){
+  const auto& r=c[i].rods[j];auto& side=rod_side[i][j];if(r.play<=0 || r.broken){side=0;continue;}
+  const double e=row[j].error-r.offset;const int now=e>r.play?1:e<-r.play?-1:0;
+  if(!now || now==side)continue;
+  if(side)for(auto* pin:{&joints[J_link_in+5*i+j],&joints[J_link_out+5*i+j]})pin->slip+=2*pin->play;
+  side=now;
+ }
 }
 void Car::joint_reactions(double h){
  V reaction=transpose(body.R)*rack_reaction;rack_force=reaction.x;
@@ -487,10 +498,34 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
  if(b->s.engine_health[0]==setup->s.engine_health[0]){std::copy(gasket_gap,gasket_gap+2,fresh.gasket_gap);
   std::copy(valve_bent,valve_bent+8,fresh.valve_bent);std::copy(valve_burnt,valve_burnt+8,fresh.valve_burnt);
   std::copy(ring_scored,ring_scored+8,fresh.ring_scored);std::copy(rod_failed,rod_failed+8,fresh.rod_failed);std::copy(bearing_worn,bearing_worn+13,fresh.bearing_worn);}
+ if(b->s.oil_mass[0]==setup->s.oil_mass[0]){fresh.oil_lost=oil_lost;fresh.oil_dry=oil_dry;fresh.oil.capacity=oil.capacity;fresh.leaking=leaking;}
+ if(b->s.gears[0]==setup->s.gears[0]){fresh.gear_oil_lost=gear_oil_lost;fresh.gears_scuffed=gears_scuffed;}
+ for(int i=0;i<4;i++){fresh.line_air[i]=b->s.brake_air[i];if(b->s.brake_air[i]==setup->s.brake_air[i]){fresh.line_lost[i]=line_lost[i];if(leaking)fresh.line_air[i]=line_air[i];}}
  fresh.crank.speed=crank.speed;fresh.coolant.temperature=coolant.temperature;fresh.oil.temperature=oil.temperature;fresh.block.temperature=block.temperature;
  std::copy(input,input+8,fresh.input);std::copy(damage,damage+8,fresh.damage);fresh.dented=dented;
  std::copy(crush,crush+8,fresh.crush);std::copy(residual,residual+8,fresh.residual);std::copy(dent,dent+8,fresh.dent);
  std::copy_n(door_set,2,fresh.door_set);std::memcpy(fresh.plastic,plastic,sizeof plastic);fresh.shell_elastic=shell_elastic;fresh.rail_elastic=rail_elastic;fresh.rail_work=rail_work;fresh.heat=heat;*this=std::move(fresh);return true;
+}
+// Something came loose while the car drives. Takes over what a screw can change without touching any motion: the engine map, clutch, cooling, brakes,
+// electronics, seals, rod lengths and air forces. Masses and hard points stay as they are.
+bool Car::adjust(const double* p){
+ Spec next=setup->s,given;std::memcpy(&given,p,sizeof given);
+#define TAKE(name) std::memcpy(next.name,given.name,sizeof next.name);
+ TAKE(torque_nm) TAKE(boost_max) TAKE(boost_time) TAKE(engine_friction) TAKE(limiter) TAKE(mixture) TAKE(throttle_time) TAKE(cool_area) TAKE(oil_area)
+ TAKE(intercooler) TAKE(intercooler_effectiveness) TAKE(engine_health) TAKE(compression_ratio) TAKE(clutch_torque) TAKE(shift_up_time) TAKE(shift_down_time) TAKE(drive_efficiency)
+ TAKE(pedal_force) TAKE(pedal_ratio) TAKE(balance_bar) TAKE(piston_area) TAKE(duct_flow) TAKE(brake_air) TAKE(rack_rate) TAKE(steer_stiffness) TAKE(tyre_pressure)
+ TAKE(valve_hit_rpm) TAKE(valve_burn) TAKE(ring_scuff) TAKE(rod_open_rpm) TAKE(rod_break_rpm) TAKE(bearing_wear) TAKE(seal_n) TAKE(seals) TAKE(panel_pull)
+ TAKE(aero_drag) TAKE(aero_lift) TAKE(link_len)
+ // The driver may have switched these off. Only a failure takes them away.
+ if(given.abs_on[0]==0)next.abs_on[0]=0;
+ if(given.tc_on[0]==0)next.tc_on[0]=0;
+ if(given.esc_gain[0]==0)next.esc_gain[0]=0;
+#undef TAKE
+ const double before=setup->s.engine_health[0];
+ setup=std::make_shared<const Build>(next);
+ if(next.engine_health[0]<before)health*=before>0?next.engine_health[0]/before:0;
+ for(auto& t:c)t.block.remaining=0;
+ aero_age=0;return true;
 }
 void Car::refit(int i){
  auto& t=c[i];auto& a=setup->c[i];

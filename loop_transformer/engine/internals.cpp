@@ -3,6 +3,7 @@
 #include <cstring>
 #include "../physics/work_cycle.hpp"
 #include "../physics/bearing.hpp"
+#include "../physics/fastener.hpp"
 
 namespace motor_parts {
 using namespace phys;
@@ -24,6 +25,12 @@ struct OilIn {
 };
 struct OilOut {
 #include "oil_out.def"
+};
+struct SlackIn {
+#include "slack.def"
+};
+struct SlackOut {
+#include "slack_out.def"
 };
 #undef X
 constexpr int steps=360;                               // of 2 crank degrees
@@ -146,6 +153,30 @@ extern "C" int engine_oil(const double* p,double* q){
  }
  std::memcpy(q,&out,sizeof out);return 0;
 }
+// A cluster of slack screws. Everything that pulls and shoves at the part meets the friction that is left between the faces. A fast load moves the part
+// only as far as its mass lets it, a vibration only as far as the loose part stays behind. A load that comes now and then frees the faces for a tenth of
+// a second each time (estimate), and one that comes and goes all the time for half of it.
+extern "C" int engine_slack(const double* p,double* q){
+ using namespace motor_parts;
+ SlackIn in;std::memcpy(&in,p,sizeof in);SlackOut out{};
+ for(size_t i=0;i<sizeof in/sizeof(double);i++)if(!std::isfinite(p[i]))return -1;
+ double worst=0,at=0;for(int k=0;k<3;k++)if(in.shake[k]>worst){worst=in.shake[k];at=in.shake_rate[k];}
+ const double jerk=in.mass[0]*worst,n=std::max(1.,in.screws[0]),high=in.pull_high[0]+jerk*in.lever[0],low=in.pull_low[0]-jerk*in.lever[0],shove=in.shear[0]+jerk;
+ const double faces=face_load(in.clamp[0],high,in.share[0]);out.faces[0]=faces;
+ out.rate[0]=in.shear[0]+in.pull_high[0]-in.pull_low[0]>jerk*(1+in.lever[0])?in.rate[0]:at;
+ if(shove>in.friction[0]*faces){
+  const double reach=in.mass[0]>0?loose_reach(in.shear[0]/in.mass[0],in.rate[0],in.room[0]):in.room[0],free=jerk>in.friction[0]*face_load(in.clamp[0],jerk*in.lever[0],in.share[0])?1:std::min(.5,.1*in.rate[0]);
+  double travel=in.shear[0]>0?slide_rate(reach,in.rate[0]):0;
+  for(int k=0;k<3;k++)travel+=free*slide_rate(loose_reach(in.shake[k],in.shake_rate[k],in.room[0]),in.shake_rate[k]);
+  out.slide[0]=travel;out.bear[0]=shove/n;
+ }
+ // Until the faces part the screws feel a share of the pull, then all of it.
+ const double each=in.clamp[0]/n;auto felt=[&](double x){x/=n;return each-(1-in.share[0])*x>0?std::max(0.,each+in.share[0]*x):x;};
+ out.swing[0]=std::max(0.,felt(high)-felt(low));
+ std::memcpy(q,&out,sizeof out);return 0;
+}
+// Second-order shake of a bank of four on one plane of cranks, N.
+extern "C" double engine_shake(double mass,double radius,double rod,double rpm){return 4*phys::second_harmonic(mass,radius,rod,rpm*3.14159265358979/30);}
 extern "C" int engine_bearing(const double* p,double* q){
  using namespace motor_parts;
  BearingIn in;std::memcpy(&in,p,sizeof in);BearingOut out{};
