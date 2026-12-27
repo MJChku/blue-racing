@@ -83,6 +83,18 @@ class Wheel(unittest.TestCase):
         for _ in range(120):s.tick(gear=-1,throttle=.4)
         self.assertLess(s.a.s,s0-1)
 
+class Company(unittest.TestCase):
+    def test_a_person_races_among_others(self):
+        s=Seat(alone=False);self.addCleanup(s.close);self.assertEqual(len(s.room.cars),6);s.drive(60,pace=.75)           # these hands do not look at other cars, so they stay behind them
+        self.assertTrue(s.a.pilot.on);self.assertGreater(s.a.s,1000);self.assertFalse(s.a.wrecked);self.assertIn('grid',s.arena.request(dict(op='state',key=s.key)))
+    def test_the_driver_does_the_pit_stop_and_gives_the_car_back(self):
+        s=Seat();self.addCleanup(s.close);self.assertIsNone(s.arena.request(dict(op='crew',key=s.key,message='it pushes in fast bends'))['said'])
+        self.assertTrue(s.arena.request(dict(op='crew',key=s.key,message='box, tyres only'))['said'])
+        s.drive(120,until=lambda:s.a.stop and s.a.stop['state']!='called');self.assertEqual((s.a.pilot.on,s.a.pilot.why),(False,'pit'))
+        end=s.room.t+240
+        while s.room.t<end and (s.a.stop or s.a.exit_station is not None):s.tick(do='take')      # asking for the wheel in the pit lane changes nothing
+        self.assertIsNone(s.a.stop);s.drive(20);self.assertTrue(s.a.pilot.on);self.assertGreater(s.a.v,10);self.assertEqual(s.a.incidents,0,s.told)
+
 class Drives(unittest.TestCase):
     def test_a_test_drive_is_alone_and_its_figures_are_kept(self):
         s=Seat();self.addCleanup(s.close);self.assertEqual(len(s.room.cars),1);self.assertGreater(s.a.s,LENGTH-2000)

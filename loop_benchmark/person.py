@@ -21,7 +21,8 @@ def server(home):
 
 def main(args):
     page=['page'] if 'page' in args else [];runs=[('lap','keys','.7'),('lap','touch','.7')] if 'lap' in args else [('delay','keys','.6')]
-    if page and 'lap' not in args:runs.append(('careless','keys','.7'))
+    if page and 'lap' not in args:runs+=[('careless','keys','.7'),('touches','touch','.7')]
+    os.chdir(GAME)                 # where the driver's learned trials lie
     with tempfile.TemporaryDirectory() as tmp:
         http=server(Path(tmp));url=f'http://127.0.0.1:{http.server_port}'
         try:
@@ -31,6 +32,8 @@ def main(args):
     for r in out:
         if r['task']=='lap':assert r['laps'] and not r['wrecked'],r
         elif r['task']=='careless':assert r['wrecked'] or r['incidents'],r
+        elif r['task']=='touches':
+            s=r['seen'];assert r['by']=='you' and s[1][1]>.5 and s[2][0]>.3 and 0<s[2][1]<s[1][1] and s[3][1]==0 and s[4][2]>.5 and s[5][0]<-.3 and s[-1]==[0,0,0],r
         elif not page:
             # Half a tick until the engine takes the input, and the answer of that tick.
             assert r['presses']>=15 and r['input_to_answer_ms'][0]<60,r

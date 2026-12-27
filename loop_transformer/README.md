@@ -96,13 +96,35 @@ garage(key, [{"op": "turn", "id": "wing.l1", "tool": "ratchet", "turns": -1},
 
 The reply contains `garage`: what changed, and the measured car. GET `/parts` lists every part, screw, adjuster and tool. The race uses a private copy, so the garage is closed to a car once its race starts. After the race the car returns to the garage as it is: worn tyres, loose screws, bent and broken parts. `car.damaged` is true when a race hurt the car, and `car.bill` lists each `part` and `text`. The tank is filled again. If the owner changed the build in the meantime, the garage keeps that build. A car with missing or broken vital parts is refused. The message names them, and `error.reason` holds the same for programs: `code` (`car_not_ready`), `name`, `damaged`, `parts` (ids) and `faults` (part and text). The garage operation `service` with scope `all` repairs everything. A loose fastener can pass readiness when the remaining load path is strong enough. Under load it can slip, loosen further or fail.
 
-**An agent as your mechanic.** In the garage open **Car and builds** and press **Let an agent in**. The page shows a key and ready commands. The key opens this one garage, not your profile, your races or your driver; **Send the agent away** ends it. [garage_agent.py](garage_agent.py) gives the agent its tools: `look`, `find`, `part`, `fit`, `tighten`, `loosen`, `remove`, `adjust`, `repair`, `measure`, `gauge`, `test_drive`, `wind_tunnel`, `tips`, `paint`, `builds`, `strip` and `say`. They do the same real steps as your own hands: a part needs what it sits on, too much torque breaks a screw, and nothing is hidden. The garage page shows each step and what the agent says. There are three ways to use them:
+**You drive.** Choose **You drive** in the menu, then a race, or **Test drive**: alone on the track, from the last straight, for as long as you like. The built-in driver holds the car until you touch the controls.
+
+| | Keys | Gamepad | Touch |
+| --- | --- | --- | --- |
+| Steer | ← → or A D | left stick | left thumb, or tilt the phone |
+| Throttle, brake | ↑ ↓ or W S | right and left trigger | two pedals, higher is more |
+| Gears, if not automatic | E up, Q down | shoulder buttons | + and − |
+| Reverse | hold the brake at rest | the same | the same |
+| Hand over, or take the wheel | T | Back | button at the top |
+| Camera, pause | C, P | Y, Start | buttons at the top |
+
+A key is all or nothing, so the wheel turns towards full lock in 0.3 to 1.3 s, and full lock is only a little more than the bend can take at that speed. In a slide you can reach more lock on the side you need. That is all the help keys get: nothing adds grip, and a bad input spins or crashes the car as it would for the built-in driver. Each aid can be switched off in the menu. **Steering help** does what the front tyres do to a real steering wheel, which you cannot feel in a key: it turns the front wheels part of the way with a slide. **Traction control** and **ABS** are those of the car, and never better than what is fitted. The racing line turns red where the speed of the moment needs hard braking. The best test lap drives ahead as a pale car.
+
+When your page is hidden, or nothing arrives from it for 0.3 s, the built-in driver takes over where the car is, a little slower than usual, and says so. It keeps the car until you press a control again. It also does the pit stops. Write **box** in the panel on the right to call the crew; anything else you write there is kept for your mechanic, with place and speed.
+
+[controls.js](race/controls.js) makes steering, throttle, brake and gear from keys, sticks, thumbs or tilt and knows nothing of the page, so an app can use it as it is. The page sends them with op `wheel` and gets the next state of the race as the answer. From the press of a key to the state in which the car has it take about 15 ms, half a tick of the simulation. The page draws at your wheel only what has happened, about one tick later, and never guesses ahead. [person.py](../loop_benchmark/person.py) measures this and drives whole laps with a scripted person.
+
+**Ask your mechanic.** After a drive press **Ask the mechanic**, or open **Mechanic** in the garage, and write how the car felt: "it pushes in fast bends and I am scared at Fuchsröhre". The agent gets your words with the figures of your last drive: laps and splits, balance in slow and fast bends, locked wheels, temperatures, slides, what touched, and each place of the track with your speeds and how much of the car you used. It may ask back, works on the car with its usual tools, and tells you what it changed and why. The page lists what the job changed, and **Undo the whole job** takes all of it back; what you have set yourself since, and the wear of later drives, stay. If no agent is there, the page says so and your message waits.
+
+**An agent as your mechanic.** In the garage open **Mechanic** and press **Let an agent in**. The page shows a key and ready commands. The key opens this one garage, not your profile, your races or your driver; **Send the agent away** ends it. [garage_agent.py](garage_agent.py) gives the agent its tools: `look`, `find`, `part`, `fit`, `tighten`, `loosen`, `remove`, `adjust`, `repair`, `measure`, `gauge`, `test_drive`, `wind_tunnel`, `tips`, `paint`, `builds`, `strip`, `say`, and for the talk with the owner `messages`, `wait_for_message`, `reply` and `last_drive`. They do the same real steps as your own hands: a part needs what it sits on, too much torque breaks a screw, and nothing is hidden. The garage page shows each step and what the agent says. There are three ways to use them:
 
 ```sh
 claude mcp add slipstream -e SLIPSTREAM_KEY=garage-… -- python3 /path/to/loop_transformer/garage_agent.py      # Claude Code, or any MCP client
 SLIPSTREAM_KEY=garage-… python3 garage_agent.py ask http://127.0.0.1:8080/v1 MODEL "Build me a car for the rain"    # a local model server with tool calls
+SLIPSTREAM_KEY=garage-… python3 garage_agent.py chat http://127.0.0.1:8080/v1 MODEL                               # the same, but it stays and answers what you write
 SLIPSTREAM_KEY=garage-… python3 garage_agent.py fit '{"id":"rim.*","tighten":true}'                              # one tool at a time
 ```
+
+`ask` and `chat` need a model server that makes tool calls. If it does not, `chat` says so in the garage and stops. The model that comes with the game drives and talks on the radio, but makes no tool calls, so it cannot be your mechanic.
 
 Set `SLIPSTREAM_BY_HAND=1` to let the agent do the work by hand. It then gives every torque itself after looking it up with `part`, there is no crew, and `look` does not mention forgotten screws. In two-lap drives with one mistake each, wheel nuts at a tenth of their torque cost the wheel and hub after 0.9 km, and conrod bolts at a fifth destroyed the engine after 0.3 km.
 

@@ -82,7 +82,7 @@ def checks(long, memory):
     yield 'pitstop', 1, 1, ['check_all.py','--bench','1','pitstop']
     yield 'live driver protocol', 1, 1, ['test_agent_races.py',transport,'--session']
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
-    for file in ('test_assembly','test_internals','test_careless','test_shells','test_garage_agent','test_damage','test_private_weights','test_seams'):
+    for file in ('test_assembly','test_internals','test_careless','test_shells','test_garage_agent','test_human','test_damage','test_private_weights','test_seams'):
         yield file, 1, 1, [file+'.py']
     yield 'wind tunnel', 1, 2, ['test_tunnel.py','Balance','Joints','Sweeps','Agent']
     yield 'air around the car', 2, 2, ['test_tunnel.py','Flow']
@@ -90,8 +90,9 @@ def checks(long, memory):
     if shutil.which('node'):
         yield 'visible puddles', 1, 2, ['../loop_benchmark/puddles.py']
         yield 'lettering', 1, 2, ['../loop_benchmark/lettering.py']
+        yield 'hands to wheels', 2, 3, ['../loop_benchmark/person.py']
     else:
-        print('SKIP visible puddles and lettering (optional Node.js unavailable)', flush=True)
+        print('SKIP visible puddles, lettering and hands to wheels (optional Node.js unavailable)', flush=True)
     for file in ('rail','dynamics','bump'):
         yield file, 1, 1, ['check_all.py','--bench','1',file]
     for name in ('chat','chat_weights','color_head','compose','definitions','direct','inheritance','layout','loop'):
@@ -110,6 +111,7 @@ def checks(long, memory):
         yield 'balanced endurance',1,1,['engine/check_engine.py','--endurance']
         for weather in ('Dry','Changing'):
             yield weather+' agent race',1,1,['test_agent_races.py',transport,weather]
+        if shutil.which('node'):yield 'laps by a scripted person',2,4,['../loop_benchmark/person.py','lap']
         yield 'full-lap screw measurements',4,5+pool_helpers,['check_all.py','--bench','4','screws','--long','--summary']
         for file in ('distance','physics','rain','drift','passes','slides','traffic'):
             yield file,4,5+pool_helpers,['check_all.py','--bench','4',file]
