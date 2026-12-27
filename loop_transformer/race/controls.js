@@ -3,29 +3,42 @@
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),near=(x,goal,by)=>x<goal?Math.min(goal,x+by):Math.max(goal,x-by)
 export const KEYS={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',KeyE:'up',KeyQ:'down'}
 export const PAD={brake:6,gas:7,down:4,up:5,camera:3,hand:8,pause:9}      // standard mapping of a gamepad
+export const CALM=.7     // seconds after a hand-over in which no input takes the wheel back
 const FULL=.60,PEAK=.11,GRIP=34      // rad: the most lock, the slip where a front tyre holds most, and 2.6 m of wheelbase times 13 m/s²
 // The angle of the front wheels that a full key or stick asks for: what the bend takes at the limit of grip, and a little more.
 export const lock=v=>Math.min(FULL,PEAK+GRIP/Math.max(1,v*v))
 export class Controls{
- constructor(){this.held=new Set();this.thumb={steer:0,gas:0,brake:0,on:false};this.stick={steer:0,gas:0,brake:0,on:false};this.lean=null;this.manual=false;this.release()}
+ constructor(){this.held=new Set();this.thumb={steer:0,gas:0,brake:0,on:false};this.stick={steer:0,gas:0,brake:0,on:false};this.lean=null;this.manual=false;this.pushed={steer:0,gas:0,brake:0};this.mine=false;this.given=-Infinity;this.release()}
  // Hands off everything.
  release(){this.held.clear();Object.assign(this.thumb,{steer:0,gas:0,brake:0,on:false});Object.assign(this.stick,{steer:0,gas:0,brake:0});this.wheel=this.gas=this.brake=0;this.gear=0;this.shift=0;this.back=false;this.still=0;this.fresh=0;this.touched=false}
- // Returns true when this key drives the car.
- key(code,down){
+ // Whether the person wants the wheel back; ask before each message. by and why: who has the car, as the server says; now in seconds.
+ // Hands that were still busy at the hand-over do not count: only a new press does, and none in the first moment. After a lost
+ // connection, which nobody asked for, it is enough to go on holding the controls for that moment.
+ wants(now,by,why){
+  const press=this.touched;this.touched=false
+  if(by==='you'){this.mine=true;return false}
+  if(this.mine){this.mine=false;this.given=now}
+  return now-this.given>=CALM&&(press||why==='signal'&&this.active)
+ }
+ // Whether a press would count now.
+ ready(now){return !this.mine&&now-this.given>=CALM&&!this.active}
+ // Returns true when this key drives the car. again: the keyboard repeats a key that is held; that is no new press.
+ key(code,down,again=false){
   const what=KEYS[code];if(!what)return false
-  if(down&&!this.held.has(what)){this.held.add(what);this.touched=true;this.fresh=.025;if(what==='up')this.shift++;if(what==='down')this.shift--}
+  if(down&&!this.held.has(what)){this.held.add(what);if(!again){this.touched=true;this.fresh=.025;if(what==='up')this.shift++;if(what==='down')this.shift--}}
   else if(!down)this.held.delete(what)
   return true
  }
- // steer -1 to 1, gas and brake 0 to 1; on: whether a thumb is on the glass.
- touch(o){const was=this.thumb.on;Object.assign(this.thumb,o);if(this.thumb.on&&!was)this.touched=true}
+ // steer -1 to 1, gas and brake 0 to 1; on: whether a thumb is on the glass; press: whether one has just come down.
+ touch(o,press=false){Object.assign(this.thumb,o);if(press)this.touched=true}
  // angle in rad that the phone is turned like a wheel, right positive; null when tilt is off.
  tilt(angle){this.lean=angle}
  pad(p){
-  if(!p){this.stick.on=false;Object.assign(this.stick,{steer:0,gas:0,brake:0});return}
-  const x=p.axes[0]||0,dead=.07,button=i=>p.buttons[i]?.value||0,s=this.stick,was=this.pressed||new Set(),now=new Set(p.buttons.map((b,i)=>b.pressed?i:-1).filter(i=>i>=0))
+  if(!p){this.pushed={steer:0,gas:0,brake:0};this.stick.on=false;Object.assign(this.stick,{steer:0,gas:0,brake:0});return}
+  const x=p.axes[0]||0,dead=.07,button=i=>p.buttons[i]?.value||0,s=this.stick,old=this.pushed,was=this.pressed||new Set(),now=new Set(p.buttons.map((b,i)=>b.pressed?i:-1).filter(i=>i>=0))
   const steer=Math.abs(x)<dead?0:Math.sign(x)*(Math.abs(x)-dead)/(1-dead),gas=button(PAD.gas),brake=button(PAD.brake)
-  if(Math.abs(steer)>.2&&Math.abs(s.steer)<=.2||gas>.2&&s.gas<=.2||brake>.2&&s.brake<=.2)this.touched=true
+  if(Math.abs(steer)>.2&&Math.abs(old.steer)<=.2||gas>.2&&old.gas<=.2||brake>.2&&old.brake<=.2)this.touched=true
+  this.pushed={steer,gas,brake}
   Object.assign(s,{steer,gas,brake,on:s.on||!!(steer||gas||brake)});this.pressed=now
   const hit=i=>now.has(i)&&!was.has(i);if(hit(PAD.up))this.shift++;if(hit(PAD.down))this.shift--
   return {camera:hit(PAD.camera),hand:hit(PAD.hand),pause:hit(PAD.pause)}

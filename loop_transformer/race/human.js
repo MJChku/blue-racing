@@ -11,8 +11,8 @@ export function createHuman({api,update,race,note,camera,pause}){
  const on=()=>{const {key,car,state,menu}=race();return !!(key&&car?.pilot&&!document.hidden&&!menu&&car.finish===null&&state.state==='racing')}
  async function send(extra){
   const {car}=race(),now=performance.now(),hands=c.step(last?(now-last)/1000:.025,{v:car.v,drift:car.slip,gear:car.gear});last=sent=now
-  // A key, a pedal or a thumb takes the wheel back from the built-in driver; what is merely held down does so only after a moment without a connection.
-  let act=want;want=null;if(!act&&car.pilot.by==='driver'&&(c.touched||car.pilot.why==='signal'&&c.active))act='take';c.touched=false
+  // T and the button work at once. A key, a pedal or a thumb takes the wheel back from the built-in driver; what is merely held down does so only after a moment without a connection.
+  let act=want;want=null;if(c.wants(now/1000,car.pilot.by,car.pilot.why)&&!act)act='take'
   const s=await api('wheel',{...hands,help:aids.help,tc:aids.tc,abs:aids.abs,seq:++seq,...(act?{do:act}:{}),...extra})
   keep(stats.wait,performance.now()-now);return s
  }
@@ -47,7 +47,7 @@ export function createHuman({api,update,race,note,camera,pause}){
   if(!on()||typing(e))return
   if(e.code==='KeyT'){if(!e.repeat)toggle()}
   else if(e.code==='KeyP'){if(!e.repeat)pause()}
-  else if(c.key(e.code,!0)){if(!e.repeat)hurry()}
+  else if(c.key(e.code,true,e.repeat)){if(!e.repeat)hurry()}
   else return
   e.preventDefault();e.stopImmediatePropagation()         // the arrows would turn the head in the seats
  },true)
@@ -69,7 +69,7 @@ export function createHuman({api,update,race,note,camera,pause}){
  }
  /* ---------- thumbs ---------- */
  const pads_=$('touch'),steer=$('tSteer'),knob=$('tKnob');let thumb=null
- steer.addEventListener('pointerdown',e=>{e.preventDefault();steer.setPointerCapture(e.pointerId);thumb={id:e.pointerId,x:e.clientX};move(e)})
+ steer.addEventListener('pointerdown',e=>{e.preventDefault();steer.setPointerCapture(e.pointerId);thumb={id:e.pointerId,x:e.clientX};c.touch({on:true},true);move(e)})
  const move=e=>{
   if(thumb?.id!==e.pointerId)return
   // The middle is where the thumb came down, and follows it when it goes further than the glass has room for.
@@ -82,7 +82,7 @@ export function createHuman({api,update,race,note,camera,pause}){
   // Higher on the pedal is more. The upper third is all of it.
   const b=$(id),fill=b.querySelector('i');let mine=null
   const press=e=>{const r=b.getBoundingClientRect(),x=clamp((r.bottom-e.clientY)/r.height*1.35+.08,.15,1);c.touch({[k]:x,on:true});fill.style.transform='scaleY('+x.toFixed(2)+')'}
-  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);mine=e.pointerId;press(e);hurry()});b.addEventListener('pointermove',e=>{if(e.pointerId===mine)press(e)})
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);mine=e.pointerId;c.touch({on:true},true);press(e);hurry()});b.addEventListener('pointermove',e=>{if(e.pointerId===mine)press(e)})
   for(const n of ['pointerup','pointercancel'])b.addEventListener(n,e=>{if(e.pointerId!==mine)return;mine=null;c.touch({[k]:0});c.thumb.on=!!(thumb||c.thumb.gas||c.thumb.brake);fill.style.transform='scaleY(0)';hurry()})
  }
  for(const [id,n] of [['tUp',1],['tDown',-1]])$(id).addEventListener('pointerdown',e=>{e.preventDefault();c.shift+=n;hurry()})
@@ -110,7 +110,7 @@ export function createHuman({api,update,race,note,camera,pause}){
   const thumbs=mine&&(glass||c.thumb.on);if(pads_.hidden===thumbs){pads_.hidden=!thumbs;document.body.classList.toggle('thumbs',thumbs)}
   $('tUp').hidden=$('tDown').hidden=aids.auto;steer.hidden=aids.tilt&&c.lean!==null
   const b=$('hand');b.hidden=!mine;const t=now==='you'?'Hand over':'Take the wheel';if(b.textContent!==t)b.textContent=t
-  const line=now==='lost'?'No connection. Your driver has the car':now==='driver'?({start:'Your driver holds the car',hidden:'You looked away. Your driver has the car',signal:'No signal from your controls. Your driver has the car',pit:'Your driver does the pit stop',asked:'Your driver has the car'}[car.pilot.why]||'Your driver has the car')+(glass?' · Touch the controls to drive':' · Press a driving key to drive'):''
+  const line=now==='lost'?'No connection. Your driver has the car':now==='driver'?({start:'Your driver holds the car',hidden:'You looked away. Your driver has the car',signal:'No signal from your controls. Your driver has the car',pit:'Your driver does the pit stop',asked:'Your driver has the car'}[car.pilot.why]||'Your driver has the car')+(car.pilot.why==='start'||c.ready(performance.now()/1000)?glass?' · Touch the controls to drive':' · Press a driving key to drive':glass?' · Lift your thumbs, then touch the controls to drive':' · Let go, then press a driving key to drive'):''
   if(line!==by){by=line;note(line)}
  }
  $('hand').onclick=()=>{toggle();$('hand').blur()}
