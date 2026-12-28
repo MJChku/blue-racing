@@ -86,7 +86,7 @@ static void free_ground(Car& car,int i,double h,bool plate,const Track* track){
    car.heat+=loss.heat+loss.deformation;separate(t.loose,ground,n,depth);}
   n=plate?V{0,1,0}:surface_normal(road,b.p);g=terrain(road,b.p,surf,plate);depth=(g-b.p.y)*n.y+.104;
   if(depth>0){Ledger loss;impact(b,ground,b.p-n*.104,n,.03,.55,loss);car.heat+=loss.heat+loss.deformation;separate(b,ground,n,depth);}
-  t.load=0;t.ratio=t.slip_side=0;t.spin.speed=dot(t.loose.w,t.loose.R.x);
+  t.load=0;t.ratio=t.slip_side=t.skating=0;t.spin.speed=dot(t.loose.w,t.loose.R.x);
 }
 void Car::tyres(int i,double h,bool plate,const Track* track){
  auto& t=c[i];auto& a=setup->c[i];auto& s=setup->s;
@@ -199,7 +199,7 @@ void Car::tyres(int i,double h,bool plate,const Track* track){
  const double inv_speed=sliding>1e-10?1/sliding:0;
  const double slip_x=slip*inv_speed,slip_y=side*inv_speed;
  const double elastic_work=trial_x*slip+trial_y*side;
- double elastic=0,kinetic=0,moment=0,diss=0,band_power[3]{};
+ double elastic=0,kinetic=0,moment=0,diss=0,band_power[3]{},slid=0,borne=0;
  // On yielding turf a bonded rubber patch cannot transmit more than the root mat.
  const double scaled_demand=demand/material;
  double shear_cap=1e6;
@@ -231,10 +231,12 @@ void Car::tyres(int i,double h,bool plate,const Track* track){
   }
   const auto w=brush_weights(fraction,moving);
   const double load=supported*share;
-  elastic+=load*w.elastic;kinetic+=load*w.sliding;
+  elastic+=load*w.elastic;kinetic+=load*w.sliding;slid+=load*std::min(1.,demand>0?fraction*std::abs(trial_y)/demand:0.);borne+=load;
   moment+=load*length*chord_ratio*(w.elastic_trail*trial_y+w.sliding_trail*slip_y);
   band_power[j]=std::max(0.,load*(w.elastic*elastic_work+w.sliding*sliding));diss+=band_power[j];
  }
+ // Share of the footprint that would slide from the side slip alone; the sign is that of the side slip.
+ t.skating=borne>0?std::copysign(slid/borne,side):0;
  BrushResult brush{-elastic*trial_x-kinetic*slip_x,-elastic*trial_y-kinetic*slip_y,moment,0,diss};
  t.skin.lateral=t.load>1?clip(brush.force_y/t.load,-2.,2.):0;
  double arm=flex_loss_arm(radius,clip(depth,0.,radius),.034);

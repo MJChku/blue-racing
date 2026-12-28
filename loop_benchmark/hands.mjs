@@ -8,11 +8,8 @@ export function steerFor(c,road,centre,pace){
  let goal=1e9;for(let d=0;d<Math.max(30,v*v/12);d+=4)goal=Math.min(goal,Math.sqrt((pace*at(road.speed,c.s+d))**2+2*5.5*Math.max(0,d-v*.2)))
  return {steer:2*y/(f*f+y*y)*(2.7+v*v*.0009)*1.12+.012*(at(road.line,c.s)-c.y)*Math.min(1,20/v),go:goal-c.v}
 }
-// The push from -1 to 1 that turns the wheel where it is wanted: what the tyres pull, a share for the way to go, and less while it moves fast.
-export const mind={at:0,t:0,speed:0}
-export function pushFor(m,c){if(c.time!==mind.t){mind.speed=(c.steering-mind.at)/Math.max(.025,c.time-mind.t);mind.at=c.steering;mind.t=c.time}return Math.max(-1,Math.min(1,(150*(m.steer-c.steering)-(c.pilot.wheel_pull||0))/20-.1*mind.speed))}
-// Of the two keys and none, the one whose push will be nearest: this person knows how fast the own arms are (engine/hands.cpp).
-export const press=(p,on,dt)=>!on?p*Math.exp(-dt/.2):p*on<0?p*Math.exp(-dt/.05)+on*dt*1.2:on*Math.min(1,Math.abs(p)+dt*(1.2+2*Math.abs(p)))
-export function keysFor(m,c){const now=c.pilot.effort||0;const want=pushFor(m,c),on=[0,-1,1].map(o=>[Math.abs(press(now,o,.03)-want),o]).sort((a,b)=>a[0]-b[0])[0][1];return {ArrowRight:on>0,ArrowLeft:on<0,ArrowUp:m.go>.3,ArrowDown:m.go<-1.5}}
+// The hands in the engine stay on the wheel: a key turns it on, no key lets it come back. So this person presses towards the angle that they want,
+// as soon as the pull to the side would be 1.5 m/s2 off.
+export function keysFor(m,c){const e=m.steer-c.steering,v=Math.max(5,c.v),b=Math.min(.03,Math.max(.006,4*(1+v*v/900)/(v*v)));return {ArrowRight:e>b,ArrowLeft:e<-b,ArrowUp:m.go>.3,ArrowDown:m.go<-1.5}}
 // How far the steering thumb is from the middle, and how high the others are on the pedals.
-export function thumbsFor(m,c){const k=pushFor(m,c);let x=0;for(let a=0;a<=1;a+=.01)if(force(a)<=Math.abs(k))x=a;return {steer:Math.sign(k)*x,gas:m.go>.3?Math.min(1,.25+m.go/4):0,brake:m.go<-1.2?Math.min(.8,.15-m.go/9):0}}
+export function thumbsFor(m,c){const k=Math.max(-1,Math.min(1,(m.steer-c.steering)/.03));let x=0;for(let a=0;a<=1;a+=.01)if(force(a)<=Math.abs(k))x=a;return {steer:Math.sign(k)*x,gas:m.go>.3?Math.min(1,.25+m.go/4):0,brake:m.go<-1.2?Math.min(.8,.15-m.go/9):0}}

@@ -53,6 +53,50 @@ class Wheel(unittest.TestCase):
         slow,a=self.rig(25,.12,1.);fast,b=self.rig(50,.12,1.);weak,c=self.rig(25,.12,1.,steer_assist=0.)
         self.assertGreater(a['steering'],1.5*b['steering']);self.assertGreater(a['steering'],1.5*c['steering'])
         for f,s in ((slow,a),(fast,b),(weak,c)):self.assertGreater(s['steering'],0);self.assertLess(f['wheel_pull'],-.5);self.assertAlmostEqual(f['wheel_angle'],12*s['steering'],delta=.15)
+    def keys(self,speed,held,after,**spec):
+        """A key to the right for `held` seconds on a plain, then none: the angle of the steering wheel in degrees every 25 ms."""
+        car=Assembly();w=World();k=w.car_add({**car.spec(),**spec},0,0,speed);out=[]
+        for j,x in car.joints().items():w.car_joint(k,j,x)
+        w.world_step(.5);w.car_feel(k)
+        for n in range(round((held+after)/.025)):
+            w.car_hands(k,(1. if n*.025<held-1e-9 else 0.,.25,0.,1.));w.world_step(.025);out.append(math.degrees(w.car_feel(k)[FEEL['wheel_angle']][0]))
+        return out
+    def test_hands_that_stay_on_the_wheel_bring_it_back_to_the_middle(self):
+        """The owner: "the wheels are never straight". At any speed the wheel is straight within .75 s after the key, and stays so."""
+        for speed in (8,17,33,55):
+            for held in (.1,.4):
+                with self.subTest(speed=speed,held=held):
+                    a=self.keys(speed,held,2.);n=round(held/.025);self.assertGreater(max(a),1.5);self.assertLess(max(map(abs,a[n+30:])),min(2.5,.5*max(a)))
+                    self.assertGreater(min(a),-.5*max(a))
+    def test_a_short_tap_is_a_small_correction_at_speed(self):
+        """With coarse taps nobody holds a line in a fast bend: a tenth of a second turns the wheel far in a hairpin and a few degrees at 200 km/h."""
+        slow,mid,fast=(max(self.keys(v,.1,.3)) for v in (8,33,55))
+        self.assertGreater(slow,8);self.assertLess(mid,.95*slow);self.assertLess(fast,.5*mid);self.assertGreater(fast,1.5)
+    def test_a_key_held_down_turns_until_the_front_tyres_slide_and_no_further(self):
+        """Nobody tells the hands a speed: the angle comes from what the tyres do."""
+        slow,mid,fast=(self.keys(v,2.,0.) for v in (17,33,55));last=lambda a:sum(a[-20:])/20
+        self.assertGreater(last(slow),1.3*last(mid));self.assertGreater(last(mid),1.1*last(fast));self.assertGreater(last(fast),15);self.assertLess(max(slow),150);self.assertLess(max(fast),75)
+        weak=self.keys(33,2.,0.,tyre_grip=[.6*x for x in Assembly().spec()['tyre_grip']]) if 'tyre_grip' in Assembly().spec() else None
+        if weak:self.assertLess(last(weak),.9*last(mid))
+    def test_the_wheel_stands_where_a_tilted_phone_says(self):
+        """An angle, not a push: at 30 and at 200 km/h the wheel follows within .4 s and a few degrees, and level is straight on."""
+        for speed in (8,30,55):
+            for want in (.15,-.3) if speed>20 else (.3,-2.6):
+                with self.subTest(speed=speed,want=want):
+                    car=Assembly();w=World();k=w.car_add(car.spec(),0,0,speed)
+                    for j,x in car.joints().items():w.car_joint(k,j,x)
+                    w.world_step(.5);w.car_feel(k);at=lambda:w.car_feel(k)[FEEL['wheel_angle']][0]
+                    for _ in range(16 if abs(want)<1 else 28):w.car_hands(k,(want,.25,0.,2.));w.world_step(.025)
+                    self.assertAlmostEqual(at(),want,delta=.05+.08*abs(want))
+                    for _ in range(16 if abs(want)<1 else 28):w.car_hands(k,(0.,.25,0.,2.));w.world_step(.025)
+                    self.assertLess(abs(at()),.05+.04*abs(want))
+        p=Pilot();p.hear(dict(angle=.4),0.);self.assertEqual(p.angle,.4);p.hear(dict(steer=1.),0.);self.assertIsNone(p.angle);p.hear(dict(angle=99),0.);self.assertEqual(p.angle,9.)
+        for wrong in ('1',True,math.nan):
+            with self.assertRaises(ValueError):p.hear(dict(angle=wrong),0.)
+    def test_the_page_drives_with_firm_hands_and_programs_with_bare_ones(self):
+        p=Pilot();p.hear(dict(steer=1.),0.);self.assertFalse(p.firm);p.hear(dict(steer=1.,firm=True),0.);self.assertTrue(p.firm)
+        with self.assertRaises(ValueError):p.hear(dict(firm=1),0.)
+        self.assertIn('firm:true',(HERE/'race/controls.js').read_text())
     def test_arms_have_limits(self):
         f,_=self.rig(8,1.,.35);self.assertLess(math.degrees(f['wheel_speed']),700);self.assertGreater(math.degrees(f['wheel_speed']),150)
     def test_a_brake_that_pulls_is_felt_in_the_hands(self):

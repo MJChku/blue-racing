@@ -113,7 +113,7 @@ struct Build {
 };
 struct Corner {
  Body b,loose;Block<5> block;bool prior_lock=false;Rotor spin;Joint rods[5];bool tight=false,folded=false,fractured[5]{};double pin_set[5][2]{},pin_gain[5][2]{},shortening[5]{},rate[5]{},damping[5]{},capacity[5]{};HeatNode tread,core,gas,disc;
- double load=0,ratio=0,slip_side=0,slip_forward=.5,lagx=0,lagy=0,pressure=0,wear=0,flat=0,flat_phase=0,abs=1;
+ double load=0,ratio=0,slip_side=0,slip_forward=.5,skating=0,lagx=0,lagy=0,pressure=0,wear=0,flat=0,flat_phase=0,abs=1;
  struct Mark {double phase=0,depth=0;};Mark flats[24]{};
  HeatNode rim_heat{7000,293.15};double rim_ua=0,side_ua=0,side_age=0,dirt=0,scrub=0,stop_load=0,kerb_load=0,flat_runout=0;
  struct Surface {double temperature[3]{},wear[3]{},energy[3]{},stat[3]{},moving[3]{},inv_break[3]{},
@@ -190,7 +190,7 @@ struct Car {
  bool adjust(const double* p);
  // A person at the wheel, see hands.cpp and feel.cpp.
  Hands hands;Feel feel;
- [[gnu::noinline,gnu::cold]] void steer(double h);[[gnu::noinline,gnu::cold]] void sense(double h);double hung_mass(int j)const;
+ [[gnu::noinline,gnu::cold]] void steer(double h);void reach(double h);[[gnu::noinline,gnu::cold]] void sense(double h);double hung_mass(int j)const;
  double head_seal(double peak_pressure,double charge,double hz,double h);
  double caliper_capacity(int i,Body& support,V axis,double torque,double h);
  void meet_air();V air_at(V arm,V relative)const;double open_share(const Piece&,const Stance&,V& gap)const;Panel stand(const Piece&,const Stance&)const;

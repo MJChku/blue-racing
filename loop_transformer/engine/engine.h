@@ -53,7 +53,7 @@ int car_joint_feedback(World*,int car,double *out);
 int car_joint_clamp(World*,int car,int joint,double preload,double transverse);
 /* A person at the wheel. in: push on the steering wheel, -1 to 1 of what two arms can do, right positive; throttle; brake. Until the next call with a
    null pointer the wheel turns as the arms move it, and input[0..2] of car_input is not used. */
-int car_hands(World*,int car,const double in[3]);
+int car_hands(World*,int car,const double in[4]);
 /* What such a person feels (feel.def), since the last call. The first call starts it. */
 int car_feel(World*,int car,double *out);
 /* Load on the worst of n bolts over the equal share, when the load acts away from them. */

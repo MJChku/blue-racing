@@ -7,7 +7,7 @@ const [home,away,code,which]=process.argv.slice(2),sleep=ms=>new Promise(r=>setT
 const {force}=await import('data:text/javascript,'+encodeURIComponent(readFileSync(new URL('../loop_transformer/race/controls.js',import.meta.url),'utf8')))
 // A browser for each: without a graphics card one page would hold up the other.
 const launch=()=>chromium.launch({env:{...process.env,DISPLAY:''},...(process.env.CHROME?{executablePath:process.env.CHROME}:{}),args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--host-resolver-rules=MAP anna.local 127.0.0.2']}),browsers=[],errors=[],air=x=>console.log('AIR '+x)
-const text=Object.fromEntries(['steerFor','pushFor','press','keysFor'].map(k=>[k,hands[k]+'']))
+const text=Object.fromEntries(['steerFor','keysFor'].map(k=>[k,hands[k]+'']))
 let road
 async function page(name){
  const b=await launch();browsers.push(b);const x=await b.newContext({viewport:{width:640,height:400},ignoreHTTPSErrors:true}),p=await x.newPage();p.on('pageerror',e=>errors.push(name+': '+e.message))
@@ -18,7 +18,7 @@ async function seat(p){
  await p.waitForFunction(()=>window.race?.ready,null,{polling:200,timeout:120e3}).catch(e=>{throw Error(errors.join()||e.message)})
  await p.addStyleTag({content:'#view,#map,#tach{display:none!important}*{backdrop-filter:none!important}'})
  await p.evaluate(({text,force,road})=>{
-  race.view.frame=()=>{};race.sound.update=()=>{};const f=s=>(0,eval)('('+s+')');window.force=f(force);window.mind={at:0,t:0,speed:0};for(const k in text)window[k]=f(text[k])
+  race.view.frame=()=>{};race.sound.update=()=>{};const f=s=>(0,eval)('('+s+')');window.force=f(force);for(const k in text)window[k]=f(text[k])
   window.log={you:0,driver:0,lost:[],gaps:[],by:'',at:0,clock:0,still:0};let from=0,why='',beat=performance.now()
   setInterval(()=>{
    const s=race.state,now=performance.now();log.still=Math.max(log.still,now-beat);beat=now;if(!s||s.state!=='racing')return

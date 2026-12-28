@@ -6,6 +6,9 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 export const KEYS={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',KeyE:'up',KeyQ:'down'}
 export const PAD={brake:6,gas:7,down:4,up:5,camera:3,hand:8,pause:9}      // standard mapping of a gamepad
 export const CALM=.7     // seconds after a hand-over in which no input takes the wheel back
+// Held like a wheel, a phone says where the steering wheel stands, not how hard to push: the same angle near the middle, and more of it further
+// round, so that a hairpin needs no more than wrists can do: 10 degrees give 10, 45 give 90, 60 give 165.
+export const wheelFor=lean=>lean*(1+1.6*lean*lean)
 // A stick or a thumb is fine near the middle.
 export const force=x=>Math.sign(x)*(.35*Math.abs(x)+.65*Math.abs(x)**2.2)
 export class Controls{
@@ -34,6 +37,20 @@ export class Controls{
  touch(o,press=false){Object.assign(this.thumb,o);if(press)this.touched=true}
  // angle in rad that the phone is turned like a wheel, right positive; null when tilt is off.
  tilt(angle){this.lean=angle}
+ // The same from what the phone feels: gravity across and up its own edges, m/s2, how far the picture is turned on it, rad, and the time, s.
+ // Some phones give gravity the other way round, so "up" is what it was when the phone was last held level. The picture may flip while you
+ // steer; the middle moves with it only when the phone then rests level for two seconds.
+ feel(gx,gy,turned,now){
+  const g=this.grip??={turned,up:0,angle:null,level:null},at=(o)=>[gx*Math.cos(o)+gy*Math.sin(o),-gx*Math.sin(o)+gy*Math.cos(o)]
+  if(Math.hypot(gx,gy)<3)return this.lean                                  // lies flat: no telling
+  if(turned!==g.turned){
+   const [x,y]=at(turned);if(Math.abs(x)>.2*Math.abs(y))g.level=null;else if(g.level===null)g.level=now
+   if(g.level!==null&&now-g.level>=2)Object.assign(g,{turned,up:0,angle:null,level:null})
+  }else g.level=null
+  const [x,y]=at(g.turned);if(!g.up)g.up=Math.sign(y)||1
+  let a=Math.atan2(-x*g.up,y*g.up);if(g.angle!==null){a-=2*Math.PI*Math.round((a-g.angle)/(2*Math.PI));a=g.angle+(a-g.angle)*.35}
+  g.angle=clamp(a,-2.4,2.4);return this.lean=g.angle
+ }
  pad(p){
   if(!p){this.pushed={steer:0,gas:0,brake:0};this.stick.on=false;Object.assign(this.stick,{steer:0,gas:0,brake:0});return}
   const x=p.axes[0]||0,dead=.07,button=i=>p.buttons[i]?.value||0,s=this.stick,old=this.pushed,was=this.pressed||new Set(),now=new Set(p.buttons.map((b,i)=>b.pressed?i:-1).filter(i=>i>=0))
@@ -49,7 +66,7 @@ export class Controls{
  step(dt,car){
   dt=Math.min(.1,Math.max(dt,this.fresh));this.fresh=0
   const v=Math.abs(car.v||0),h=this.held,s=this.stick,t=this.thumb
-  const on=(h.has('right')?1:0)-(h.has('left')?1:0),analog=s.steer||t.steer||(this.lean===null?0:clamp(this.lean/.45,-1,1))
+  const on=(h.has('right')?1:0)-(h.has('left')?1:0),analog=s.steer||t.steer,held=this.lean===null||on||analog?{}:{angle:wheelFor(this.lean)}
   this.push=on||(analog?force(analog):0)
   const go=Math.max(s.gas,t.gas),stop=Math.max(s.brake,t.brake)
   this.gas=h.has('gas')?1:go;this.brake=h.has('brake')?1:stop
@@ -65,7 +82,7 @@ export class Controls{
    if(this.back&&v<.7&&gas>.1&&brake<.1)this.back=false
    if(this.back){gear=-1;[gas,brake]=[brake,gas]}
   }
-  this.shift=0;return {steer:this.push,throttle:gas,brake,gear}
+  this.shift=0;return {steer:this.push,throttle:gas,brake,gear,firm:true,...held}
  }
 }
 // How strongly a gamepad shakes, 0 to 1 for the slow and the fast motor: the seat and the steering wheel as the engine shakes them (c.feel), and

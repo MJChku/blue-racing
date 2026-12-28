@@ -1,7 +1,7 @@
 """A scripted person drives on a race server of its own, in real time.
 
 python3 person.py            the delay from the controls to the state that answers them (30 s)
-python3 person.py lap        a whole lap by keys and one by touch (about 11 minutes)
+python3 person.py lap        a whole lap by keys at a calm pace and one by touch (about 15 minutes)
 Add `page` for the real page in Chromium; that needs PLAYWRIGHT, see person.mjs.
 """
 import json,os,subprocess,sys,tempfile,threading,time
@@ -30,8 +30,9 @@ def server(home):
     http.inference=Lock();http.model=None;http.model_lock=Lock();http.stopping=threading.Event();http.created=int(time.time());threading.Thread(target=http.serve_forever,daemon=True).start();return http
 
 def main(args):
-    page=['page'] if 'page' in args else [];runs=[('lap','keys','.7'),('lap','touch','.7')] if 'lap' in args else [('delay','keys','.6')]
-    if page and 'lap' not in args:runs+=[('careless','keys','.7'),('touches','touch','.7')]
+    page=['page'] if 'page' in args else [];runs=[('lap','keys','.55'),('lap','touch','.7')] if 'lap' in args else [('delay','keys','.6')]
+    if page and 'tilt' in args:runs=[('tilt','touch','.7')]
+    elif page and 'lap' not in args:runs+=[('careless','keys','.7'),('touches','touch','.7'),('tilt','touch','.7')]
     os.chdir(GAME)                 # where the driver's learned trials lie
     with tempfile.TemporaryDirectory() as tmp:
         http=server(Path(tmp));url=f'http://127.0.0.1:{http.server_port}'
@@ -44,6 +45,7 @@ def main(args):
         elif r['task']=='careless':assert r['wrecked'] or r['incidents'],r
         elif r['task']=='touches':
             s=r['seen'];assert r['by']=='you' and s[1][1]>.5 and s[2][0]>.3 and 0<s[2][1]<s[1][1] and s[3][1]==0 and s[4][2]>.5 and s[5][0]<-.3 and s[-1]==[0,0,0],r
+        elif r['task']=='tilt':assert r['by']=='you' and r['on'] and not r['slider'] and all(abs(want-got)<2.5 for want,got in r['seen']),r
         elif not page:
             # Half a tick until the engine takes the input, and the answer of that tick.
             assert r['presses']>=15 and r['input_to_answer_ms'][0]<60,r

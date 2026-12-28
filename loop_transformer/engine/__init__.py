@@ -470,8 +470,12 @@ class World:
         _lib.car_input(self._w,i,_ptr(controls))
 
     def car_hands(self,i,hands):
-        """A person at the wheel: push on the steering wheel (-1 to 1, right positive), throttle, brake; or None when they let go for good."""
-        if _lib.car_hands(self._w,i,None if hands is None else _ptr(_array(hands,3)))<0:raise ValueError('no such car, or one without a steering wheel')
+        """A person at the wheel: push on the steering wheel (-1 to 1, right positive), throttle, brake; or None when they let go for good.
+
+        A fourth value of 1 means hands that stay on the wheel: they turn until the front tyres begin to slide, and back to the middle without a push.
+        """
+        if hands is not None and len(hands)==3:hands=(*hands,0.)
+        if _lib.car_hands(self._w,i,None if hands is None else _ptr(_array(hands,4)))<0:raise ValueError('no such car, or one without a steering wheel')
 
     def car_feel(self,i):
         """What a person in the car feels, since the last call (feel.def), as one array."""

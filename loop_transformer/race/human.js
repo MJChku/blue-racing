@@ -5,9 +5,9 @@ const $=id=>document.getElementById(id),clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 export const SWITCHES=[['tc','Traction control'],['abs','ABS'],['auto','Automatic gearbox'],['tilt','Tilt to steer']]
 const USUAL={tc:true,abs:true,auto:true,tilt:false}
 export function createHuman({api,update,race,note,camera,pause}){
- const c=new Controls(),saved=JSON.parse(localStorage.getItem('aids')||'{}'),aids=Object.fromEntries(Object.entries(USUAL).map(([k,v])=>[k,saved[k]??v])),glass=matchMedia('(pointer:coarse)').matches
+ const c=new Controls(),saved=JSON.parse(localStorage.getItem('aids')||'{}'),aids=Object.fromEntries(Object.entries(USUAL).map(([k,v])=>[k,saved[k]??(k==='tilt'?matchMedia('(pointer:coarse)').matches:v)])),glass=matchMedia('(pointer:coarse)').matches
  // The numbers go on from the clock: the server drops what is older than the last it heard, also what a reloaded page counts from one again.
- let running=false,seq=Date.now(),last=0,sent=0,want=null,by='',lost=false,shaken=0,hits=0,flat=null
+ let running=false,seq=Date.now(),last=0,sent=0,want=null,by='',lost=false,shaken=0,hits=0
  const stats={wait:[],gap:[]},keep=(l,x)=>{l.push(x);if(l.length>400)l.shift()}
  c.manual=!aids.auto
  const on=()=>{const {key,car,state,menu}=race();return !!(key&&car?.pilot&&!document.hidden&&!menu&&car.finish===null&&state.state==='racing')}
@@ -90,19 +90,22 @@ export function createHuman({api,update,race,note,camera,pause}){
  }
  for(const [id,n] of [['tUp',1],['tDown',-1]])$(id).addEventListener('pointerdown',e=>{e.preventDefault();c.shift+=n;hurry()})
  /* ---------- tilt ---------- */
- // Held like a wheel: the angle of gravity in the plane of the screen, whichever way up the phone is.
- function lean(e){
-  const g=e.accelerationIncludingGravity;if(!g||g.x===null)return
-  const o=(screen.orientation?.angle??0)*Math.PI/180,x=g.x*Math.cos(o)+g.y*Math.sin(o),y=-g.x*Math.sin(o)+g.y*Math.cos(o);if(Math.hypot(x,y)<3)return
-  const a=Math.atan2(-x,Math.abs(y));flat=flat===null?a:flat+(a-flat)*.35;c.tilt(Math.abs(flat)<.03?0:flat)
- }
+ // Held like a wheel: the angle of gravity in the plane of the screen.
+ function lean(e){const g=e.accelerationIncludingGravity;if(g&&g.x!==null)c.feel(g.x,g.y,(screen.orientation?.angle??window.orientation??0)*Math.PI/180,performance.now()/1000)}
+ let refused=false,asking=false
  async function tilt(yes){
-  removeEventListener('devicemotion',lean);c.tilt(null);flat=null;if(!yes)return true
+  removeEventListener('devicemotion',lean);c.tilt(null);c.grip=null;if(!yes)return true
   const D=window.DeviceMotionEvent;if(!D)return false
-  if(D.requestPermission&&await D.requestPermission().catch(()=>'')!=='granted')return false
+  if(D.requestPermission){const said=await D.requestPermission().catch(()=>'');if(said!=='granted'){refused=said==='denied';return false}}
   addEventListener('devicemotion',lean);return true
  }
+ // A phone steers by turning it, unless its owner chose the thumb. Some phones allow that only from a tap.
+ // It asks again with the next tap until there is an answer, and says so when it is no.
  if(aids.tilt&&!window.DeviceMotionEvent?.requestPermission)tilt(true)
+ addEventListener('click',async()=>{
+  if(!aids.tilt||c.lean!==null||refused||asking||!window.DeviceMotionEvent?.requestPermission)return
+  asking=true;await tilt(true);asking=false;if(refused)note('The browser does not tell the game how you hold the phone. Allow motion for this page in its settings, or steer with your thumb')
+ })
  async function set(name,yes){
   if(name==='tilt'&&!await tilt(yes)){note('This device does not tell the page how it is held');yes=false}
   aids[name]=yes;c.manual=!aids.auto;localStorage.setItem('aids',JSON.stringify(aids));show();return yes

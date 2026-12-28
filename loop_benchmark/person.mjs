@@ -3,13 +3,13 @@
 // PLAYWRIGHT=/path/to/node_modules/playwright [CHROME=…] node person.mjs ADDRESS lap|delay|careless|touches [keys|touch] [pace] page      the real page with real key and touch events
 // pace: share of the speed that the built-in driver plans. .7 is a careful person.
 // This person knows the road by heart: person.py gives it a line and speeds. The game has no such thing for people.
-// A key and a thumb are forces on the wheel, so the script feels the pull of the tyres (pilot.wheel_pull) and pushes against it.
+// A key and a thumb say which way and how much; the hands in the engine turn the wheel. The script presses towards the angle that it wants.
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 globalThis.crypto??=(await import('node:crypto')).webcrypto      // Node 18 has it only as a module
 const [url,task='lap',how='keys',pace='.7',where]=process.argv.slice(2),race=new URL('../loop_transformer/race/',import.meta.url),sleep=ms=>new Promise(r=>setTimeout(r,ms)),LIMIT=900e3
 const {Controls,force}=await import('data:text/javascript,'+encodeURIComponent(readFileSync(new URL('controls.js',race),'utf8')))
-globalThis.force=force;const {steerFor,mind,pushFor,press,keysFor,thumbsFor}=await import('./hands.mjs')
+globalThis.force=force;const {steerFor,keysFor,thumbsFor}=await import('./hands.mjs')
 const median=(l,f=.5)=>{const s=[...l].sort((a,b)=>a-b);return +s[Math.floor((s.length-1)*f)].toFixed(1)}
 
 const summary=c=>({laps:c.laps_done.map(x=>+x.toFixed(2)),km:+(c.s/1000).toFixed(2),incidents:c.incidents,wrecked:c.wrecked,note:c.note})
@@ -35,15 +35,16 @@ async function plain(){
 
 async function page(){
  const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT||'playwright'),glass=how==='touch'
- const b=await chromium.launch({...(process.env.CHROME?{executablePath:process.env.CHROME}:{}),args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}),x=await b.newContext(glass?{viewport:{width:844,height:390},hasTouch:true,isMobile:true,deviceScaleFactor:1}:{viewport:{width:1280,height:720}}),p=await x.newPage(),errors=[]
+ const b=await chromium.launch({...(process.env.CHROME?{executablePath:process.env.CHROME}:{}),args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}),x=await b.newContext(glass?{viewport:{width:844,height:390},hasTouch:true,isMobile:true,deviceScaleFactor:1}:{viewport:{width:1280,height:720}}),errors=[]
+ if(task==='tilt')await x.grantPermissions(['accelerometer','gyroscope']);const p=await x.newPage()
  p.on('pageerror',e=>errors.push(e.message));await p.addInitScript(()=>localStorage.setItem('quality','Low'));await p.emulateMedia({reducedMotion:'reduce'});// One request in some hundred is lost, as when a network changes: whoever holds a pedal must not notice.
  if(task==='lap')await p.addInitScript(()=>{const real=window.fetch;let n=0;window.fetch=(u,o)=>/"op":"wheel"/.test(o?.body)&&++n%400===0?Promise.reject(new TypeError('lost')):real(u,o)})
  await p.goto(url+'/');await p.waitForFunction(()=>window.race?.ready,null,{polling:200,timeout:120e3})
  // Without a graphics card the picture takes so long that the page would miss its own input. It is not drawn here; all else runs.
  await p.evaluate(()=>{race.drawn=null;race.view.frame=(dt,list,me)=>{race.drawn={t:performance.now(),brake:me.brake,steering:me.steering}};race.sound.update=()=>{}});await p.addStyleTag({content:'#view,#map,#tach{display:none!important}*{backdrop-filter:none!important}'})
  await p.click('#test');await p.waitForFunction(()=>race.state?.state==='racing',null,{timeout:120e3,polling:50}).catch(async e=>{throw Error('no start: '+JSON.stringify(await p.evaluate(()=>[race.state?.state,race.state?.ready,document.querySelector('#error').textContent,document.querySelector('#coverText').textContent]))+' '+errors)})
- await p.evaluate(async src=>{const f=s=>(0,eval)('('+s+')');window.press=f(src.press);window.force=f(src.force);window.mind={at:0,t:0,speed:0};window.pushFor=f(src.pushFor);window.steerFor=f(src.steerFor);window.keysFor=f(src.keysFor);window.thumbsFor=f(src.thumbsFor)
-  const key=JSON.parse(sessionStorage.raceKey)[0];window.lineData=await (await fetch('/road?'+key)).json();window.centre=(await (await fetch('/circuit')).json()).center},{press:press+'',force:force+'',pushFor:pushFor+'',steerFor:steerFor+'',keysFor:keysFor+'',thumbsFor:thumbsFor+''})
+ await p.evaluate(async src=>{const f=s=>(0,eval)('('+s+')');window.force=f(src.force);window.steerFor=f(src.steerFor);window.keysFor=f(src.keysFor);window.thumbsFor=f(src.thumbsFor)
+  const key=JSON.parse(sessionStorage.raceKey)[0];window.lineData=await (await fetch('/road?'+key)).json();window.centre=(await (await fetch('/circuit')).json()).center},{force:force+'',steerFor:steerFor+'',keysFor:keysFor+'',thumbsFor:thumbsFor+''})
  const look=()=>p.evaluate(pace=>{const c=race.state.car,m=steerFor(c,lineData,centre,pace);return {keys:keysFor(m,c),thumbs:thumbsFor(m,c),c:{s:c.s,laps_done:c.laps_done,incidents:c.incidents,wrecked:c.wrecked,finish:c.finish,note:c.note,by:c.pilot.by}}},+pace)
  const down=new Set(),press=async(k,on)=>{if(on===down.has(k))return;on?down.add(k):down.delete(k);await (on?p.keyboard.down(k):p.keyboard.up(k))}
  // Whole laps move the thumbs with pointer events on the page's own controls: the touches of Chromium's test interface stop for seconds now and then.
@@ -66,6 +67,13 @@ async function page(){
   const send=async(type,o)=>{await cdp.send('Input.dispatchTouchEvent',{type,touchPoints:Object.entries(o).map(([id,[k,dx=0,dy=0]])=>({id:+id,x:box[k].x+dx,y:box[k].y+dy}))});await sleep(80);seen.push(await p.evaluate(()=>{const {steer,gas,brake}=race.human.controls.thumb;return [steer,gas,brake].map(x=>+x.toFixed(2))}))}
   await send('touchStart',{0:[0]});await send('touchStart',{0:[0],1:[1]});await send('touchMove',{0:[0,40],1:[1,0,30]});await send('touchEnd',{1:[1,0,30]});await send('touchStart',{0:[0,40],2:[2]});await send('touchMove',{0:[0,-60],2:[2]});await send('touchEnd',{2:[2]});await send('touchEnd',{0:[0,-60]})
   m={seen,by:await p.evaluate(()=>race.state.car.pilot.by)}
+ }else if(task==='tilt'){
+  // The phone is turned like a wheel: the wheel of the car stands where it says, and the slider for the thumb is gone.
+  const seen=[];await p.evaluate(()=>{window.phone=0;const o=(screen.orientation?.angle??0)*Math.PI/180;setInterval(()=>{const x=-9.8*Math.sin(phone),y=9.8*Math.cos(phone);dispatchEvent(new DeviceMotionEvent('devicemotion',{accelerationIncludingGravity:{x:x*Math.cos(o)-y*Math.sin(o),y:x*Math.sin(o)+y*Math.cos(o),z:0}}))},16)})
+  const cdp=await x.newCDPSession(p),box=await p.evaluate(()=>{document.querySelectorAll('#touch>*').forEach(e=>delete e.setPointerCapture);const r=document.getElementById('tGas').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{id:1,...box}]})
+  for(const deg of [0,8,-8,0]){await p.evaluate(d=>{phone=d*Math.PI/180},deg);await sleep(900);seen.push([deg,await p.evaluate(()=>+(race.state.car.steering*12*180/Math.PI).toFixed(1))])}
+  m={seen,...await p.evaluate(()=>({by:race.state.car.pilot.by,on:race.human.aids.tilt,slider:!document.getElementById('tSteer').hidden}))}
  }else while(Date.now()-began<LIMIT){
   m=await look();n++;if(m.c.finish!==null||m.c.wrecked||m.c.laps_done.length)break
   if(m.c.by==='driver'&&n>80)lost++

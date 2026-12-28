@@ -66,7 +66,7 @@ The game listens on the computer itself (127.0.0.1) and nowhere else until the h
 - **Loose parts are being rebuilt.** A forgotten or loose screw has consequences on the road, and nobody announces it. But how fast screws work loose, what a loose part does to the car, and how it sounds rest on estimates, and will change. How a loose door or lid swings in the picture is drawn by the page and not yet computed by the engine.
 - **The body is the old one.** It is wider than it should be. A narrower one is being made.
 - **Gamepad and tilt steering have not been tried on real devices**, and touch only in a simulated phone. Keys and touch have been driven for whole laps by a script, not yet judged by people.
-- **There is no steering aid.** With keys the car is hard to drive fast. The strength of the arms and the feel of the wheel are estimates.
+- **There is no steering aid.** With keys your hands turn the wheel until the front tyres begin to slide and bring it back when you let go; line, speed and a slide are yours. The strength of the arms and the feel of the wheel are estimates.
 - **This version was tested on Linux.** The launcher and the page have not been run on a Mac since these changes. [CHECK-ON-MAC.md](CHECK-ON-MAC.md) lists what to try.
 - It is a page in a browser. There is no iPhone app. A phone or a second computer can [join over the home network](#two-people-two-macs). That was tested between browsers on one Linux computer with a simulated bad Wi-Fi, not yet between two real devices, nor with Safari, a Mac as host, or an iPhone.
 
