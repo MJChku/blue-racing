@@ -6,7 +6,8 @@ export const SWITCHES=[['tc','Traction control'],['abs','ABS'],['auto','Automati
 const USUAL={tc:true,abs:true,auto:true,tilt:false}
 export function createHuman({api,update,race,note,camera,pause}){
  const c=new Controls(),saved=JSON.parse(localStorage.getItem('aids')||'{}'),aids=Object.fromEntries(Object.entries(USUAL).map(([k,v])=>[k,saved[k]??v])),glass=matchMedia('(pointer:coarse)').matches
- let running=false,seq=0,last=0,sent=0,want=null,by='',lost=false,shaken=0,hits=0,flat=null
+ // The numbers go on from the clock: the server drops what is older than the last it heard, also what a reloaded page counts from one again.
+ let running=false,seq=Date.now(),last=0,sent=0,want=null,by='',lost=false,shaken=0,hits=0,flat=null
  const stats={wait:[],gap:[]},keep=(l,x)=>{l.push(x);if(l.length>400)l.shift()}
  c.manual=!aids.auto
  const on=()=>{const {key,car,state,menu}=race();return !!(key&&car?.pilot&&!document.hidden&&!menu&&car.finish===null&&state.state==='racing')}
@@ -14,7 +15,8 @@ export function createHuman({api,update,race,note,camera,pause}){
   const {car}=race(),now=performance.now(),hands=c.step(last?(now-last)/1000:.025,{v:car.v,gear:car.gear});last=sent=now
   // T and the button work at once. A key, a pedal or a thumb takes the wheel back from the built-in driver; what is merely held down does so only after a moment without a connection.
   let act=want;want=null;if(c.wants(now/1000,car.pilot.by,car.pilot.why)&&!act)act='take'
-  const s=await api('wheel',{...hands,tc:aids.tc,abs:aids.abs,seq:++seq,...(act?{do:act}:{}),...extra})
+  const late=setTimeout(()=>{lost=true;show()},700)
+  const s=await api('wheel',{...hands,tc:aids.tc,abs:aids.abs,seq:++seq,...(act?{do:act}:{}),...extra}).finally(()=>clearTimeout(late))
   keep(stats.wait,performance.now()-now);return s
  }
  async function run(){
@@ -25,8 +27,8 @@ export function createHuman({api,update,race,note,camera,pause}){
     pads();const s=await send();if(race().key!==key)break
     const now=performance.now();if(before)keep(stats.gap,now-before);before=now;failed=0;lost=false;update(s);feel(s.car)
    }catch(e){
-    // The server's own rule: without a word for .3 s its driver has the car. What is held down stays held, so the wheel is yours again with the first answer.
-    if(race().key!==key||e.status===404||e.status===403)break
+    // The server's own rule: without a word for half a second its driver has the car. What is held down stays held, so the wheel is yours again with the first answer.
+    if(race().key!==key||[403,404,410].includes(e.status))break
     lost=++failed>2;show();await new Promise(r=>setTimeout(r,lost?250:15))
    }
    show()

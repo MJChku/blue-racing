@@ -12,31 +12,31 @@ def camber(front,rear,toe_front,toe_rear):
     return {**each('length_upper_front',front,rear),**each('length_upper_rear',front,rear),**each('length_tie',toe_front,toe_rear)}
 BUILDS={
  'standard':dict(name='Standard',note='As delivered',variants={},adjusters={}),
- 'sprint':dict(name='Dry sprint',note='Soft tyres, little fuel, more wing and boost',
+ 'sprint':dict(name='Dry sprint',note='Soft tyres, little fuel, more downforce and boost',
     variants={**each('tyre','soft'),'arb_front':'stiff','diffuser':'seven','diff':'d3060',**each('rim','magnesium'),'battery':'lithium'},
-    adjusters={'fuel':25,'wing_angle':12,'map_boost':.9,**each('perch',-1.,-1.),**each('pressure',1.42,1.46),**camber(-5.75,-4.5,-.375,-.625)}),
+    adjusters={'fuel':25,'wing_angle':4,'splitter_reach':5,'map_boost':.9,**each('perch',0.,11.),**each('pressure',1.42,1.46),**camber(-5.75,-4.5,-.375,-.625)}),
  'endurance':dict(name='Endurance',note='Hard tyres and pads that last, big coolers, full tank, calm engine',
     variants={**each('tyre','hard'),**each('pad_inner','endurance'),**each('pad_outer','endurance'),**each('brake_duct','large'),'radiator':'large','oil_cooler':'large','fuel_tank':'long','oil_filter':'race',**each('bearing','ceramic')},
-    adjusters={'fuel':85,'wing_angle':7,'map_boost':.72,'map_mixture':.9,'map_limiter':8600,'rack_stop':4,**{f'map_up.{g}':8200 for g in range(1,7)},**each('perch',.5,1.)}),
+    adjusters={'fuel':85,'wing_angle':3,'map_boost':.72,'map_mixture':.9,'map_limiter':8600,'rack_stop':4,**{f'map_up.{g}':8200 for g in range(1,7)},**each('perch',.5,10.5)}),
  'drift':dict(name='Drift',note='More steering lock, a locked differential, hard rear tyres, no driver aids',
     variants={'rack':'drift','diff':'locked','tyre.fl':'soft','tyre.fr':'soft','tyre.rl':'hard','tyre.rr':'hard','arb_front':'soft','wing':'low','crown_wheel':'f571','clutch':'triple'},
     adjusters={'rack_stop':0,'fuel':30,'map_tc':0,'map_esc':0,'map_abs':1,'balance_bar':-1.5,**each('pressure',1.4,1.9),**camber(-8.,-2.,-.5,-.25)}),
  'wet':dict(name='Wet',note='Wet tyres, soft springs and bars, gentle throttle, more traction control',
     variants={**each('tyre','wet'),**each('spring','soft'),'arb_front':'soft','arb_rear':'soft','diff':'d6060'},
-    adjusters={'wing_angle':14,**each('perch',3.,3.),**each('blanket',45),**each('pressure',1.6,1.66),'balance_bar':-1.,'map_pedal25':14,'map_pedal50':36,'map_pedal75':64,'map_esc':45,**{f'map_tc_slip.{g}':8 for g in range(1,8)}})}
+    adjusters={'wing_angle':3,'splitter_reach':5,**each('perch',3.,13.),**each('blanket',45),**each('pressure',1.6,1.66),'balance_bar':-1.,'map_pedal25':14,'map_pedal50':36,'map_pedal75':64,'map_esc':45,**{f'map_tc_slip.{g}':8 for g in range(1,8)}})}
 def measured(name):
     """The variants and adjusters of a fast build found by search; engine/PERFORMANCE.md has the measurements."""
     return json.loads((Path(__file__).resolve().parent/'engine'/f'{name}_setup.json').read_text())
 # `cost` compares with the standard car over the same two dry laps (engine/PERFORMANCE.md).
-BUILDS['track']=dict(name='Track day',note='Fast and stable. 568 kW, 94 kg lighter. Ideal lap 7:30.0, driven 7:46',cost=[
-    'Tyres: the tread wears about twice as fast, 0.44 mm in two laps instead of 0.21 mm.',
-    'Fuel: 26 L for two laps instead of 22 L. The tank holds 40 L, enough for about three laps.',
-    'Brakes: the hottest disc reaches 539 °C, about 110 °C cooler than standard.',
-    'Driving: easy. It finished all eight practice runs of two laps, with laps of 7:55 in Balanced and 7:46 in Push. The turbos are slow below 4,000 rpm, so keep the revs up.'],**measured('track'))
-BUILDS['qualifying']=dict(name='Qualifying',note='For one fast lap. 566 kW, 102 kg lighter. Ideal lap 7:26.5, driven 7:45',cost=[
-    'Driving: hard. It finished seven of eight practice runs of two laps and crashed out of one in Push. It is only one or two seconds a lap faster than Track day: 7:53 in Balanced and 7:45 in Push.',
-    'Brakes: the hottest disc reaches 768 °C, about 120 °C hotter than standard, and the pads wear more than twice as fast.',
-    'Tyres: the tread wears about twice as fast, 0.49 mm in two laps instead of 0.21 mm.',
+BUILDS['track']=dict(name='Track day',note='Fast and stable. 568 kW, 94 kg lighter. Ideal lap 7:12, driven 7:36',cost=[
+    'Tyres: the tread wears about twice as fast, 0.47 mm in two laps instead of 0.22 mm.',
+    'Fuel: 26 L for two laps instead of 23 L. The tank holds 40 L, enough for about three laps.',
+    'Brakes: the hottest disc reaches 555 °C, about 115 °C cooler than standard.',
+    'Driving: easy. It finished all eight practice runs of two laps, with laps of 7:45 in Balanced and 7:36 in Push. The turbos are slow below 4,000 rpm, so keep the revs up.'],**measured('track'))
+BUILDS['qualifying']=dict(name='Qualifying',note='For one fast lap. 566 kW, 101 kg lighter. Ideal lap 7:12, driven 7:37',cost=[
+    'Driving: hard. It finished all eight practice runs of two laps, but in one of them it left the road and lost 40 seconds. The built-in driver does not find its extra speed: 7:45 in Balanced and 7:37 in Push, no faster than Track day.',
+    'Brakes: the hottest disc reaches 788 °C, about 120 °C hotter than standard, and the pads wear more than twice as fast.',
+    'Tyres: the tread wears about twice as fast, 0.48 mm in two laps instead of 0.22 mm.',
     'Fuel: it starts with 29 L and uses 26 L for two laps.'],**measured('qualifying'))
 # Why an order changes a part or an adjuster, by the first word of its id. Anything else shows the note of the new version.
 WHY=dict(tyre='More grip',rim='Less weight at the wheel, so the tyre follows the road better',bearing='Less rolling drag',disc='Takes more heat, and saves 6 kg at each wheel',caliper='More brake force at the rear',

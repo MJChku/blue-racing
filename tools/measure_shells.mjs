@@ -9,8 +9,8 @@ const browser=await chromium.launch(process.argv[3]?{executablePath:process.argv
 await page.route('http://car/**',r=>{const p=new URL(r.request().url()).pathname,body=p==='/'?'<!doctype html>':readFileSync(p==='/parts.json'?process.argv[2]:join(root,p));return r.fulfill({body,contentType:types[p==='/'?'html':p.split('.').at(-1)]})})
 await page.goto('http://car/')
 console.log(await page.evaluate(async()=>{
- const T=await import('/assets/three.js'),{mend,readCar}=await import('/car.js'),{owners,Showroom,full}=await import('/look.js')
- const book=await (await fetch('/parts.json')).json(),g=await new T.GLTFLoader().loadAsync('/assets/car.glb');mend(g.scene);const kit=readCar(g,owners(book)),rooms=new Showroom(book,[kit,kit]),out=[]
+ const T=await import('/assets/three.js'),{readCar}=await import('/car.js'),{Showroom,full}=await import('/look.js')
+ const book=await (await fetch('/parts.json')).json(),g=await new T.GLTFLoader().loadAsync('/assets/car.glb');const kit=readCar(g),rooms=new Showroom(book,[kit,kit]),out=[]
  const CELL=.004
  // Area of the shadow along an axis, m2. b is the height.
  const shadow=(list,a,b,least=-9,most=9)=>{

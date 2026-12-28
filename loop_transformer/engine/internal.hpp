@@ -4,6 +4,7 @@
 #include <cstddef>
 #include "engine.h"
 #include "../physics/boundary_flow.hpp"
+#include "../physics/panel.hpp"
 #include "../physics/geometry.hpp"
 #include "../physics/block.hpp"
 #include "../physics/friction_grid.hpp"
@@ -56,6 +57,7 @@ inline void put(double* p,V v){p[0]=v.x;p[1]=v.y;p[2]=v.z;}
 inline void put(double* p,Q q){p[0]=q.w;p[1]=q.x;p[2]=q.y;p[3]=q.z;}
 inline double clip(double x,double a,double b){return std::clamp(x,a,b);}
 constexpr double G=9.81,rad=pi/180, rpm_unit=2*pi/60;
+constexpr double AIR=1.20; // kg/m3
 struct Track;
 // The face of one guard rail beside a road point: a plane that follows the local direction of the rail.
 struct RailFace {V base,inward,along;M frame()const{return {inward,{0,1,0},along};}};
@@ -94,9 +96,18 @@ struct CornerBuild {
  Column tubes[5];double design_coil,length[5],tear_set[5],fraction,mass,k[5],spinI;
  double pin_yield[5][2]{},out_step[5]{};bool shared_xy[5]{};M inertia;Q face;RubberTable rubber;
 };
+// A piece of the car that meets the air, read from the spec, with the stream that the body makes at its place.
+struct Piece {
+ enum Kind {free,skin,ground,duct,skirt};
+ Kind kind;int holder,flap_holder;Panel panel;M stream;double extra,share,open;
+};
+// How far a part has moved from its seat, and how it moves, in the axes of the body. The turn is about its mass centre.
+struct Stance {V shift{},velocity{},spin{};M turn{};};
+// What the circulation of one piece changes in the pressure coefficient on another, per m.
+struct Reach {int from,to;double gain;};
 struct Build {
- Spec s; CornerBuild c[4];V cg,engine_pos,mount_arm[4];double shell_mass,motor_mass;M inertia;
- double drag_area=0,ve[16],eta,esc_tangent,launch_rpm=0,total_mass,compression_p,compression_t,rev_limit;int panel_joint[16],door_slot[2]{-1,-1};Box hull;
+ Spec s;std::vector<Piece> pieces;std::vector<Reach> reach;Shape shape; CornerBuild c[4];V cg,engine_pos,mount_arm[4];double shell_mass,motor_mass;M inertia;
+ double ve[16],eta,esc_tangent,launch_rpm=0,total_mass,compression_p,compression_t,rev_limit;int panel_joint[16],door_slot[2]{-1,-1};Box hull;
  static void compile_gears(Spec& s){if(s.ratio[0]>=0)s.ratio[0]=-3.2;}
  explicit Build(const Spec&);
 };
@@ -135,7 +146,7 @@ struct Car {
  double mount_k[4]{};bool individual_mounts=false;
  int gear=1,id=0;unsigned loose_wheels=0,floor_mask=0;bool active=true,aligning=false,dented=false;
  FreePath motor_path;std::vector<Debris> debris;V cg{};double fuel_accounted=0;
- Rotor crank,output;unsigned thermal_tick=0;double oil_ua=0,oil_input=0;HeatNode coolant,oil,block;V acceleration{},before_v{},before_w{},surface_force[16]{};M surface_basis{};bool struck=false;Road road{};
+ Rotor crank,output;unsigned thermal_tick=0;double oil_ua=0,oil_input=0;HeatNode coolant,oil,block;V acceleration{},before_v{},before_w{},surface_force[16]{},surface_pull[16]{};double surface_lever[16]{};Channel channel;double inner_air=0,bound[80]{};V air_flow{},air_spin{};M surface_basis{};bool struck=false;Road road{};
  double carcass_rate(int i)const{
   const auto& s=setup->s;
   return s.tyre_carcass_rate[i]*((c[i].burst?.13:.45)+(c[i].burst?.87:.55)*std::max(0.,c[i].pressure)/std::max(1.,s.tyre_pressure[i]));
@@ -167,12 +178,14 @@ struct Car {
  double core_opening=0,water_lost=0,gasket_gap[2]{},valve_bent[8]{},valve_burnt[8]{},ring_scored[8]{},rod_failed[8]{},bearing_worn[13]{};
  // Fluids that ran out (m3), what a stroke of the pedal has pushed out on each axle, and what follows from it.
  double oil_lost=0,oil_pressure=0,oil_dry=0,gear_oil_lost=0,gears_scuffed=0,line_lost[4]{},stroke_lost[2]{},line_air[4]{},line_share[2]{1,1};bool leaking=false,thirsty=false;
+ // How long and how finely this car has to be stepped because of a contact, and the cars that share its steps. See World::step.
+ double impact_window=0,fine_window=0,contact_h=.000125;int party=0;bool stepping=true;
  double panel_phase[16]{};signed char rod_side[4][5]{};
  // Rare work, kept out of the code of the tick.
  [[gnu::noinline,gnu::cold]] void internals(double rpm,double load,double h);
  [[gnu::noinline,gnu::cold]] void bearings(double rpm,double load,double h);
  [[gnu::noinline,gnu::cold]] void fluids(double rpm,double load,double h);
- [[gnu::noinline,gnu::cold]] V flutter(int i,double h);
+ [[gnu::noinline,gnu::cold]] V flutter(int i,V pull,double h);
  [[gnu::noinline,gnu::cold]] void rattle(int i,const Row* row);
  bool adjust(const double* p);
  // A person at the wheel, see hands.cpp and feel.cpp.
@@ -180,7 +193,10 @@ struct Car {
  [[gnu::noinline,gnu::cold]] void steer(double h);[[gnu::noinline,gnu::cold]] void sense(double h);double hung_mass(int j)const;
  double head_seal(double peak_pressure,double charge,double hz,double h);
  double caliper_capacity(int i,Body& support,V axis,double torque,double h);
- V aero_reaction(int i,V force,double h);bool panel_reaction(int i,V load);
+ void meet_air();V air_at(V arm,V relative)const;double open_share(const Piece&,const Stance&,V& gap)const;Panel stand(const Piece&,const Stance&)const;
+ void under(double*);double drag_area()const;
+ AirLoad panel_load(const Piece&,const Stance&,double inner,double* open=nullptr,double beside=0)const;
+ V aero_reaction(int i,V force,V pull,double h);bool panel_reaction(int i,V load);
  void joint_reactions(double h);
 };
 struct CollisionPatch {int a,b,fa,fb;bool live; V axis,arm_a,arm_b;double depth,pa,pb; Footprint primary[2],backing[2];double force=0;};
@@ -238,14 +254,15 @@ struct RailPost {
 };
 struct Event {double data[7];};
 struct World {
- Clock clock;double flow_time=0;void air_field();static constexpr double impact_step=.00003125,contact_step=.000125;double impact_window=0,fine_window=0,contact_h=contact_step;std::shared_ptr<const Track> track;std::vector<Car> cars;std::vector<RailPost> posts;std::vector<CollisionPatch> patches;
+ Clock clock;double flow_time=0;void air_field();static constexpr double impact_step=.00003125,contact_step=.000125;std::shared_ptr<const Track> track;std::vector<Car> cars;std::vector<RailPost> posts;std::vector<CollisionPatch> patches;
  std::array<Event,512> events{};int first=0,count=0;
  void start_seats(Car&);void finish_seats(Car&,double);
  std::vector<TreadContact> tread_contacts;void release_treads(int removed=-1);
  void wheel_pairs(Car&,Car&);void wheel_beam(Car&,V,const BeamLoads&);void free_beams(Car&);
  void loose_contacts(Car&);
  void floor_hit(Car&,int,V,V,double,bool beam_edge=false);void pair_hit(Car&,Car&,V,double);
- void report(Car&,int,V,Impact);BeamLoad beam(Car&,V,V,double,int,int,const BeamLoads&);void contacts(Car&);void step(double);
+ void report(Car&,int,V,Impact);BeamLoad beam(Car&,V,V,double,int,int,const BeamLoads&);void contacts(Car&);
+ void step(double);void step(double,int);static bool near(const Car&,const Car&);
 };
 bool barrel_touch(const RoundedDisc&,const RoundedDisc&,Touch&);
 bool shoulder_touch(const RoundedDisc&,const RoundedDisc&,Touch&);
@@ -255,4 +272,5 @@ inline bool alive(const Car& c,int j){return !c.joints[j].broken;}
 V surface_normal(const Road&,V);
 double patch_height(const Road&,V,V,V,int&,bool);
 double terrain(const Road&,V,int&,bool flat);
+double bed(const Road&,V);
 

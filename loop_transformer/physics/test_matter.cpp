@@ -41,6 +41,12 @@ void rubber_tests(Checks& c) {
         c.near("combined y",ty*b.elastic+vy*b.sliding,y,1.5e-5);
         c.near("combined moment",ty*b.elastic_trail+vy*b.sliding_trail,m,1.5e-5);
     }
+    // A patch of stiffness 21 N/rad per N and half-length 1.05e-5 m per N, trail a third of that, on a yaw spring.
+    // Balance of the twist by iteration against the closed form, both scaled to 3800 N.
+    const double yaw=21*1.05e-5/3*1e4*1e4;                   // N m/rad, puts the greatest stiffness at 10 kN
+    auto held=[&](double n){double twist=0;for(int i=0;i<4000;i++)twist+=.05*(21*n*(1-twist)*1.05e-5*n/3/yaw-twist);return 21*n*(1-twist);};
+    for(double n:{500.,3800.,8000.,10000.,14000.})
+        c.near("casing twist",casing_twist(n,3800,1e4)*n/3800,held(n)/held(3800),1e-9);
     // A 0.03 m wide foundation on a 0.1 incline changes edge indentation by 1 mm.
     const auto inclined=strip_loads(.1,.03,.002,0);
     c.near("inclined negative strip",inclined.fraction[0],.5);

@@ -158,12 +158,13 @@ def _brake_in(spec,joints,skill,v,slowest,share):
         if worst>.4 or abs(c.y)>6:return .5,6.
     return worst,wide
 def _trail(spec,joints,skill):
-    """Brake into bends harder and harder, until the tail comes round or the front no longer turns in."""
+    """Brake into bends harder and harder, until the tail comes round or the front no longer turns in. The share of the braking to give up, and whether it was the tail in even the gentlest trial."""
     good=.9;calm=[_brake_in(spec,joints,skill,*x,good)[0] for x in TIGHTEN]
     for share in (.75,.6,.45):
-        if any(b>c+.065 or w>.15 for (b,w),c in zip([_brake_in(spec,joints,skill,*x,share) for x in TIGHTEN],calm)):return min(.9,good+.05)
+        found=[(b>c+.065,w>WIDE) for (b,w),c in zip([_brake_in(spec,joints,skill,*x,share) for x in TIGHTEN],calm)]
+        if any(map(any,found)):return min(.9,good+.05),good>.85 and any(tail for tail,_ in found)
         good=share
-    return good
+    return good,False
 
 def _key(spec,joints):
     return hashlib.sha256(_STAMP+np.asarray(spec,float).tobytes()+json.dumps(sorted((_index(j),[float(v) for v in x]) for j,x in joints.items())).encode()).hexdigest()
@@ -210,9 +211,9 @@ def learn(spec,joints={}):
     while c.t<22:
         v=c.v;c.go(_keep(c,1/6000,skill),1,0);marks.setdefault(round(v/10)*10,[]).append((c.v-v)/.02)
     skill.go=tuple((float(m),max(.05,sum(x)/len(x))) for m,x in sorted(marks.items()))
-    skill.trail=_trail(spec,joints,skill)
-    # A car whose tail comes round in all but the gentlest of these trials leaves no time to catch it: its driver keeps some grip in hand.
-    if skill.trail>.85:skill.lat=tuple((v,a*(1-NERVOUS)) for v,a in skill.lat)
+    skill.trail,loose=_trail(spec,joints,skill)
+    # A car whose tail comes round in all but the gentlest of these trials leaves no time to catch it: its driver keeps some grip in hand. One that runs wide gives time.
+    if loose:skill.lat=tuple((v,a*(1-NERVOUS)) for v,a in skill.lat)
     with _lock:
         if len(_known)>200:_known.clear()
         _known[key]=skill
@@ -296,6 +297,7 @@ FLOAT=.30          # share of the dry grip that a plan keeps in standing water
 BRAKE=(.40,.65)    # share of the learned braking that a plan uses: fixed, and with the effort
 TRAIL=(.45,2)      # share of that braking given up where the bend already takes all grip, and its power: the rear is light then. Each car's own share is learned
 KNEE=.985          # share of a pad's best grip that marks the useful end of the slip
+WIDE=.4            # m by which a car may run wide in them: the planned line leaves .6 m between its side and the grass
 NERVOUS=.05        # grip kept in hand by the driver of a car that needs all of that share
 TAIL=.03           # grip left unused by a car whose tail goes first
 TIGHTEN=((60.,28.),(38.,16.))      # m/s at the start and end of the two trials for it
@@ -309,7 +311,7 @@ def dry_plan(lat,stop,trail,damp,effort,top):
     limit=[]
     lean=[tilt(i,LINE[i],skill.corner(20.)/G) for i in range(len(ARC))]
     for k,c,b,fly in zip(ARC,CREST,lean,FLY):
-        v=60.;k=max(abs(k),1e-4)/b
+        k=max(abs(k),1e-4)/b;v=min(100.,math.sqrt(effort*skill.corner(30.)/k))      # near the answer from the start, so that five rounds are enough
         for _ in range(5):v=.5*v+.5*math.sqrt(effort*skill.corner(v)*clip(1+v*v*c/G,.45,1.25)/k) if v<140 else 100.
         limit.append(clip(min(v,fly),7.,top))
     n=len(limit)
@@ -346,10 +348,12 @@ HANDS=(dict(hold=(1.1,3.1),turning=.16,along=1.1,turn=.177,more=-.022,light=9.,n
 #      1/s for the way to the line and for the course; s of steering against the turning and share along the slide, and what a big slide adds to both;
 #      lock past the self-steering, in front slip at the limit; rad of felt slide at which the driver knows that this is one, and how far the hands then let the wheel go; s in which the car follows the wheel
 DARE=(.08,.03)     # the most speed by which a driver overlooks what a bend allows, on a dry and on a wet road. More than 0.08 costs cars: the rails are 3 m away
+FAST,NOTICE=38.,(.955,.975)       # m/s; share of the usual hold of the front and the rear tyres at which a driver feels that something is missing: the front varies more from bend to bend
 ROOM_IN=2.6        # metres to the inner edge that a slide needs to start
 LATE=.3           # s to look back in the plan per metre more: a car that is wide is still in the bend
 MORE=3.           # more lock for a car that turns less than it could, wide of the line
 RUN=(.35,.09)        # metres wide of the line in a bend at which the driver lifts, and the share of speed taken off per metre more
+PLAN=.96           # share of the learned grip that a plan for a dry road uses in Push at most. With .99 a car in five was lost, with .93 the laps were 4 s slower
 TRIM=.012          # rad of steering learned per second and metre beside the line
 STRAIGHT=2.5       # m/s2: only where the road asks for less than this does the car show whether it runs straight
 PREVIEW=.12        # s that the hands are ahead of the road
@@ -460,7 +464,7 @@ class Driver:
             self.ways[mode]=top,((busy[np.minimum(k,len(busy)-1)]-at)*STEP).tolist()
         return self.ways[mode][1]
     def think(self,mode,wet):
-        effort,top=SLIDE['grip']*SLIDE['enter']**2*.92 if mode=='Drift' and wet is None else MODES[mode][1]*.93,MODES[mode][0]
+        effort,top=SLIDE['grip']*SLIDE['enter']**2*.92 if mode=='Drift' and wet is None else MODES[mode][1]*(PLAN if wet is None else .93),MODES[mode][0]
         # Rain tyres overheat on a dry road and lose their grip lap by lap.
         if wet is None or self.level<.05:effort*=1-.16*self.rain
         if wet is None:return plan(self.skill,effort,top)
@@ -494,6 +498,8 @@ class Driver:
     hurt=0.                                           # how much the car suffers from damage or a crooked wheel, 0 to 1
     trim=0.                                           # steering that a crooked car needs to run straight, rad
     rooms=None;pause=0.                               # where a slide has room; metres to drive on after one that failed
+    fast=0.;usual=lately=();lost=1.                   # seconds in fast bends; what the axles held there all along and in the last ones; share of the grip at speed that is left
+    doubt=0.                                          # when the driver began to wonder, in those seconds
     light=0.;busy=tried=False                         # seconds that the front tyres have been floating; a new plan is on its way
     def error(self,car,length,other=0):
         """A smooth error over the road, one part in a hundred or so: larger with stress, worn tyres and less talent."""
@@ -532,6 +538,27 @@ class Driver:
         over=front>1.7*self.skill.peak+.02 or rear>1.8*self.skill.rear+.03
         # Slip in a puddle says nothing about the road after it. In the wet, trust comes back sooner.
         damp=self.skill.damp;self.feel=clip(self.feel+(0. if over and damp<.6 else -.12 if over else .006 if damp>.98 else .03)*dt,.55,1.)
+    def compare(self,car,dt):
+        """Fast bends hold a car by its bodywork. A driver knows how far this car slides for the force it gives, and feels it when it begins to
+        slide further: first more care, then a new idea of the grip at speed. Nothing tells the driver what is missing. True when the plan has to change."""
+        s=self.skill;v=car.v;force=abs(car.ay);load=clip(1+v*v*CREST[index(car.s)]/G,.4,1.4)*s.corner(v)
+        if self.film or v<FAST or force<.5*load or car.brake>.05 or abs(car.beta)>.1 or abs(car.y)>HALF[index(car.s)]-.5 or car.towed():return False
+        use=force/load;now=[]
+        for k,(limit,bow) in enumerate(((s.peak,.45),(s.rear,.60))):
+            x=clip((abs(car.angles[2*k]+car.angles[2*k+1]))/2/limit,.02,1.)
+            now.append(min(1.8,use/(x*(3-3*x+x*x))/(1+.19*(v/50-1)+bow*(use-.75))))          # what the axle holds for this slip, over what the trials promised
+        self.fast+=dt;n=self.fast
+        if n<=20 or not self.usual:self.usual=self.lately=now if not self.usual else [a+(b-a)*dt/n for a,b in zip(self.usual,now)];return False
+        self.lately=[a+(b-a)*dt/10 for a,b in zip(self.lately,now)];self.usual=[a+(b-a)*dt/60*(self.lost==1) for a,b in zip(self.usual,now)]
+        front,rear=(a/b for a,b in zip(self.lately,self.usual));left=min(front,rear)
+        if self.lost<1 and left>1.03 and not self.doubt:left=min(1.04,1/self.lost)                 # it holds better than feared
+        else:
+            if not self.doubt and (front<NOTICE[0] or rear<NOTICE[1]):self.doubt=n;self.feel=min(self.feel,.94)      # something is wrong: some care, and a few more bends to be sure
+            if not self.doubt or n<self.doubt+12:return False
+            self.doubt=0.;left=clip(left,.8,1.)
+            if left>.985:return False
+        self.lost*=left;self.lately=list(self.usual);s.lat=tuple((a,b*(1-(1-left)*min(1.,(a/60)**2))) for a,b in s.lat);return True
+    def replan(self):self.plans={m:self.think(m,self.film) for m in {self.mode or 'Balanced','Balanced'}}
     def pedals(self,car,goal,i):
         """Throttle and brake for a target speed, using only the grip that cornering leaves over."""
         s=self.skill;effort=MODES[car.mode][1]

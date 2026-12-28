@@ -1,0 +1,65 @@
+{
+ "name": "Your own car",
+ "about": "What you can see, hear and feel on an ordinary car, and when somebody else should look at it. Your car’s handbook comes first: it has the right values, and this page does not know your car.",
+ "topics": [
+  {
+   "title": "Once a month, five minutes",
+   "items": [
+    "Tyre pressure: measure it cold and set it to the value on the door post or inside the fuel flap. Include the spare wheel.",
+    "Tread: check the inner edge, the middle and the outer edge. The legal minimum in the EU is 1.6 mm, but ADAC sees wet grip fading from about 4 mm. The silver rim of a 2 euro coin is 4 mm wide.",
+    "Oil level: park on level ground, wait a few minutes after switching off, and check that the level is between the two marks.",
+    "Coolant and brake fluid: look through their tanks while the engine is cold. If the brake fluid is falling, do not just top it up. Find out why.",
+    "Lights and view: check all lamps against a wall or with a second person. Clean the windows inside too, and replace wipers that smear."
+   ]
+  },
+  {
+   "title": "What you feel",
+   "items": [
+    "The brake pedal is soft, or sinks: do not drive on. There may be air in the fluid, or a leak.",
+    "The pedal pulses in normal braking: the discs are uneven. The pedal pulses rapidly in an emergency stop: that is ABS at work, so keep pressing.",
+    "The car pulls to one side while braking: one brake is doing more than the other. Have it checked within days.",
+    "The steering wheel shakes at one particular speed: a wheel is out of balance, or a nut is loose. Check the nuts first.",
+    "The steering suddenly goes light on a wet road: the tyres are floating. Ease off and hold the wheel straight."
+   ]
+  },
+  {
+   "title": "What you hear",
+   "items": [
+    "Grinding when you brake: the pads are worn out. Stop driving.",
+    "A hum that changes in long bends: a wheel bearing.",
+    "Clicking in tight bends: a joint of a drive shaft. Knocking on cobbles: often a drop link or a rubber bush.",
+    "Squealing when you start the engine: the drive belt is slipping.",
+    "A deep knock that follows the revs: switch the engine off."
+   ]
+  },
+  {
+   "title": "Warning lamps",
+   "items": [
+    "Red means stop as soon as it is safe. Yellow means have it checked soon. Green and blue only tell you that something is switched on.",
+    "Red oil can: there is no oil pressure. Switch the engine off at once. Do not drive to the next exit.",
+    "Red thermometer: the engine is too hot. Turn the heater to full, stop, switch the engine off, and leave the cap closed.",
+    "Red brake lamp: is the hand brake still on? If the lamp stays on after you release it, stop. The brake fluid may be low.",
+    "Red battery: the battery is no longer being charged. On many cars the same belt also drives the water pump.",
+    "Yellow engine lamp that blinks: the engine is misfiring. Ease off and drive gently to a nearby workshop. ABS or stability control lamp in yellow: the brakes work, but without that help."
+   ]
+  },
+  {
+   "title": "What stopping distance really means",
+   "items": [
+    "Stopping distance = reaction distance + braking distance. A German driving-school rule, for speed in km/h: speed / 10 × 3 for one second of reaction, plus (speed / 10)² for normal braking, or half of that for hard braking. With hard braking that is 15 + 12.5 = 27.5 m from 50 km/h, and 30 + 50 = 80 m from 100 km/h.",
+    "At the point where a car from 50 km/h has stopped, a car from 70 km/h is still doing about 60 km/h. Its driver covers about 20 m before the brakes even bite.",
+    "Compared with a dry road, the braking distance is about half as long again on a wet road, about four times as long on snow, and about seven times as long on ice, according to the BGN.",
+    "In tests, good modern cars stop from 100 km/h in about 33 to 38 m, with new tyres, warm brakes and a test driver who knows what is coming. Do not count on that."
+   ]
+  },
+  {
+   "title": "Leave this to a workshop",
+   "items": [
+    "Brakes, steering, airbags, seat belts, springs, and anything with high voltage. A mistake there puts others at risk.",
+    "Wheel, tyre and alignment after you have hit a kerb hard.",
+    "Work that is due by time, even if you notice nothing: brake fluid about every two years, the timing belt as the service book says, and tyres by age as well as by tread."
+   ]
+  }
+ ],
+ "race": "Our race car is different. It has tyres without grooves that must be warm, pads that need heat, stability control that is fitted but switched off as delivered, stiff joints without rubber bushes, brakes without a booster, and very little comfort. The forces you learn about here are the same in your car. The numbers are not."
+}

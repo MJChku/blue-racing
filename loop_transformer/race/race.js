@@ -4,6 +4,7 @@ import {sound} from './sound.js'
 import {LIGHTS} from './world.js'
 import {between} from './car.js'
 import {createHuman,SWITCHES} from './human.js'
+import {createNetwork,guest} from './network.js'
 const $=id=>document.getElementById(id),camera=$('camera'),lens=camera.getContext('2d')
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t
 let laps=2,human=null,heldByMenu=false,remarks=[]
@@ -17,11 +18,21 @@ setCircuit(course)
 const screen=Object.assign(document.createElement('canvas'),{width:1280,height:720})
 const draw=scene(screen,Object.assign(document.createElement('canvas'),{width:340,height:212}))
 
+// How long an answer may take, in ms. After a break in the network an old connection can stay silent for very long; a new one then works at once.
+const PATIENCE={wheel:2000,state:4000}
 async function post(path,payload){
- const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)})
+ const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(path==='/arena'&&PATIENCE[payload.op]||45000)})
  const d=await r.json()
+ if(r.status===401&&guest)location.reload()   // the host has shut the door, or this guest out: back to the page that asks for the code
+ if(r.status===410&&payload.key===key&&payload.op!=='leave')outOfIt()
  if(!r.ok)throw Object.assign(Error(d.error?.message||'Server unavailable'),{reason:d.error?.reason||d.error,status:r.status})
  return d
+}
+// The server holds a place for a minute without a word from the page. After that the car has retired and the key opens nothing.
+function outOfIt(){
+ if(!key)return
+ key=agent='';sessionStorage.removeItem('raceKey');cancelRadio();openMenu(true);$('close').hidden=$('cover').hidden=true;$('result').hidden=true
+ text('error','Your car has retired: this page was not in touch with the game. The race goes on without you.')
 }
 // Race messages arrive once, in whichever answer comes next, so every answer is searched for them.
 let mail=[]
@@ -161,7 +172,7 @@ function update(s){
  text('again',again);$('again').disabled=!ready;$('resetRace').disabled=!ready
  $('cover').hidden=!waiting&&!preparing&&!s.paused||done;showResult(s,rank)
  text('coverText',waiting?'Room '+s.room:preparing?s.alone?'Your car is being warmed up':'Drivers are trying their cars':'Paused')
- text('coverNote',preparing?s.alone?'You start on the last straight. The first lap counts from the line.':s.ready+' of '+s.grid.length+' ready. The race starts by itself.':waiting?s.host?'Share the code with teams on this computer, then start the race.':'The host will start the race.':'')
+ text('coverNote',preparing?s.alone?'You start on the last straight. The first lap counts from the line.':s.ready+' of '+s.grid.length+' ready. The race starts by itself.':waiting?s.host?'The others join with this code. Then start the race.':'The host will start the race.':'')
  $('resume').hidden=preparing
  if(done&&car.bill?.length&&$('care').hidden&&sessionStorage.getItem('careDone')!==raceId()){const n=car.bill.length;showCare('The race damaged '+(n>1?n+' parts: ':'one part: ')+car.bill.slice(0,2).map(x=>x.text).join('; ')+(n>2?' and '+(n-2)+' more':'')+'.',car.bill[0].part)}
  text('resume',waiting?s.host?'Start race':'Waiting for host':'Resume')
@@ -201,16 +212,17 @@ function showResult(s,rank){
 // What the car did under a person, in the words that the mechanic gets as well.
 let felt=null
 async function tell(s){
- const mine=!!car.pilot;$('askIt').hidden=!mine;$('feel').hidden=!mine||felt?.race!==s.race;if(!mine)return
+ const mine=!!car.pilot;$('askIt').hidden=!mine;$('whyIt').hidden=!mine||!felt?.story||felt.race!==s.race;$('feel').hidden=!mine||felt?.race!==s.race;if(!mine)return
  if(felt?.race!==s.race){
   const race=s.race;felt={race};let d=null;try{d=(await post('/garage',{owner:pilot(),op:'lastdrive'})).drive}catch{}
   if(!d||Date.now()/1000-d.when>600||state.race!==race)return
+  felt.story=!!d.story
   if(remarks.length)post('/garage',{owner:pilot(),op:'write',text:('Said on the road:\n'+remarks.join('\n')).slice(0,1000)}).catch(()=>{});remarks=[]
   const more=(x,where)=>x===null?null:[where,Math.abs(x)<.6?'neutral':(x>0?'pushes, the front slides ':'loose, the rear slides ')+Math.abs(x).toFixed(1)+'° more']
   felt.rows=[more(d.balance_slow,'Slow bends'),more(d.balance_fast,'Fast bends'),['Wheels locked',d.wheels_locked_s.toFixed(1)+' s'],['Slides over 8°',''+d.slides+(d.spins?', '+d.spins+(d.spins>1?' spins':' spin'):'')],['Hottest tyres',d.tyre_temp_max.join(' / ')+' °C'],['Hottest brakes',d.disc_temp_max.join(' / ')+' °C'],
    ...d.splits.map(x=>[x.part,x.seconds.toFixed(1)+' s'])].filter(Boolean)
  }
- if(felt.rows){rows($('feel'),felt.rows);$('feel').hidden=false}
+ if(felt.rows){rows($('feel'),felt.rows);$('feel').hidden=false;$('whyIt').hidden=!felt.story}
 }
 $('askIt').onclick=()=>openGarage(undefined,'talk')
 $('end').onclick=async()=>{const b=$('end');b.disabled=true;try{update(await api('finish'))}catch(e){tellNote(e.message)}finally{b.disabled=false}}
@@ -254,9 +266,16 @@ function watch(s){
 }
 async function endReplay(){
  if(!replay)return
- const r=replay;replay=null;view.endReplay(r.mode);document.body.classList.remove('replay');$('replay').hidden=true;playhead=null
+ const r=replay;replay=null;view.endReplay(r.mode);document.body.classList.remove('replay');$('replay').hidden=true;playhead=null;r.back?.()
  if(r.held&&r.key===key)try{await api('pause',{paused:false})}catch(e){text('status',e.message)}
 }
+// The page that looks back shows one of its moments here: the same replay, with the seconds that the engine ran again.
+addEventListener('moment',e=>{
+ const {frames,me,back}=e.detail,film=frames.map(f=>({clock:f.clock,loose:[],cars:new Map(f.cars.map(b=>[b.id===me?car.id:b.id,{...b,id:b.id===me?car.id:b.id,finish:null}]))})),path=[],until=film.at(-1).clock
+ for(let t=Math.max(-3,film[0].clock);t<until;t+=.1){const b=moment(t,film).list.find(b=>b.id===car.id);if(b)path.push({off:t,s:b.s,y:b.y,yaw:b.yaw})}
+ if(replay||path.length<4){back();return}
+ const hit={t:0,closing:0};replay={clock:path[0].off,until,hit,key,mode:view.camera,held:false,frames:film,back};replay.shot=view.beginReplay(car.id,path,hit);document.body.classList.add('replay');$('replay').hidden=false;$('skip').focus({preventScroll:true})
+})
 $('skip').onclick=endReplay
 addEventListener('keydown',e=>{if(replay&&(e.key==='Escape'||e.key===' '||e.key==='Enter')){e.preventDefault();endReplay()}})
 /* ---------- garage ---------- */
@@ -275,6 +294,9 @@ async function openGarage(part,at){
  }catch(e){text('garageNote',e.message)}finally{b.disabled=false}
 }
 $('garage').onclick=()=>openGarage()
+import('./learn.js').then(m=>m.attach(d=>post('/garage',{owner:pilot(),...d}),openGarage,()=>{
+ // A lesson ends at the button of the test drive, also from the end of a race and when an agent was to drive.
+ openMenu(true);const who=document.querySelector('[name=who][value=person]');if(!who.checked)who.click();$('test').scrollIntoView({block:'center'});$('test').focus()}))
 // Why the car cannot start, or what the last race did to it, with two ways to put it right.
 let carePart=null
 function showCare(why,part){carePart=part;text('careText',why);$('careWork').replaceChildren();$('care').hidden=false;$('careOpen').parentElement.hidden=false}
@@ -300,7 +322,8 @@ async function enter(op){
  try{
   if(!external&&!person&&!await localReady()){text('error','This computer cannot run the local model. Drive yourself, or choose Your own agent.');openMenu(true);return}
   const s=await api(op,{code:$('code').value,name:$('name').value,owner:pilot(),external,person,alone,...op==='join'?{}:{weather:document.querySelector('[name=weather]:checked').value}})
-  if(oldKey)await post('/arena',{op:'leave',key:oldKey}).catch(()=>{})
+  // From here on an answer about the old race is no news about this car.
+  if(oldKey){key='';await post('/arena',{op:'leave',key:oldKey}).catch(()=>{})}
   cancelRadio();$('care').hidden=true;key=s.manager;agent=s.agent;localStorage.setItem('pilot',s.owner)
   sessionStorage.setItem('raceKey',JSON.stringify([key,agent]))
   visits=0;queue=[];nextReport=7;lastLap=0;nextCamera=0;history=[];playhead=null;mail=[]
@@ -440,7 +463,7 @@ async function speak(message){
 
 /* ---------- controls ---------- */
 // Without its packages or weights the local model cannot drive. Its card in the menu says so; the server's own message names files and stays in the console.
-const chosen=()=>document.querySelector('[name=who]:checked').value==='person'?'person':document.querySelector('[name=driver]:checked').value
+const chosen=()=>guest||document.querySelector('[name=who]:checked').value==='person'?'person':document.querySelector('[name=driver]:checked').value
 function whoDrives(){const me=chosen()==='person';$('aids').hidden=$('test').hidden=!me;$('drivers').hidden=me;if(!me&&chosen()==='local')localReady()}
 {const saved=localStorage.getItem('who');if(saved==='agent')document.querySelector('[name=who][value=agent]').checked=true}
 document.querySelectorAll('[name=who]').forEach(i=>i.onchange=()=>{localStorage.setItem('who',i.value);whoDrives();if(!key)labelDriver()})
@@ -452,6 +475,7 @@ document.querySelectorAll('[name=driver]').forEach(i=>i.onchange=()=>{if(i.value
 $('teams').onclick=()=>openMenu(true);$('close').onclick=()=>openMenu(false);$('close').hidden=true
 for(const op of ['host','practice','test'])$(op).onclick=()=>enter(op)
 $('enter').onsubmit=e=>{e.preventDefault();enter('join')}
+createNetwork({post,box:$('door'),button:$('network'),seen:()=>menu,busy:()=>false,join:code=>{$('code').value=code;enter('join')}})
 $('copy').onclick=async()=>{await navigator.clipboard.writeText(agent);text('copy','Copied')}
 $('journal').onclick=async()=>{
  if(!key){text('history','Start a race to load this driver’s memory.');return}
@@ -514,8 +538,9 @@ const parked={id:'show',s:6,y:0,v:0,yaw:0,steering:-.22,roll:0,pitch:0,brake:0,c
 function animate(now){
  const ms=now-last,dt=Math.min(.1,ms/1000);last=now
  if(garage?.active){garage.frame(dt);if(car)vision();requestAnimationFrame(animate);return}
+ if($('learn')?.open){if(car)vision();requestAnimationFrame(animate);return}      // the pages that explain cover the whole picture
  view.pace(ms)   // before drawing, because a resize clears the canvas
- if(replay&&(menu||replay.key!==key))endReplay()
+ if(replay&&(menu&&!replay.back||replay.key!==key))endReplay()
  if(replay){
   // Slowest around the impact.
   const off=replay.clock-replay.hit.t,slow=dt*(off>-.4&&off<.8?.28:.8);replay.clock+=slow;replay.shot.off=replay.clock-replay.hit.t
@@ -556,6 +581,9 @@ function seat(){const saved=localStorage.getItem(drives()?'seat':'cam');look(CAM
 $('cam').onclick=()=>{const v=CAMERAS[(CAMERAS.indexOf(view.camera)+1)%CAMERAS.length];localStorage.setItem(drives()?'seat':'cam',v);look(v)}
 // At the wheel the car's own instruments are all there is, until somebody asks for more.
 pick('displays',['Car instruments','All displays'],v=>document.body.classList.toggle('bare',v==='Car instruments'));seat();pick('quality',Object.keys(QUALITY),v=>view.setQuality(v));pick('light',Object.keys(LIGHTS),v=>view.setLight(v))
+// Blur and shake as a film camera has them, no blur, or neither.
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)text('motion','Calm')
+pick('motion',['Film motion','No blur','Calm'],v=>{view.calm=v==='Calm';view.film.blur=v==='Film motion'})
 const cached=sessionStorage.getItem('raceKey')
 if(cached){
  ;[key,agent]=JSON.parse(cached)

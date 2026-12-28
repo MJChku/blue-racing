@@ -6,8 +6,10 @@ by the distance that the faces slid and tires them. It goes on after the clamp i
 Joints of the chassis get their loads from the engine itself, in `wear()`. SI units. Loads are of a 4 litre V8 with a flat crank at up to 9,000 rpm.
 """
 import math
+import numpy as np
 from parts import threads
 from parts.tables import *
+from parts import air
 import engine
 HALF=.5                                    # share of the clamp below which a cluster is watched
 FRICTION={'oil_filter':.5,'coolant_pipes':.5,'boost_pipe_hot':.5,'boost_pipe_cold':.5,'air_filter':.5,'boot':.5}      # faces of rubber; metal has STATIC_FRICTION
@@ -70,9 +72,10 @@ TIGHTNESS={}                               # (part, onto, name) -> screws: one r
 for _i,_s in SCREWS.items():
     if not _s['joint'] or _s['joint'].split('.')[0] in IDLE:TIGHTNESS.setdefault((_s['part'],_s['onto'],name_of(_s)),[]).append(_i)
 SEALED={k:q for k,ids in TIGHTNESS.items() if (q:=seal_of(ids[0]))}
+PLACED=BOOK.box.__getitem__          # size and centre of a part
 def span(k):
     """Half width of the pattern of screws, and how far the centre of the part stands off it, m."""
-    ids=TIGHTNESS[k];pos=[SCREWS[i]['pos'] for i in ids];mid=[sum(p[j] for p in pos)/len(pos) for j in range(3)];ax=SCREWS[ids[0]]['axis'];size,c=BOOK.box[k[0]]
+    ids=TIGHTNESS[k];pos=[SCREWS[i]['pos'] for i in ids];mid=[sum(p[j] for p in pos)/len(pos) for j in range(3)];ax=SCREWS[ids[0]]['axis'];size,c=PLACED(k[0])
     off=abs(sum((c[j]-mid[j])*ax[j] for j in range(3)));wide=max((math.dist(p,mid) for p in pos),default=0.);return max(wide,.65e-3*SCREWS[ids[0]]['diameter']),off
 LEVER={k:min(4.,span(k)[1]/span(k)[0]) for k in TIGHTNESS}
 # Share of the weight that a row carries: rows share it by their screws, and some only locate a part that something else carries.
@@ -82,21 +85,31 @@ HANGS=set('''loom coolant_pipes brake_hose brake_line_front brake_line_rear turb
     firewall ecu chassis_computer yaw_sensor abs_unit fuel_regulator fuel_filter fuel_pump fuel_rail reservoir_front reservoir_rear header_tank wheel_sensor speaker window_lift door_beam luggage_box
     lift_system alarm extinguisher condenser side_radiator intercooler radiator_fan seats power_steering steering_column shift_forks gear oil_jet tyre input_shaft output_shaft perch wheel_arch
     chain_tensioner chain_guide fuel_tank battery driver_seat radiator oil_cooler crown_wheel diff_carrier exhaust header downpipe gear_case pad_inner pad_outer bell cam_cover timing_cover oil_pump'''.split())
-RADIUS={k:sum(math.dist(SCREWS[i]['pos'],BOOK.box[k[0]][1]) for i in ids)/len(ids) for k,ids in TIGHTNESS.items()}
+RADIUS={k:sum(math.dist(SCREWS[i]['pos'],PLACED(k[0])[1]) for i in ids)/len(ids) for k,ids in TIGHTNESS.items()}
 # ---------- covers in the wind ----------
-# Pressure coefficient times area, m2, of the panels: what sucks at each fastening joint `aero.N` (engine), and at those that no joint carries.
-# Typical coefficients of closed cars (Hucho, Aerodynamics of Road Vehicles): -.3 to -.4 on decks and flanks, -.5 on the roof; under the car -.5. The glass
-# of the front is pressed on. Areas are of this shell.
-PULL={1:.25,2:.02,3:.0,4:.10,5:2.2,6:.70,7:.0,8:.03,9:.08,10:.08,11:.70,12:.80,13:.35,14:.35,15:.05}
+# Covers whose screws no joint of the engine knows, and the area, m2, on which the wind can pull them off. The pressure on it is the engine's.
+COVER=dict(roof=0,window=0,rear_window=0,windscreen=0,arch=.05,wheel_arch=.35,rear_lights=.11,headlight=.05,fin=0,endplate=0)      # 0: its own size
+THIN={'fin','endplate'}                    # these have the stream on both faces
 EXTRA=dict(fuel_tank=29.,driver_seat=75.,sump=7.,gear_case=45.)      # kg of fuel, driver, oil and gears that hang on the part as well
-COVER=dict(roof=.45,window=.10,rear_window=.30,arch=.03,fin=.02,rear_lights=.04,headlight=.02,windscreen=.02,endplate=.05,wheel_arch=.05)
 SHED=dict(headlight='headlight',rear_lights='rear lights')
+def wind(car,part,e):
+    """Pull off the car and push along it, N, that the air puts on a cover: the engine's answer for the pieces of the skin that the part has, or
+    else for the nearest one. `e` brings the air of the race as it is now; without it the car stands in the wind tunnel at that speed."""
+    if 'air' not in e:
+        s=car.spec();w=engine.World();i=w.car_add(s);low=s['hull'][1];w.car_tunnel(i,max(.1,e['speed']),.002,heights=(low,low));e['air']=lambda got=(np.reshape(s['air'],(-1,23)),w.car_air(i)):got
+    shape,rows=e['air']()
+    shape=shape[:len(rows)];kind=kind_of(part);free=kind in THIN;at=PLACED(part)[1];mine=[n for n,f in enumerate(air.FACETS) if f['part']==part]
+    if not mine:
+        d=np.linalg.norm(shape[:,2:5]-at,axis=1)+1e3*(shape[:,0]!=(air.FREE if free else air.SKIN));mine=[int(d.argmin())]
+    force=rows[mine,2:5]
+    if free:return 0.,float(np.linalg.norm(force.sum(0)))
+    out=shape[mine,5:8];size=shape[mine,11]*shape[mine,12];pull=(force*out).sum(1);along=np.linalg.norm(force-out*pull[:,None],axis=1);share=COVER[kind]/size.sum() if COVER[kind] else 1.
+    return float(pull.sum()*share),float(along.sum()*share)
 # ---------- own loads ----------
 def loads(car,k,e):
     """What part k[0] itself does to its screws: (pull low, pull high, shear) in N on the whole cluster, and how often, Hz."""
     part,onto,name=k;kind=kind_of(part);rpm,load=e['rpm'],e['load'];hz=rpm/60;torque=abs(e['torque'])
     peak=(25+75*load)*1e5*(rpm>300)                                        # Pa over a piston when it fires
-    q=.6*e['speed']**2                                                    # dynamic pressure
     if kind=='flywheel':return 0.,0.,torque*(1+load)/RADIUS[k],FIRED*hz                  # each power stroke gives about twice the mean torque
     if kind=='clutch':return e['clutch']/.054*.95,e['clutch']/.054,torque*(1+load)/RADIUS[k],FIRED*hz      # the cover holds the diaphragm spring: torque over 2 faces, mu .3, radius .09 m
     if kind=='crank_pulley':return 0.,0.,(15+.0073*.0017*(FIRED*math.tau*hz)**2)/.036,FIRED*hz          # belt, and .1 degree of twist at the nose (estimate) times inertia, on the two faces of the hub
@@ -117,7 +130,8 @@ def loads(car,k,e):
     if kind=='diff_carrier':return 0.,.25*e['overall']*torque/.09,0.,.5                 # a quarter of the tooth load at a radius of 90 mm pushes sideways (estimate)
     if kind in PORTS:pull=PORTS[kind]*(1.5e5*load if kind=='header' else max(0.,e['boost']));return 0.,pull,0.,hz*FIRED/2
     if kind=='wastegate':return 0.,150.*load,40.*load,hz*FIRED/2
-    if kind in COVER:pull=q*COVER[kind];return .7*pull,1.3*pull,.15*pull,max(.5,.2*e['speed'])
+    if kind in COVER:                                                      # with eddies as in Car::flutter: three tenths of the load, half of that sideways
+        pull,along=wind(car,part,e);return .7*max(0.,pull),1.3*max(0.,pull),along+.15*abs(pull),max(.5,.2*e['speed'])
     s=SEALED.get(k)
     if s:p=pressure(s['fluid'],e);return .9*p*s['area'],p*s['area'],0.,.1 if 4<=s['fluid']<8 else FIRED*hz/2 
     return 0.,0.,0.,1.

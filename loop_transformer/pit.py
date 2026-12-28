@@ -2,7 +2,7 @@
 import math,re
 from circuit import LENGTH,bend,index,line
 
-BOX,SIDE=92.,3.5        # host bay, metres along T13 and right of its centreline: the car stands on the tarmac, .2 m from its narrowest edge there
+BOX,SIDE=92.,3.5        # host bay, metres along T13 and right of its centreline: the car stands on the tarmac, .3 m from its narrowest edge there
 CREW=8                  # people who can work at the same time
 SCREW,LIFT=5.,4.        # seconds for a single screw, and to lift and lower the car
 LONGEST=60.             # a repair that takes longer waits for the garage

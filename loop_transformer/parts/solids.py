@@ -98,12 +98,22 @@ def shapes(m):
         return [f]
     if s=='turbo':return [cylinder(r*1.15,r*.85,0,(0,e*r*.95,0)) for e in(-1,1)]+[cylinder(r*.42,r*1.4),cylinder(r*.62,r*.7,0,(0,r*1.5,0))]+[f for e in(-1,1) for f in (cylinder(r*.46,r*.8,0,(r*1.14,e*r*.95,-r*.36),(0,0,1)),cylinder(r*.6,r*.09,0,(r*1.14,e*r*.95,-r*.76),(0,0,1)))]
     if s=='radiator':return [box((w,h,d))]
-    if s=='wing':return [box((g('span'),g('thickness'),g('chord')))]
+    if s=='wing':return [box((g('span'),g('thickness'),g('chord')),turn=rotation((g('pitch',0),0,0)))]
     if s=='tyre':return [cylinder(g('radius'),g('width')*.98,g('inner'))]
     if s=='rim':return [cylinder(r*1.045,g('width'),r*.865),cylinder(r*.93,g('width')*.10,r*.16,(0,g('width')*.25,0)),cylinder(r*.29,g('width')*.16,.030,(0,g('width')*.23,0))]
     if s=='arch':
         a=math.radians(g('angle',200))/2
         def f(p):k=np.hypot(p[:,0],p[:,2]);t=g('thickness',.004)/2;return join(np.array([abs(p[:,1])-g('width')/2,abs(k-r+t)-t,(abs(np.arctan2(p[:,0],-p[:,2]))-a)*r]))
+        return [f]
+    if s in('sheet','post'):
+        q=np.array(m['outline'],float);a,e=q,np.roll(q,-1,0)-q;n=(e*e).sum(1);u,v,k=dict(xz=(0,2,1),zy=(2,1,0))[m.get('plane','zy')];t=m['thickness']/2
+        def f(p):
+            c=p[:,[u,v]];w=c[:,None]-a;h=np.clip((w*e).sum(2)/n,0,1);edge=np.sqrt(((w-h[...,None]*e)**2).sum(2).min(1));up=(w[:,:,1]>=0)!=(w[:,:,1]-e[:,1]>=0);cross=w[:,:,0]-w[:,:,1]*e[:,0]/np.where(e[:,1]==0,1e-12,e[:,1])<0
+            return join(np.array([np.where((up&cross).sum(1)%2,-edge,edge),abs(p[:,k])-t]))
+        return [f]
+    if s=='ramp':
+        q=np.array(m['profile'],float);a,e=q[:-1],q[1:]-q[:-1];n=(e*e).sum(1)
+        def f(p):w=p[:,None,1:]-a;h=np.clip((w*e).sum(2)/n,0,1);return join(np.array([np.sqrt(((w-h[...,None]*e)**2).sum(2).min(1))-m['thickness']/2,abs(p[:,0])-m['width']/2]))
         return [f]
     raise ValueError('No solid for '+s)
 class Solid:

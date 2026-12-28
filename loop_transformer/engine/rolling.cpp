@@ -116,6 +116,7 @@ void Car::arch_support(int i,double h){
 void World::release_treads(int removed){
  // A contact patch that leaves either shoulder releases its remaining strain locally.
  auto expired=[&](TreadContact& p){
+  if(removed<0 && !cars[p.car_a].stepping)return false;
   if(removed<0 && p.live){p.live=false;return false;}
   if(removed>=0 && p.car_a!=removed && p.car_b!=removed)return false;
   double heat=.5*p.region.release();
@@ -299,8 +300,8 @@ static void beam_rim(World& w,Car& c,int i,const Road& r,V n,const BeamLoads& lo
    // needs no finer grid than any other contact.
    double fine=std::clamp(.001*horizon/std::max(travel,1e-9),World::impact_step,World::contact_step);
    // The finest step asked for stays for the whole window, and then gives way to what is needed now.
-   if(fine<=w.contact_h || w.fine_window<=0){w.contact_h=fine;w.fine_window=horizon;}
-   w.impact_window=std::max(w.impact_window,horizon);
+   if(fine<=c.contact_h || c.fine_window<=0){c.contact_h=fine;c.fine_window=horizon;}
+   c.impact_window=std::max(c.impact_window,horizon);
   }
  }
  if(distance>0 && distance*distance>radius*radius+half*half){
@@ -393,7 +394,7 @@ static void beam_rim(World& w,Car& c,int i,const Road& r,V n,const BeamLoads& lo
  double sum=load.soft+load.hard;if(sum<=0)return;
  // The reinforced bead enters the load path ahead of the flange.
  if(load.hard>0 || (load.soft>0 && prior>0 && metal>old-.010)){
-  w.impact_window=.02;
+  c.impact_window=.02;
  }
  double speed=(load.soft*vs+load.hard*vm)/sum;
  double ks=load.soft>0?radial_rate(c,i):0;

@@ -73,6 +73,7 @@ class Garage(Talk):
         self.legacy=HOME if home is None else Path(home)
         self.home=data_path(HOME,"garage") if home is None else Path(home);self.lock=threading.RLock();self.open=OrderedDict()
         self.pending_sync=False
+        self.versions={}                                  # file name -> how often that car was saved: a drive returns only the version that it took
         self.tallies={}                                   # file name -> what was done to that car, see Counted
         self.epoch=secrets.token_hex(4);self.news={}      # what changed lately in each garage, for a page that watches an agent work
         self.driving=threading.BoundedSemaphore(2);self.blowing=threading.BoundedSemaphore(2)
@@ -99,7 +100,10 @@ class Garage(Talk):
             self.open[f.name]=car
             while len(self.open)>16:self.open.popitem(last=False)
             return car
-    def save(self,owner,candidate=None):
+    def version(self,owner):
+        with self.lock:return self.versions.get(self.file(owner).name,0)
+    def save(self,owner,candidate=None,newer=True):
+        """Store the car. `newer` is False when somebody only measured it: then a drive that is still out may bring its car back."""
         with self.lock:
             f=self.file(owner);self.home.mkdir(parents=True,exist_ok=True)
             if candidate is None:candidate=self.car(owner)
@@ -111,6 +115,7 @@ class Garage(Talk):
                     stream.flush();os.fsync(stream.fileno())
                 os.replace(new,f)
                 self.open.pop(f.name,None)
+                if newer:self.versions[f.name]=self.versions.get(f.name,0)+1
                 self.pending_sync=hasattr(os,'O_DIRECTORY')
             finally:
                 Path(new).unlink(missing_ok=True)
@@ -203,6 +208,10 @@ class Garage(Talk):
         """The air around the shape that the page draws. It changes nothing on the car and gives no force of it."""
         with self.lock:self.car(owner)
         return dict(flow=self.wind({k:d.get(k) for k in ('size','solid','wheels','yaw','cell')},180))
+    def learn(self,owner,d):
+        """What the game explains: parts, experiments, lessons, the last drive. It changes nothing on the car."""
+        import learn
+        return learn.ask(self,owner,d)
     # ---------- the owner's own builds: versions and adjuster positions under a name ----------
     def shelf(self,owner):return self.file(owner).with_suffix('.builds')
     def mine(self,owner):
@@ -277,7 +286,7 @@ class Garage(Talk):
             changed=sight.changed(changed,felt);more=dict(measured=measured) if measured else {}
             if done:
                 name=self.file(owner).name;old=self.tallies.get(name);self.tallies[name]=car.tally
-                try:self.save(owner,car)
+                try:self.save(owner,car,any(x['op']!='measure' for x in ops[:done]) or car.save()!=before)
                 except BaseException:self.tallies[name]=old or {};raise
                 if agent and car.save()!=before:self.worked(owner,before,car.save())
                 more['steps']=self.steps(owner);self.tell(owner,changed if len(json.dumps(changed))<200000 else None,**more)

@@ -5,6 +5,6 @@ ROOT=Path(__file__).resolve().parents[1]/'loop_transformer';sys.path.insert(0,st
 from race_server import course
 with tempfile.TemporaryDirectory() as d:
     d=Path(d);(d/'assets').mkdir();(d/'package.json').write_text('{"type":"module"}')      # Node takes .js files for modules only with this
-    for f in ('track.js','world.js','assets/three.js','assets/terrain.bin'):shutil.copyfile(ROOT/'race'/f,d/f)
+    for f in ('track.js','world.js','light.js','film.js','forest.js','assets/three.js','assets/terrain.bin'):shutil.copyfile(ROOT/'race'/f,d/f)
     code=subprocess.run(['node',str(Path(__file__).with_suffix('.mjs')),str(d)],input=json.dumps(course()),text=True).returncode
 sys.exit(code)

@@ -14,11 +14,11 @@ static_assert(sizeof(Tunnel)==sizeof(double)*(0
 static void read(const Car& c,Tunnel& o,double share){
  const auto& s=c.setup->s;const double span=s.wheel_pos[2]-s.wheel_pos[8];
  auto add=[&](double* to,V v){to[0]+=v.x*share;to[1]+=v.y*share;to[2]+=v.z*share;};
- add(o.force,c.aero_force);add(o.moment,c.aero_moment);
+ add(o.force,c.aero_force);add(o.moment,c.aero_moment);add(o.mass_centre,c.cg);
  for(int j=0;j<int(clip(s.aero_n[0],0,16));j++)if(alive(c,J_aero+c.setup->panel_joint[j])){
-  const double front=span>0?(s.aero_pos[3*j+2]-s.wheel_pos[8])/span:.5,down=-c.surface_force[j].y;
+  const double down=-c.surface_force[j].y,front=span>0?(c.surface_lever[j]-s.wheel_pos[8]*down)/span:.5*down;
   add(o.panel_force+3*j,c.surface_force[j]);o.panel_on[j]+=share;
-  o.axle_downforce[0]+=share*front*down;o.axle_downforce[1]+=share*(1-front)*down;
+  o.panel_front[j]+=share*front;o.axle_downforce[0]+=share*front;o.axle_downforce[1]+=share*(down-front);
  }
  for(int k=0;k<2;k++)o.ride_height[k]+=share*c.body.point(V{0,s.hull[1],s.wheel_pos[6*k+2]}-c.cg).y;
  o.pitch[0]-=share*std::asin(clip(c.body.R.z.y,-1.,1.));o.roll[0]+=share*std::asin(clip(c.body.R.x.y,-1.,1.));
@@ -54,5 +54,18 @@ int car_tunnel(World* w,int i,const double* in,double dt,double* out){
  if(!blocks){State s{};c.state(s,0);for(int k=0;k<4;k++){o.wheel_travel[k]=s.travel[k];o.stop_load[k]=s.stop_load[k];}}
  put(o.strut_force,force/steps);put(o.strut_moment,moment/steps);
  std::memcpy(out,&o,sizeof o);return sizeof o/sizeof(double);
+}
+// Air on every piece as it is now: kind, holder, force xyz on the piece in body axes, moment xyz about its centre, pressure coefficient outside, share open.
+int car_air(World* w,int i,double* out,int most){
+ if(!w || !out || i<0 || std::size_t(i)>=w->cars.size() || !w->cars[i].active)return -1;
+ Car& c=w->cars[i];const auto& all=c.setup->pieces;double under[80]{};c.meet_air();Channel kept=c.channel;c.under(under);c.channel=kept;int n=0;double beside[80]{};for(const auto& r:c.setup->reach)beside[r.to]+=r.gain*c.bound[r.from];
+ for(const auto& p:all){if(n>=most)break;
+  const V u=c.air_at(p.panel.at-c.cg,{});const double q=std::max(1e-9,.5*AIR*dot(u,u));AirLoad f;double open=p.open;
+  const bool off=p.holder && !alive(c,J_aero+c.setup->panel_joint[p.holder]);if(off)open=1;
+  if(p.kind==Piece::ground)f=skin_panel(p.panel,u,AIR,c.inner_air,under[n]);
+  else if(p.kind==Piece::duct){const double cp=skin_pressure(c.setup->shape,p.panel.out,u/std::sqrt(dot(u,u)+1e-12),p.stream*u/std::sqrt(dot(u,u)+1e-12));f.force=passage(p.panel.area()*p.share,p.extra,p.panel.out,u,AIR,.8*q,q*cp);f.outside=cp*q;}
+  else if(!off)f=c.panel_load(p,{},c.inner_air,nullptr,beside[n]);
+  double* r=out+10*n++;r[0]=p.kind;r[1]=p.holder;put(r+2,f.force);put(r+5,f.moment);r[8]=f.outside/q;r[9]=open;}
+ return n;
 }
 }

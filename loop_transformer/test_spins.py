@@ -7,19 +7,25 @@ from arena import Assembly,Car,Room,HALF,LENGTH,index,spot
 from driver import Driver,HUMAN,_Trial,_keep,learn,ring
 from engine import SPEC,pack
 
-def build(aids=True):
+def build(aids=True,rearward=0):
+    """`rearward`: turns of the brake balance bar toward the rear wheels, then also without ABS."""
     a=Assembly()
+    if rearward:a.set.update(balance_bar=-rearward,map_abs=0);a.cache=None
     if not aids:
         for k in('map_tc','map_esc'):a.act(dict(op='adjust',id=k,value=0))
     spec=pack(a.spec());joints={spot(k):x for k,x in a.installed_joints().items()};return spec,joints,learn(spec,joints)
 
-def hands_still(kind,radius,aids):
-    """Hold a bend at 96 % of the grip, then make the mistake and leave the hands where they are. The most the car turns away from its course, in degrees."""
-    spec,joints,skill=build(aids);v=.96*math.sqrt(10.4*radius);t=_Trial(spec,joints,ring(radius),v);gear=Driver(skill).hand(t,v);most=0.
+def hands_still(kind,radius,aids,rearward=0,share=.96,foot=.35):
+    """Hold a bend at this share of the grip, then make the mistake and leave the hands where they are. The most the car turns away from its course, in degrees."""
+    spec,joints,skill=build(aids,rearward);v=share*math.sqrt(10.4*radius);t=_Trial(spec,joints,ring(radius),v);gear=Driver(skill).hand(t,v);most=0.
     while t.t<2.5:held=_keep(t,1/radius,skill);t.go(held,.35 if t.v<v else .1,0,gear)
     while t.t<12 and t.speed>3:
-        t.go(*dict(throttle=(held,1.,0.),brake=(held,0.,.35))[kind],gear);most=max(most,math.degrees(abs(math.atan2(t.side,t.ahead))) if t.speed>3 else 0.)
+        t.go(*dict(throttle=(held,1.,0.),brake=(held,0.,foot))[kind],gear);most=max(most,math.degrees(abs(math.atan2(t.side,t.ahead))) if t.speed>3 else 0.)
     return most
+
+def braked(radius,rearward):
+    """How many of eight firm brakings in the bend end in a spin."""
+    return sum(hands_still('brake',radius,False,rearward,share,foot)>90 for share in(.90,.94,.96,.98) for foot in(.5,.7))
 
 def alone(s=2600.,v=0.,mode='Push'):
     room=Room(True,None);room.log=lambda *_:None;c=Car('alone',2,owner='local');c.study();c.driver.seed=0.;room.cars.append(c);room.place(c);c.mode=mode;room.run='racing';room.t=20.
@@ -29,9 +35,25 @@ def alone(s=2600.,v=0.,mode='Push'):
 
 class Spins(unittest.TestCase):
     def test_physics_spins_the_car(self):
-        """Too much throttle, or the brake in the middle of a bend, turns the car round when nobody countersteers."""
-        for kind,radius in(('throttle',40.),('throttle',110.),('brake',110.),('brake',300.)):
-            with self.subTest(kind=kind,radius=radius):self.assertGreater(hands_still(kind,radius,False),90.)
+        """Too much throttle in the middle of a bend, or the brake with too much of it on the rear wheels, turns the car round when nobody countersteers."""
+        for radius in(40.,110.):
+            with self.subTest(kind='throttle',radius=radius):self.assertGreater(hands_still('throttle',radius,False),90.)
+        for radius in(110.,300.):
+            with self.subTest(kind='brake',radius=radius):self.assertGreaterEqual(braked(radius,6),7)
+    def test_brake_balance_keeps_it_straight(self):
+        """As delivered the front wheels do most of the braking, and the ABS lets the light inner one go first: the car slides, but seldom goes round."""
+        for radius in(110.,300.):
+            with self.subTest(radius=radius):self.assertLessEqual(braked(radius,0),3)
+    def test_bars_move_the_balance(self):
+        """Steady circle of 100 m at 0.9 g: with more of the load transfer in front the front tyres need more slip against the rear ones."""
+        def slip(front,rear):
+            a=Assembly();a.set.update(map_tc=0,map_esc=0);s=a.spec();s['arb_rate']=[s['arb_rate'][0]*front,s['arb_rate'][1]*rear];spec=pack(s);joints={spot(k):x for k,x in a.installed_joints().items()};skill=build(False)[2]
+            v=math.sqrt(900.);t=_Trial(spec,joints,ring(100.),v);gear=Driver(skill).hand(t,v);gas=.2;seen=[]
+            while t.t<6:
+                gas+=.005*(v-t.v);t.go(_keep(t,.01,skill),driver.clip(gas+.12*(v-t.v),0,1),0,gear)
+                if t.t>4.5:seen.append((abs(t.angles[0]+t.angles[1])-abs(t.angles[2]+t.angles[3]))/2)
+            return math.degrees(np.mean(seen))
+        soft,middle,stiff=slip(.25,3.),slip(1.,1.),slip(3.,.25);self.assertGreater(middle,soft+.04);self.assertGreater(stiff,middle+.04)
     def test_traction_control_helps(self):
         """The same foot with traction control: the car slides, but less far."""
         self.assertLess(hands_still('throttle',40.,True),60.)
@@ -48,6 +70,28 @@ class Spins(unittest.TestCase):
         self.assertAlmostEqual(late*d.step,d.delay(seat),delta=d.step);self.assertGreaterEqual(late*d.step,.1)
         seat.stress=100.;self.assertGreater(d.delay(seat),late*d.step-.5*d.step)
         d.talent=.85;self.assertGreater(d.delay(seat),HUMAN['react'])
+    def test_driver_misses_lost_downforce(self):
+        """In fast bends the car slides further than it used to for the same force: the driver gets careful, then plans with less grip at speed. Slow bends, rain and another car's air tell nothing."""
+        class Seat:v=55.;s=2600.;y=beta=brake=0.;wake=False;towed=lambda c:c.wake
+        def drive(d,seat,front=1.,rear=1.,seconds=60.):
+            """Bends in which each axle holds this share of what it held in the trials."""
+            s=d.skill;load=driver.clip(1+seat.v**2*driver.CREST[index(seat.s)]/driver.G,.4,1.4)*s.corner(seat.v);new=0
+            for n in range(round(seconds/.05)):
+                use=.7+.1*math.sin(n/9);seat.ay=use*load*(-1)**(n//150);x=[]
+                for hold,limit in((front,s.peak),(rear,s.rear)):
+                    a=0.
+                    while a<.999 and 3*a-3*a*a+a**3<use/hold:a+=.002
+                    x+=[a*limit]*2
+                seat.angles=x;new+=d.compare(seat,.05)
+            return new
+        for front,rear,told in((1.,1.,False),(.99,.985,False),(.90,1.,True),(1.03,.93,True)):
+            with self.subTest(front=front,rear=rear):
+                d=Driver(build()[2]);seat=Seat();self.assertEqual(drive(d,seat),0);fast,slow=d.skill.corner(65.),d.skill.corner(20.);new=drive(d,seat,front,rear,40.)
+                self.assertEqual(new>0,told);self.assertEqual(d.feel<1,told);self.assertEqual(d.skill.corner(65.)<.98*fast,told);self.assertGreater(d.skill.corner(20.),.985*slow)
+        for change in(dict(v=30.),dict(wake=True)):
+            with self.subTest(**change):
+                d=Driver(build()[2]);seat=Seat();drive(d,seat);seat.__dict__.update(change);self.assertEqual(drive(d,seat,.9,.9,40.),0)
+        d=Driver(build()[2]);seat=Seat();drive(d,seat);d.film=[1];self.assertEqual(drive(d,seat,.9,.9,40.),0)
     def test_hands_and_feet_take_time(self):
         """No jump of the wheel or the pedals in a whole stretch of attack."""
         room,c=alone(2600.,40.);most=math.radians(HUMAN['hands'])/HUMAN['rack']*arena.TICK;last=None
@@ -60,7 +104,7 @@ class Spins(unittest.TestCase):
         """Turned round on the narrow road, in both directions: hard on the brake, stand, turn, drive on, and tell the pit wall."""
         for way in(-1,1):
             with self.subTest(way=way):
-                room,c=alone(18800.,22.);feet=[];told=[];spec=c.spec.copy();spec[SPEC['tc_on']]=0.;room.world.car_respec(c.car,spec)
+                room,c=alone(18800.,24.);feet=[];told=[];spec=c.spec.copy();spec[SPEC['tc_on']]=0.;room.world.car_respec(c.car,spec)
                 for n in range(400):                                                  # a flick to the other side with the throttle wide open and no traction control, and no help afterwards
                     room.world.car_input(c.car,(way*(.2 if n<12 else -.24),1. if n<60 else 0.,0. if n<60 else 1.,2.));room.world.world_step(arena.TICK);c.refresh(room.world);room.slide(c);self.assertFalse(any(e[1]==-1 for e in room.world.world_events()),'this spin must stay off the rail')
                     if c.turned>1.8:break

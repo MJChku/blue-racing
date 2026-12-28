@@ -9,7 +9,7 @@ sys.path.insert(0,str(ROOT))
 from circuit import bend, half, lane, LIP, STEP, LENGTH
 import circuit
 from engine import _nord_surface
-MARGIN=float(sys.argv[1]) if len(sys.argv)>1 else 1.7
+MARGIN=float(sys.argv[1]) if len(sys.argv)>1 else 1.6                 # half a car, 1.0 m, and .6 m to spare
 SKIP=3                                 # solve every 12 m
 SLAB=.45                               # metres that the car may be off the middle of a concrete lane
 n=len(bend)//SKIP;h=LENGTH/n

@@ -9,46 +9,21 @@ import {PARTS,hotMaterial,cut,STANDARD,CORNERS,dentsOf,shoved,glaze,glassHarm} f
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 
 const WHEELS=['WheelFrontL','WheelFrontR','WheelRearL','WheelRearR']
-// The simplified model kept the normals of its rounded panel edges on triangles far larger than those edges, which smears light and
-// dark wedges into the panels. Where a normal does not agree with the faces around it that lie in one smooth surface, take theirs.
-export function mend(root,crease=Math.cos(.52),agree=Math.cos(.2)){
- root.traverse(o=>{
-  if(!o.isMesh||!o.geometry.index||!/^(Paint|Interior)/.test(o.material.name))return
-  const g=o.geometry,I=g.index,P=g.attributes.position,N=g.attributes.normal,n=I.count,F=new Float32Array(n),at=new Map(),near=[]
-  const p=new Float32Array(P.count*3),v=new T.Vector3();for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i).toArray(p,i*3)}
-  const key=new Int32Array(P.count);for(let i=0;i<P.count;i++){const k=Math.round(p[i*3]*1e4)+','+Math.round(p[i*3+1]*1e4)+','+Math.round(p[i*3+2]*1e4);let q=at.get(k);if(q===undefined){at.set(k,q=near.length);near.push([])}key[i]=q}
-  const len=new Float32Array(n/3)
-  for(let k=0;k<n;k+=3){
-   const a=I.getX(k)*3,b=I.getX(k+1)*3,c=I.getX(k+2)*3,ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2],wx=p[c]-p[a],wy=p[c+1]-p[a+1],wz=p[c+2]-p[a+2]
-   F[k]=uy*wz-uz*wy;F[k+1]=uz*wx-ux*wz;F[k+2]=ux*wy-uy*wx;len[k/3]=Math.hypot(F[k],F[k+1],F[k+2]);for(let j=0;j<3;j++)near[key[I.getX(k+j)]].push(k)
-  }
-  const J=new Uint32Array(n),from=[],normal=[],made=new Map(),old=new T.Vector3()
-  for(let k=0;k<n;k+=3)for(let j=0;j<3;j++){
-   const i=I.getX(k+j),l=len[k/3];let x=0,y=0,z=0;old.fromBufferAttribute(N,i)
-   if(l>1e-12)for(const f of near[key[i]])if((F[k]*F[f]+F[k+1]*F[f+1]+F[k+2]*F[f+2])>crease*l*len[f/3]){x+=F[f];y+=F[f+1];z+=F[f+2]}
-   const m=Math.hypot(x,y,z);let id=i+',';if(m>0&&(x*old.x+y*old.y+z*old.z)<agree*m*old.length()){old.set(x/m,y/m,z/m);id+=Math.round(old.x*50)+','+Math.round(old.y*50)+','+Math.round(old.z*50)}
-   let q=made.get(id);if(q===undefined){made.set(id,q=from.length);from.push(i);normal.push(old.x,old.y,old.z)}J[k+j]=q
-  }
-  const out=new T.BufferGeometry();for(const name in g.attributes){if(name==='normal')continue;const A=g.attributes[name],s=A.itemSize,a=new Float32Array(from.length*s);from.forEach((i,q)=>{for(let c=0;c<s;c++)a[q*s+c]=A.getComponent(i,c)});out.setAttribute(name,new T.BufferAttribute(a,s))}
-  out.setAttribute('normal',new T.Float32BufferAttribute(normal,3));out.setIndex(new T.BufferAttribute(J,1));o.geometry=out
- })
-}
-// Panels on hinges, and the lamps and pipes drawn here by the part they belong to.
+// Panels on hinges.
 const FLAP={hood:'front_clam',left:'door.l',right:'door.r'}
-const lampOf=(name,x,z)=>name==='Lining'?'headliner':z>0?'headlight.'+(x>0?'l':'r'):name==='Brakelight'?'rear_lights':'exhaust'
-// The model draws the dark lower trim of nose, sills and tail as one node. Each piece belongs to the part it is bolted to. y and z in model space.
-export const TRIM='BodyPanelsColor2',trimOf=(y,z)=>z>1.4?'front_clam':z<-1.3||y>.21?'rear_clam':'tub'
-// owner: node name -> part. The index of every mesh is sorted by part, and userData.ranges tells where each one is.
-export function readCar(gltf,owner){
+// Every node of the model names its part in userData.part. Nodes that only some versions of the part show (userData.only) go to `shells`: part -> [{only, name, g}].
+// The index of every mesh is sorted by part, and userData.ranges tells where each one is.
+const SHARED=new Map()   // the near and the far model have one material of each name, so that a livery paints and lights both
+export function readCar(gltf){
  // Collapse the static parts to one mesh per material; keep wheels and the steering wheel movable.
  const root=gltf.scene;root.updateMatrixWorld(true)
  const collect=(node,skip,frame)=>{
   const by=new Map(),v=new T.Vector3(),nm=new T.Matrix3(),m=new T.Matrix4()
   const visit=(o,id)=>{
    if(skip?.(o))return
-   id=owner.get(o.name)||id
+   id=o.userData.part||id
    if(o.isMesh){
-    const g=o.geometry,key=o.material.name||o.material.uuid;if(!by.has(key))by.set(key,{m:o.material,p:[],n:[],u:[],i:new Map()})
+    const g=o.geometry,key=o.material.name||o.material.uuid;if(!SHARED.has(key))SHARED.set(key,o.material);if(!by.has(key))by.set(key,{m:SHARED.get(key),p:[],n:[],u:[],i:new Map()})
     const b=by.get(key),start=b.p.length/3,P=g.attributes.position,N=g.attributes.normal,U=g.attributes.uv
     m.multiplyMatrices(frame,o.matrixWorld);nm.getNormalMatrix(m)
     for(let i=0;i<P.count;i++){
@@ -56,90 +31,29 @@ export function readCar(gltf,owner){
      v.fromBufferAttribute(N,i).applyMatrix3(nm).normalize();b.n.push(v.x,v.y,v.z)
      b.u.push(U?U.getX(i):0,U?U.getY(i):0)
     }
-    const list=k=>{if(!b.i.has(k))b.i.set(k,[]);return b.i.get(k)},I=g.index,split=id&&o.name===TRIM
-    for(let i=0;i<I.count;i+=3){const k=start+I.getX(i),l=list(split?trimOf(b.p[k*3+1],b.p[k*3+2]):id);l.push(k,start+I.getX(i+1),start+I.getX(i+2))}
+    if(!b.i.has(id))b.i.set(id,[]);const l=b.i.get(id),I=g.index;for(let i=0;i<I.count;i++)l.push(start+I.getX(i))
    }
    for(const c of o.children)visit(c,id)
   }
-  visit(node,'')
+  visit(node,node.userData.part||'')
   return [...by.values()].map(b=>{
    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(b.p,3))
    g.setAttribute('normal',new T.Float32BufferAttribute(b.n,3));g.setAttribute('uv',new T.Float32BufferAttribute(b.u,2));return {g:sorted(g,b.i),m:b.m}
   })
  }
  const wheels=WHEELS.map(name=>{
-  const o=root.getObjectByName(name),rim=root.getObjectByName(name+'Rim')||o,c=new T.Box3().setFromObject(o).getCenter(new T.Vector3())
-  const tyre=new T.Box3();o.traverse(x=>{if(x.isMesh&&/^Tire/.test(x.material.name))tyre.expandByObject(x)});if(!tyre.isEmpty())tyre.getCenter(c)
-  const frame=new T.Matrix4().makeTranslation(-c.x,-c.y,-c.z),pad=x=>/BrakePad/.test(x.name)
-  return {c,spin:collect(o,pad,frame),still:o.children.filter(pad).flatMap(x=>collect(x,null,frame))}
+  const o=root.getObjectByName(name),c=new T.Box3().setFromObject(o).getCenter(new T.Vector3())
+  return {c,spin:collect(o,null,new T.Matrix4().makeTranslation(-c.x,-c.y,-c.z)),still:[]}
  })
- const column=root.getObjectByName('InteriorSteeringCylinder');let steer=null
+ const column=root.getObjectByName('column'),same=new T.Matrix4(),shells=new Map();let steer=null
  if(column){const inverse=column.matrixWorld.clone().invert();steer={parts:collect(column,null,inverse),matrix:column.matrixWorld.clone()}}
- // The source plate carries a trademark, and its slit headlights give way to round lamps.
- const same=new T.Matrix4(),out=o=>WHEELS.includes(o.name)||o===column||/^License|^BodyHeadlights/.test(o.name)
- const body=collect(root,out,same),extra=lamps(body),lining=roof(body)
- for(const p of [...extra,...lining]){
-  const by=new Map(),P=p.g.attributes.position,I=p.g.index;for(let i=0;i<I.count;i+=3){const k=I.getX(i),id=lampOf(p.m.name,P.getX(k),P.getZ(k));if(!by.has(id))by.set(id,[]);by.get(id).push(k,I.getX(i+1),I.getX(i+2))}
-  body.push({g:sorted(p.g,by),m:p.m})
- }
- const low=Math.min(...wheels.map(w=>w.c.y))-.343
- const mid=wheels.reduce((a,w)=>a+w.c.z,0)/4
- return {body,wheels,steer,low,mid}
+ root.traverse(o=>{const {part,only}=o.userData;if(!only)return;if(!shells.has(part))shells.set(part,[]);for(const {g,m} of collect(o,null,same))shells.get(part).push({only,name:m.name,m,g})})
+ const body=collect(root,o=>WHEELS.includes(o.name)||o===column||o.userData.only,same)
+ const low=Math.min(...wheels.map(w=>w.c.y))-.343,mid=wheels.reduce((a,w)=>a+w.c.z,0)/4
+ return {body,wheels,steer,low,mid,shells}
 }
 // Sets the index of g from the triangles of each part.
 function sorted(g,by){const all=[],at=new Map();for(const [id,l] of by){at.set(id,[[all.length,l.length]]);for(const k of l)all.push(k)}g.setIndex(all);g.userData.ranges=at;return g}
-const named=(name,o)=>Object.assign(new T.MeshStandardMaterial(o),{name})
-const LENS=named('Lens',{color:'#14171b',metalness:.2,roughness:.08}),BEZEL=named('Bezel',{color:'#050607',roughness:.5}),PIPE=named('Pipe',{color:'#8d8984',metalness:1,roughness:.28})
-const LINING=named('Lining',{color:'#4a4d54',roughness:.97,side:T.DoubleSide,emissive:'#4a4d54',emissiveIntensity:.05}),LAMP=named('Lamp'),BAR=named('Brakelight')
-// Alcantara under the roof, a hand's width of padding inside the shell, read from the lowest painted surface.
-function roof(body){
- const nx=18,nz=20,x0=-.62,z0=-1.05,sx=1.24/nx,sz=1.75/nz,low=new Float32Array((nx+1)*(nz+1)).fill(9),pos=[],uv=[],idx=[]
- for(const part of body){
-  if(!/^Paint/.test(part.m.name))continue
-  const P=part.g.attributes.position,I=part.g.index,n=I?I.count:P.count,v=k=>I?I.getX(k):k
-  for(let k=0;k<n;k+=3){
-   const a=v(k),b=v(k+1),c=v(k+2);if(P.getY(a)<.95||P.getY(b)<.95||P.getY(c)<.95)continue
-   const ax=P.getX(a),az=P.getZ(a),bx=P.getX(b),bz=P.getZ(b),cx=P.getX(c),cz=P.getZ(c),d=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);if(Math.abs(d)<1e-9)continue
-   for(let j=Math.max(0,Math.ceil((Math.min(az,bz,cz)-z0)/sz));j<=Math.min(nz,Math.floor((Math.max(az,bz,cz)-z0)/sz));j++)for(let i=Math.max(0,Math.ceil((Math.min(ax,bx,cx)-x0)/sx));i<=Math.min(nx,Math.floor((Math.max(ax,bx,cx)-x0)/sx));i++){
-    const x=x0+i*sx,z=z0+j*sz,p=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/d,q=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/d;if(p<-1e-4||q<-1e-4||p+q>1.0001)continue
-    const o=j*(nx+1)+i;low[o]=Math.min(low[o],p*P.getY(a)+q*P.getY(b)+(1-p-q)*P.getY(c))
-   }
-  }
- }
- for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){pos.push(x0+i*sx,low[j*(nx+1)+i]-.016,z0+j*sz);uv.push(i/nx,j/nz)}
- for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=j*(nx+1)+i,b=a+nx+1,h=[low[a],low[a+1],low[b],low[b+1]];if(Math.max(...h)<2&&Math.max(...h)-Math.min(...h)<.09)idx.push(a,a+1,b,a+1,b+1,b)}
- return idx.length?[{g:geometry(pos,idx,{uv:[uv,2]}),m:LINING}]:[]
-}
-function lamps(body){
- // Round four-point headlights, a full-width rear light and four exhausts, set onto the bodywork by ray casting.
- const shell=new T.Group(),ray=new T.Raycaster(),out=new Map()
- for(const p of body)if(/^Paint/.test(p.m.name))shell.add(new T.Mesh(p.g,new T.MeshBasicMaterial({side:T.DoubleSide})))
- shell.updateMatrixWorld(true)
- const touch=(x,y,z)=>{ray.set(new T.Vector3(x,y,z*4),new T.Vector3(0,0,-z));return ray.intersectObject(shell,true)[0]?.point}
- const drop=(x,z)=>{ray.set(new T.Vector3(x,3,z),new T.Vector3(0,-1,0));const h=ray.intersectObject(shell,true)[0];return h&&{p:h.point,n:h.face.normal.y<0?h.face.normal.clone().negate():h.face.normal.clone()}}
- const add=(m,g,at)=>{if(at)g.applyMatrix4(at);if(!out.has(m))out.set(m,[]);out.get(m).push(g)}
- const frame=(p,n)=>new T.Matrix4().compose(p,new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),n),new T.Vector3(1,1,1))
- for(const x of [-.77,.77]){
-  const h=drop(x,1.98);if(!h)continue
-  // Tilt the lamp forward from the fender.
-  const n=h.n.clone().add(new T.Vector3(0,0,.55)).normalize(),at=()=>frame(h.p.clone().addScaledVector(n,-.012),n)
-  add(BEZEL,new T.TorusGeometry(.115,.014,10,40),at());add(LENS,new T.SphereGeometry(.112,32,12,0,Math.PI*2,0,Math.PI/2).rotateX(Math.PI/2).scale(1,1,.22),at())
-  for(const [a,b] of [[-1,-1],[1,-1],[-1,1],[1,1]])add(LAMP,new T.CapsuleGeometry(.014,.030,4,10).rotateZ(Math.PI/2).translate(a*.044,b*.034,.024),at())
- }
- // Rear light: follow the tail from side to side.
- const pos=[],idx=[],bar=[];for(let i=0;i<=40;i++){const x=-.80+i*.04,h=touch(x,.80,-1);if(h)bar.push([x,h.z])}
- bar.forEach(([x,z],i)=>{for(const [y,o] of [[.785,.004],[.788,.016],[.806,.016],[.809,.004]])pos.push(x,y,z-o);if(i)for(let j=0;j<3;j++){const a=(i-1)*4+j,b=i*4+j;idx.push(a,a+1,b,a+1,b+1,b)}})
- if(bar.length>2){const g=geometry(pos,idx);g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(pos.length/3*2),2));add(BAR,g)}
- for(const x of [-.255,-.13,.13,.255]){const h=touch(x,.40,-1);if(!h)continue
-  add(PIPE,new T.TorusGeometry(.047,.008,10,28).translate(x,.40,h.z-.03));add(PIPE,new T.CylinderGeometry(.047,.047,.09,28,1,true).rotateX(Math.PI/2).translate(x,.40,h.z+.01));add(BEZEL,new T.CircleGeometry(.045,28).rotateY(Math.PI).translate(x,.40,h.z-.008))}
- return [...out].map(([m,list])=>{
-  const P=[],N=[],U=[],I=[]
-  for(const g of list){const o=P.length/3;P.push(...g.attributes.position.array);N.push(...g.attributes.normal.array);U.push(...g.attributes.uv.array);for(const i of g.index.array)I.push(o+i)}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(P,3));g.setAttribute('normal',new T.Float32BufferAttribute(N,3));g.setAttribute('uv',new T.Float32BufferAttribute(U,2));g.setIndex(I)
-  if(m===BAR)m.side=T.DoubleSide
-  return {g,m}
- })
-}
 // What the clear coat and the flakes do to the light.
 const FINISH={
  metallic:{metalness:.55,roughness:.31,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.15},gloss:{metalness:.05,roughness:.42,clearcoat:1,clearcoatRoughness:.02,envMapIntensity:1.1},
@@ -170,23 +84,29 @@ export class Livery{
   const n=m.name;let out=m
   if(/^Paint 1/.test(n)){
    out=this.paint=battered(new T.MeshPhysicalMaterial({color:this.color,metalness:.55,roughness:.31,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.15}),'paint',this.grime,this.uniforms);this.polish(this.finish)
-  }else if(/^Paint 2/.test(n))out=battered(new T.MeshPhysicalMaterial({color:'#08090a',metalness:0,roughness:.45,clearcoat:.35,clearcoatRoughness:.2}),'carbon',this.grime)
-  else if(/^Glass/.test(n))out=this.glass=cracked(new T.MeshPhysicalMaterial({color:'#0a0e12',metalness:0,roughness:.02,transparent:true,opacity:.42,envMapIntensity:1.5,side:T.DoubleSide,depthWrite:false}))
+  }else if(/^Paint 3/.test(n))out=battered(woven(new T.MeshPhysicalMaterial({color:'#15171a',metalness:0,roughness:.38,clearcoat:1,clearcoatRoughness:.03,envMapIntensity:1.1})),'weave',this.grime)
+  else if(/^Paint 2/.test(n))out=battered(new T.MeshPhysicalMaterial({color:'#08090a',metalness:0,roughness:.45,clearcoat:.35,clearcoatRoughness:.2}),'carbon',this.grime)
+  else if(/^Glass/.test(n))out=this.glass=cracked(new T.MeshPhysicalMaterial({color:'#0a0e12',metalness:0,roughness:.02,transparent:true,opacity:.34,envMapIntensity:1.5,side:T.DoubleSide,depthWrite:false}))
   else if(/^Brakelight/.test(n)){out=this.brake=new T.MeshStandardMaterial({color:'#200',emissive:'#ff1408',emissiveIntensity:1.4,side:T.DoubleSide})}
-  else if(/^Headlight/.test(n))out=new T.MeshStandardMaterial({color:'#111',emissive:'#e8f2ff',emissiveIntensity:5})
-  else if(/^Signal/.test(n))out=new T.MeshStandardMaterial({color:'#210',emissive:'#ff1a08',emissiveIntensity:.9})
+  else if(/^Signal/.test(n))out=new T.MeshStandardMaterial({color:'#5a0a06',roughness:.18,emissive:'#ff1a08',emissiveIntensity:.12})
+  else if(/^Cover/.test(n))out=new T.MeshPhysicalMaterial({color:'#e8eef2',roughness:.02,transparent:true,opacity:.10,envMapIntensity:1.5,depthWrite:false})
+  else if(/^Grille/.test(n))out=net(m.clone())
   else if(/^Interior 3/.test(n))out=trimmed(new T.MeshStandardMaterial({color:'#2b2d31',roughness:.94}),this.color)
   else if(/^Interior 2/.test(n))out=trimmed(new T.MeshStandardMaterial({color:'#17181b',roughness:.9}),this.color)
-  else if(!n){out=m.clone();out.color.set('#101114');out.roughness=.97}   // cage, frames and seals
-  else if(m===LINING)out=trimmed(m.clone(),this.color)
+  else if(/^Lining/.test(n))out=trimmed(m.clone(),this.color)
   else if(/^Dashboard/.test(n))out=this.dash=m.clone()
-  else if(/^Tireside/.test(n))out=new T.MeshStandardMaterial({color:'#0d0d0e',roughness:.75})
   else if(/^Lamp$/.test(n))out=new T.MeshStandardMaterial({color:'#fff',emissive:'#eef5ff',emissiveIntensity:7})
-  else if(/^Rim2/.test(n))out=new T.MeshStandardMaterial({color:'#b9bec4',metalness:.95,roughness:.22})
-  else if(/^Rim1/.test(n))out=new T.MeshStandardMaterial({color:'#1a1c1f',metalness:.8,roughness:.38})
-  else if(/^Brake$/.test(n))out=new T.MeshStandardMaterial({color:'#d8b400',metalness:.2,roughness:.4})
   this.cache.set(m,out);return out
  }
+}
+// The net in front of the radiators: a honeycomb of 9 mm, which turns into an even grey from afar.
+function net(m){
+ m.alphaTest=.5;m.onBeforeCompile=s=>{
+  s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vSpot;').replace('#include <begin_vertex>','#include <begin_vertex>\nvSpot=position;')
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vSpot;').replace('#include <color_fragment>',`#include <color_fragment>
+vec3 face=abs(cross(dFdx(vSpot),dFdy(vSpot)));vec2 q=(face.x>face.z?vSpot.zy:vSpot.xy)/.009,s_=vec2(1.,1.732),a=mod(q,s_)-s_*.5,b=mod(q-s_*.5,s_)-s_*.5,h=abs(dot(a,a)<dot(b,b)?a:b);float px=length(fwidth(q)),wire=max(h.x,dot(h,s_*.5));
+diffuseColor.a=px>.8?1.:smoothstep(.40-px*.4,.40+px*.4,wire)>.5?1.:0.;diffuseColor.rgb*=px>.8?.35:1.;`)}
+ m.customProgramCacheKey=()=>'net';return hazy(m)
 }
 /* ---------- cabin ---------- */
 // Trim of a racing car: brushed microfibre above, bare carbon below on the doors, a stitched edge in the team colour between them.
@@ -200,15 +120,16 @@ function trimmed(m,accent){
   s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vSpot;uniform vec3 thread;uniform vec4 nearRoad,nearAt;'+NOISE+CABIN)
    .replace('#include <color_fragment>',`#include <color_fragment>
 vec3 p=vSpot;bool fine=nearRoad.w>.5;   // plain on Low
-float size=length(fwidth(p)),near_=smoothstep(.004,.0008,size),wall=smoothstep(.50,.56,abs(p.x));
+float size=length(fwidth(p)),near_=smoothstep(.004,.0008,size),wall=smoothstep(.62,.64,abs(p.x));
 // The pile lies this way and that where hands have brushed it.
 float cloth=.95,twill=.62;
-if(fine)cloth=(.74+.21*n1(p.xz*9.+p.y*7.)+.21*n1(p.zy*23.+p.x*5.))*mix(1.,.72+.56*n1(p.zy*vec2(700.,1100.)+p.x*500.),near_);
-float seamAt=.655+.10*smoothstep(1.0,1.7,p.z),low=wall*smoothstep(.0015,-.0015,p.y-seamAt)*step(.85,p.z)*step(p.y,1.);
+vec3 lies=abs(cross(dFdx(p),dFdy(p)));   // the grain is laid on each face from its own side
+if(fine)cloth=(.74+.21*n1(p.xz*9.+p.y*7.)+.21*n1(p.zy*23.+p.x*5.))*mix(1.,.72+.56*n1((lies.x>lies.y&&lies.x>lies.z?p.zy:lies.y>lies.z?p.zx:p.xy)*vec2(700.,1100.)),near_);
+float door=step(-.52,p.z)*step(p.z,1.05),seamAt=.497,low=wall*smoothstep(.0015,-.0015,p.y-seamAt)*door;
 if(fine)twill=mix(.62,weave(p.zy*230.),smoothstep(.0030,.0010,size));
 diffuseColor.rgb=mix(diffuseColor.rgb*cloth,vec3(.030,.031,.034)*(.45+.95*twill),low);
-if(fine){float d=p.y-seamAt,stitch=wall*step(.85,p.z)*(smoothstep(.0016,.0008,abs(d-.010))*step(.35,fract(p.z*95.)));
-diffuseColor.rgb=mix(diffuseColor.rgb,thread*.8,stitch*near_);diffuseColor.rgb*=1.-.6*wall*step(.85,p.z)*smoothstep(.0045,.0,abs(d));}
+if(fine){float d=p.y-seamAt,stitch=wall*door*(smoothstep(.0016,.0008,abs(d-.010))*step(.35,fract(p.z*95.)));
+diffuseColor.rgb=mix(diffuseColor.rgb,thread*.8,stitch*near_);diffuseColor.rgb*=1.-.6*wall*door*smoothstep(.0045,.0,abs(d));}
 float open=mix(.22,1.,smoothstep(.10,.84,p.y))*mix(1.,.62,smoothstep(.95,1.10,p.y));`)
    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.30,low);')
    // Microfibre is brightest where it is seen along the surface.
@@ -231,10 +152,13 @@ const marked=(m,key,edit)=>{
  hazy(m);m.customProgramCacheKey=()=>'marked '+key;return m
 }
 // Pattern and signs, placed on the car in metres: vPaint is the point on the undamaged car where the garage draws parts one by one.
-const LIVERY=`
-uniform vec3 second,ink;uniform vec2 span;uniform vec4 style;float film_=0.;uniform sampler2D signs;varying vec3 vPaint,vSide;
+const WEFT=`
 float weft(vec3 p,vec3 n){vec3 a=abs(n);vec2 q=(a.x>=a.y&&a.x>=a.z?p.zy:a.y>=a.z?p.xz:p.xy)*200.,c=floor(q),f=fract(q)-.5;float w=max(length(fwidth(q)),0.),over=step(2.,mod(c.x+c.y,4.));
- return mix(.62,mix(.55+.45*cos(f.x*2.6),.22+.30*cos(f.y*2.6),over),smoothstep(1.1,.35,w));}
+ return mix(.62,mix(.55+.45*cos(f.x*2.6),.22+.30*cos(f.y*2.6),over),smoothstep(1.1,.35,w));}`
+// Bare carbon under clear coat.
+function woven(m){m.userData.weave=true;return m}
+const LIVERY=WEFT+`
+uniform vec3 second,ink;uniform vec2 span;uniform vec4 style;float film_=0.;uniform sampler2D signs;varying vec3 vPaint,vSide;
 float within(float d){return smoothstep(-.5,.5,d/max(fwidth(d),1e-5));}
 // d: metres right and up from the middle of the sign. The canvas is 'tall' metres high, and the sign sits at height v0 between low and high.
 vec4 sign_(vec3 at,vec2 d,float tall,float v0,float low,float high){vec2 uv=vec2(.5+d.x/tall*.75,v0+d.y/tall),e=step(vec2(0.,low),uv)*step(uv,vec2(1.,high));return texture2D(signs,uv)*e.x*e.y;}
@@ -255,10 +179,10 @@ vec3 livery(vec3 base,vec3 at,vec3 n,float facing){
  if(style.z+style.w>.5){
   float l=sign(at.x);vec2 d;
   if(abs(n.x)>.4&&abs(at.x)>.8){
-   if(style.z>.5&&at.z>-.62){d=vec2(-l*(at.z+.06),at.y-.705);m=sign_(at,d,.50,.651,.34,1.);dark=ink.x;gap=frame(d,.50,span.x,.22);}
-   if(style.w>.5&&at.z<-.62){d=vec2(-l*(at.z+1.30),at.y-.885);m=sign_(at,d,.36,.161,0.,.33);dark=ink.y;gap=frame(d,.36,span.y,.125);}
+   if(style.z>.5&&at.z>-.62){d=vec2(-l*(at.z-.20),at.y-.490);m=sign_(at,d,.50,.651,.34,1.);dark=ink.x;gap=frame(d,.50,span.x,.22);}
+   if(style.w>.5&&at.z<-.62){d=vec2(-l*(at.z+1.31),at.y-.818);m=sign_(at,d,.30,.161,0.,.33);dark=ink.y;gap=frame(d,.30,span.y,.125);}
   }
-  if(n.z<-.35&&style.w>.5){d=vec2(-at.x,at.y-.660);m=sign_(at,d,.62,.161,0.,.33);dark=ink.z;gap=frame(d,.62,span.y,.125);}
+  if(n.z<-.35&&style.w>.5){d=vec2(-at.x,at.y-.816);m=sign_(at,d,.36,.161,0.,.33);dark=ink.z;gap=frame(d,.36,span.y,.125);}
  }
  c=mix(c,second,band?s*(1.-gap):s);
  vec3 black=vec3(.003),white=vec3(.80,.82,.84);
@@ -283,8 +207,11 @@ soil=clamp(grime*(.80*film+.40*thrown)+.85*smoothstep(.60,.36,flecks+.62-grime*(
   .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\nmaterial.clearcoat*=1.-max(scrape,soil);')
   .replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>
 #if defined(USE_CLEARCOAT)&&defined(USE_FOG)
-if(nearRoad.w>.5)clearcoatRadiance=around(clearcoatRadiance,cameraPosition+vHaze,inverseTransformDirection(reflect(-geometryViewDir,geometryClearcoatNormal),viewMatrix),material.clearcoatRoughness);
+// At the outline of a round panel the whole road shrinks into a pixel or two: the mirror picture gets as soft as the pixel is wide, or it breaks into dots.
+vec3 mirrored=inverseTransformDirection(reflect(-geometryViewDir,geometryClearcoatNormal),viewMatrix);float spread=length(fwidth(mirrored));
+if(nearRoad.w>.5)clearcoatRadiance=mix(around(clearcoatRadiance,cameraPosition+vHaze,mirrored,material.clearcoatRoughness+spread),clearcoatRadiance,smoothstep(.02,.12,spread));
 #endif`)
+ if(m.userData.weave)s.fragmentShader=s.fragmentShader.replace('void main() {','varying vec3 vSide;'+WEFT+'\nvoid main() {').replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=.35+1.5*weft(vSpot,normalize(vSide));'),s.vertexShader=s.vertexShader.replace('varying vec3 vSpot;','varying vec3 vSpot,vSide;').replace('vSpot=position;','vSpot=position;vSide=normal;')
  // Last, so that it stands before the scrapes and the dirt: those go through the pattern and the signs.
  if(look)s.fragmentShader=s.fragmentShader.replace('void main() {',LIVERY+'\nvoid main() {').replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb=livery(diffuseColor.rgb,vPaint,normalize(vSide),abs(dot(normalize(vNormal),normalize(vViewPosition))));')
    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.62,film_);').replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor*=1.-film_;')
@@ -376,7 +303,7 @@ export class RaceCar{
  }
  knew({p,depth}){const zone=(p.z<0?2:0)+(p.x<0?1:0);this.known[zone]=Math.max(this.known[zone],Math.min(1,depth*2.6))}
  mesh(part,parent,detail){
-  const m=new T.Mesh(part.g,this.livery.get(part.m));m.castShadow=!/^Glass|^Interior|^Floor|^Dash|^Lining/.test(part.m.name);m.receiveShadow=detail;parent.add(m);m.userData.source=part.g;m.userData.rigid=part.rigid;m.userData.kind=part.m.name;return m
+  const m=new T.Mesh(part.g,this.livery.get(part.m));m.castShadow=!/^Glass|^Cover|^Interior|^Floor|^Dash|^Lining|^Belt/.test(part.m.name);m.receiveShadow=detail;parent.add(m);m.userData.source=part.g;m.userData.rigid=part.rigid;m.userData.kind=part.m.name;return m
  }
  assemble(kit,detail){
   const g=new T.Group(),body=new T.Group();g.add(body);g.position.y=-kit.low
@@ -645,18 +572,26 @@ export function warnings(c){
  return out
 }
 export class Dash{
- constructor(){this.c=Object.assign(document.createElement('canvas'),{width:512,height:128});this.map=new T.CanvasTexture(this.c);this.map.colorSpace=T.SRGBColorSpace;this.map.flipY=false;this.last=''}
+ constructor(){this.c=Object.assign(document.createElement('canvas'),{width:512,height:384});this.map=new T.CanvasTexture(this.c);this.map.colorSpace=T.SRGBColorSpace;this.map.flipY=false;this.last=''}
  show(livery,state){
   const m=livery.dash;if(!m)return
   if(m.emissiveMap!==this.map){m.emissiveMap=this.map;m.emissive.set('#fff');m.emissiveIntensity=1.5;m.needsUpdate=true}
-  const kmh=Math.round(state.v*3.6),rpm=Math.round((state.rpm||0)/200),laps=state.laps_done||[],out=state.lapStart===undefined?'':state.s<LAP?'OUT':clockOf(Math.max(0,state.time-state.lapStart)),last=laps.length?clockOf(laps.at(-1)):'',warn=warnings(state).slice(0,3).join('   '),fuel=state.fuel===undefined?'':state.fuel.toFixed(1)
-  const key=[kmh,state.gear,rpm,out,last,warn,fuel].join('/');if(key===this.last)return;this.last=key
+  const kmh=Math.round(state.v*3.6),rpm=Math.round((state.rpm||0)/200),laps=state.laps_done||[],out=state.lapStart===undefined?'':state.s<LAP?'OUT':clockOf(Math.max(0,state.time-state.lapStart)),last=laps.length?clockOf(laps.at(-1)):'',warn=warnings(state).slice(0,3).join('   '),fuel=state.fuel===undefined?'':state.fuel.toFixed(1),hot=(state.temps||[]).map(Math.round),engine=Math.round((state.rpm||0)/100)*100
+  const key=[kmh,state.gear,rpm,out,last,warn,fuel,hot,state.rpm===undefined?'':engine].join('/');if(key===this.last)return;this.last=key
   const x=this.c.getContext('2d');x.fillStyle='#020304';x.fillRect(0,0,512,128)
-  for(let i=0;i<46;i++){x.fillStyle=i<rpm?(i>40?'#ff3a24':'#f2f6fa'):'#26303a';x.fillRect(74+i*8,12,5,20)}
+  const known=Number.isFinite(state.rpm)&&hot.length===4          // a car whose sensors nobody sent, such as the one behind the menu: no numbers instead of zeros
+  if(known)for(let i=0;i<46;i++){x.fillStyle=i<rpm?(i>40?'#ff3a24':'#f2f6fa'):'#26303a';x.fillRect(74+i*8,12,5,20)}
   const put=(text,at,y,size,color='#fff',weight=600)=>{x.fillStyle=color;x.font=weight+' '+size+'px Saira,Arial';x.fillText(text,at,y)},dim='#9fb0bf'
   x.textAlign='center';put(state.gear<0?'R':state.gear||'N',256,warn?92:104,66,'#fff',700);put(kmh,136,76,44);put('km/h',136,warn?94:100,15,dim,500)
   if(out){put(out,362,64,29);put(last?'last '+last:'',362,warn?88:92,20,dim)}put(fuel?fuel+' L':'',466,64,22);put(fuel?'fuel':'',466,warn?82:86,15,dim,500)
   if(warn){x.fillStyle='#e8a200';x.fillRect(0,100,512,28);put(warn,256,122,23,'#120c00',700)}
+  // The display in the middle, 512 x 256 below the instruments: the four tyres, the laps the fuel lasts for and the limits of the engine.
+  x.fillStyle='#05080b';x.fillRect(0,128,512,256);if(!known){this.map.needsUpdate=true;return}
+  x.fillStyle='#1b242c';x.fillRect(20,176,472,2);x.fillRect(255,196,2,168)
+  x.textAlign='left';x.fillStyle='#9fb0bf';x.font='600 22px Saira,Arial';x.fillText('Tyres °C',24,162);x.fillText('Car',280,162)
+  for(let i=0;i<4;i++){const left=24+(i%2)*112,top=200+(i>1)*86,h=hot[i];x.fillStyle=h===undefined?'#26303a':h<70?'#2f7bff':h<105?'#38b26b':h<120?'#ffb02e':'#ff4231';x.fillRect(left,top,12,68);x.fillStyle='#f2f6fa';x.font='600 40px Saira,Arial';x.fillText(h??'–',left+24,top+48)}
+  const rows=[['Fuel',state.fuel===undefined?'–':state.fuel.toFixed(1)+' L'],['Range',state.usage?(state.fuel/state.usage).toFixed(1)+' laps':'–'],['Revs',engine]]
+  rows.forEach(([a,b],i)=>{x.textAlign='left';x.fillStyle='#9fb0bf';x.font='500 24px Saira,Arial';x.fillText(a,280,222+i*56);x.textAlign='right';x.fillStyle='#f2f6fa';x.font='600 30px Saira,Arial';x.fillText(b,490,222+i*56)})
   this.map.needsUpdate=true
  }
 }

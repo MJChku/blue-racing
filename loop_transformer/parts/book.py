@@ -55,7 +55,7 @@ class Book:
             out.append(self.screw(part,onto,[centre[j]+u[j]*c+w[j]*s for j in range(3)],axis,thread,length,**k))
         return out
     def spots(self,part,onto,places,axis,thread,length,**k):
-        return [self.screw(part,onto,p,axis or [math.copysign(1,p[0]),0,0],thread,length,**k) for p in places]          # no axis: out to its own side
+        return [self.screw(part,onto,p[:3],axis or list(p[3:]) or [math.copysign(1,p[0]),0,0],thread,length,**k) for p in places]          # no axis: its own direction, or out to its own side
     def adjust(self,id,name,part,pos,axis,kind,unit_,low,high,step,default,lock=None):
         if id in self.adjusters:raise ValueError('Duplicate adjuster '+id)
         self.adjusters[id]=dict(id=id,name=name,part=part,pos=[round(x,5) for x in pos],axis=[round(x,5) for x in unit(axis)],kind=kind,unit=unit_,

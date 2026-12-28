@@ -71,7 +71,6 @@ Build::Build(const Spec& spec):s(spec){
   if(!a.rubber.grid){auto grid=std::make_shared<FrictionGrid>();grid->build({{s.tyre_mu[i]*.22,.32,.93},{s.tyre_mu[i]*.78,1.4,5.6},s.tyre_temp_best[i]+273.15,
             1.6,2*std::max(10.,s.tyre_temp_width[i]),s.tyre_pressure[i],s.tyre_load_sens[i]});a.rubber.grid=std::move(grid);}
  }
- for(int i=0;i<std::min(16,int(s.aero_n[0]));i++)drag_area+=s.aero_drag[i];
  for(int i=0;i<16;i++){int j=panel_joint[i]=int(clip(s.aero_joint[i],0,15));
   if(i<s.aero_n[0] && s.aero_mass[i]>0 && (j==13 || j==14))door_slot[j-13]=i;}
  cg=shell.centre();inertia=shell.central();shell_mass=shell.mass;
@@ -80,6 +79,29 @@ Build::Build(const Spec& spec):s(spec){
   throw std::invalid_argument("invalid sprung inertia");
  for(const auto& a:c)if(!positive_inertia(a.inertia))throw std::invalid_argument("invalid upright inertia");
  V lo=vec(s.hull),hi=vec(s.hull+3);hull={(lo+hi)*.5-cg,(hi-lo)*.5};
+ for(int i=0;i<int(clip(s.air_n[0],0,80));i++){
+  const double* a=s.air+23*i;Piece p{};p.kind=Piece::Kind(int(clip(a[0],0,4)));p.holder=int(clip(a[1],0,15));
+  p.panel={vec(a+2),unit(vec(a+5)),unit(vec(a+8)),a[11],a[12],a[13],a[14],a[15],a[16],a[17],a[18]};
+  p.flap_holder=int(a[19])-1;p.extra=a[20];p.share=a[21];p.open=clip(a[22],0.,1.);
+  if(p.panel.area()<=0)continue;
+  pieces.push_back(p);}
+ // The body and its underside make the flow around it. 
+ std::vector<Panel> closed;for(const auto& p:pieces)if((p.kind==Piece::skin && p.share>0) || p.kind==Piece::ground){
+  Panel q=p.panel;if(p.kind==Piece::ground){q.chord-=q.tips;q.at=q.at-q.ahead*(.5*q.tips);}closed.push_back(q);}
+ shape.build(closed,hi.y,hi.z-lo.z);int k=0;std::vector<std::pair<Panel,V>> skin;
+ for(auto& p:pieces){const V at=p.panel.at;
+  if(p.kind==Piece::skin && p.share>0){p.stream=shape.on(k++,at);skin.push_back({p.panel,p.stream*V{0,0,-1}});}
+  else if(p.kind==Piece::ground){p.stream=shape.on(k++,at);}
+  else p.stream=shape.stream(at);}
+ shape.nose=fit_nose(shape,skin);
+ for(int i=0;i<int(pieces.size());i++)if(pieces[i].kind==Piece::free)for(int j=0;j<int(pieces.size());j++){
+  const auto& p=pieces[j];if(p.kind!=Piece::skin || p.share<=0)continue;
+  // Mean over the panel on a grid finer than the gap between the two.
+  const V run=p.stream*V{0,0,-1},flow=run-p.panel.out*dot(run,p.panel.out),side=cross(p.panel.out,p.panel.ahead);double gain=0;
+  if(p.panel.out.z<-.35 || pieces[i].panel.area()<.03)continue;      // behind a blunt end lies the wake
+  const int n=std::clamp(int(p.panel.span/.07),4,24),m=std::clamp(int(p.panel.chord/.05),4,30);
+  for(int a=0;a<n;a++)for(int b=0;b<m;b++)gain-=4*dot(flow,vortex(pieces[i].panel,p.panel.at+side*(p.panel.span*((a+.5)/n-.5))+p.panel.ahead*(p.panel.chord*((b+.5)/m-.5))))/(n*m);
+  if(std::abs(gain)>.02)reach.push_back({i,j,gain});}
  FuelData fuel=gasoline_fuel();eta=indicated_efficiency(10.2,1.35,1,.66,.1);
  auto nominal=gas_volume(.004,101325+s.boost_ref[0],310,{287,1.4});
  double rho=gas_state(nominal,{287,1.4}).density;
@@ -344,18 +366,18 @@ void Car::select_drive(double h){
 }
 void Car::aero_step(double h){
  if(setup->s.aero_n[0]<=0)return;
- // A 2 ms maximum sampling interval resolves convection across a 0.2 m chord at 95 m/s.
+ // A load needs some six chords of travel to follow a change of its flow (Wagner), 15 ms for the smallest wing at 95 m/s. Samples 4 ms apart resolve that.
  // A large change in flow, twist, ride height or wake forces a fresh sample immediately.
  V v=transpose(body.R)*body.v,w=transpose(body.R)*body.w;
  double height=body.p.y-road.p.y;
  V dv=v-sample_v,dw=w-sample_w;
- if(aero_age>0 && dot(dv,dv)<.01 && dot(dw,dw)<.0001 &&
+ if(aero_age>0 && dot(dv,dv)<.005 && dot(dw,dw)<.0001 &&
     std::abs(height-sample_height)<.001 && std::abs(wake-sample_wake)<.05){
   if(panel_read){for(int i=0;i<int(clip(setup->s.aero_n[0],0,16));i++)
-    if(alive(*this,J_aero+setup->panel_joint[i]))panel_reaction(i,surface_force[i]);}
+    if(alive(*this,J_aero+setup->panel_joint[i]))panel_reaction(i,surface_force[i]+surface_pull[i]);}
   panel_read=false;--aero_age;surface_basis=body.R;body.impulse(body.R*(aero_force*h),body.R*(aero_moment*h));return;
  }
- panel_read=false;sample_v=v;sample_w=w;sample_height=height;sample_wake=wake;aero_age=tight_panels && dot(w,w)<1?3:0;
+ panel_read=false;sample_v=v;sample_w=w;sample_height=height;sample_wake=wake;aero_age=tight_panels && dot(w,w)<1?7:0;
  aero(h);
 }
 void Car::tick(double h,bool plate,const Track* track){
@@ -390,7 +412,12 @@ void Car::tick(double h,bool plate,const Track* track){
    separate(motor,ground,n,(g-point.y)*n.y);heat+=loss.heat+loss.deformation;}
  }
  for(auto& part:debris){
-  part.b.v+=gravity*h;part.b.advance(h);int surface;
+  // What has come off flies by the same law as before, with air on both faces.
+  auto& b=part.b;const M turn=transpose(b.R);const V centre=vec(s.aero_pos+3*part.panel),u=turn*(wind-b.v),w=turn*b.w;V force{},moment{};
+  for(const auto& p:setup->pieces)if(p.holder==part.panel && p.kind!=Piece::duct){
+   const V arm=p.panel.at-centre;const auto load=free_panel(p.panel,u-cross(w,arm),AIR);force+=load.force;moment+=cross(arm,load.force)+load.moment;}
+  b.impulse(b.R*(force*h),b.R*(moment*h));
+  b.v+=gravity*h;b.advance(h);int surface;
   double g=terrain(road,part.b.p,surface,plate);
   if(part.b.p.y<g+.04){Body ground;ground.set_mass(0,{});Ledger loss;
    V n=plate?V{0,1,0}:surface_normal(road,part.b.p);impact(part.b,ground,part.b.p-n*.04,n,.16,.65,loss);
@@ -515,8 +542,8 @@ bool Car::adjust(const double* p){
  TAKE(torque_nm) TAKE(boost_max) TAKE(boost_time) TAKE(engine_friction) TAKE(limiter) TAKE(mixture) TAKE(throttle_time) TAKE(cool_area) TAKE(oil_area)
  TAKE(intercooler) TAKE(intercooler_effectiveness) TAKE(engine_health) TAKE(compression_ratio) TAKE(clutch_torque) TAKE(shift_up_time) TAKE(shift_down_time) TAKE(drive_efficiency)
  TAKE(pedal_force) TAKE(pedal_ratio) TAKE(balance_bar) TAKE(piston_area) TAKE(duct_flow) TAKE(brake_air) TAKE(rack_rate) TAKE(steer_assist) TAKE(steer_stiffness) TAKE(tyre_pressure)
- TAKE(valve_hit_rpm) TAKE(valve_burn) TAKE(ring_scuff) TAKE(rod_open_rpm) TAKE(rod_break_rpm) TAKE(bearing_wear) TAKE(seal_n) TAKE(seals) TAKE(panel_pull)
- TAKE(aero_drag) TAKE(aero_lift) TAKE(link_len)
+ TAKE(valve_hit_rpm) TAKE(valve_burn) TAKE(ring_scuff) TAKE(rod_open_rpm) TAKE(rod_break_rpm) TAKE(bearing_wear) TAKE(seal_n) TAKE(seals)
+ TAKE(air_n) TAKE(air) TAKE(link_len)
  // The driver may have switched these off. Only a failure takes them away.
  if(given.abs_on[0]==0)next.abs_on[0]=0;
  if(given.tc_on[0]==0)next.tc_on[0]=0;

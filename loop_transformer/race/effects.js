@@ -222,7 +222,7 @@ export function createEffects(scene,track,circuit){
  // The rail is never inside the car: the flank and the corners push it out, also where the engine has not reported its bend yet.
  function lean(c){
   const side=c.y>0?1:-1,sin=Math.sin(c.yaw),cos=Math.cos(c.yaw)
-  for(let f=-2.2;f<2.4;f+=.88)for(let r=-.96;r<1;r+=1.92){const s=c.s+f*cos-r*sin,out=(c.y+f*sin+r*cos)*side-track.rail(s,side);if(out>.03&&out<4)circuit.bendRail(s,side,out,1.35)}
+  for(let f=-2.2;f<2.4;f+=.88)for(let r=-.86;r<1;r+=1.72){const s=c.s+f*cos-r*sin,out=(c.y+f*sin+r*cos)*side-track.rail(s,side);if(out>.03&&out<4)circuit.bendRail(s,side,out,1.35)}
  }
  // New contacts since the last frame. Force and place come from the engine; older servers only report the hardest hit.
  function contacts(c,at,model,m,fx,fz){

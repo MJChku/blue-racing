@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/fonts.css"><style>html,body{margin:0;background:#000}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas id="view"></canvas>
+<script type="module">
+// Plays a recorded race (tools/visual/record.py) through the game's own view, one picture at a time.
+import {createView} from '/view.js'
+import {between} from '/car.js'
+const mix=(a,b,t)=>a+(b-a)*t,turn=(a,b,t)=>a+(((b-a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI)*t
+const gl=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(k,o){return gl.call(this,k,/webgl/.test(k)?{...o,preserveDrawingBuffer:true}:o)}
+{let s=7;Math.random=()=>{s=(s*16807)%2147483647;return s/2147483647}}                  // the same dust in every run
+const course=await (await fetch('/circuit')).json(),view=await createView(document.querySelector('#view'),course)
+let tape=null
+const load=async name=>{const r=await fetch('/tape/'+name);tape=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json();for(const k in tape.looks)await view.learn(k,tape.looks[k])}
+// The cars at a clock time, between the two states around it: as race.js does it.
+function moment(clock){
+ const F=tape.frames;let i=F.findIndex(f=>f.clock>=clock);if(i<0)i=F.length-1;const B=F[i],A=F[Math.max(0,i-1)],t=A===B?1:Math.min(1,Math.max(0,(clock-A.clock)/(B.clock-A.clock)))
+ return {weather:B.weather||null,list:B.cars.map(to=>{const was=A.cars.find(c=>c.id===to.id)||to,o={...to};for(const k of ['s','y','v','steering','roll','pitch','rpm'])o[k]=mix(was[k],to[k],t);o.yaw=turn(was.yaw,to.yaw,t);between(o,was,to,t,B.clock-A.clock);
+  if(shift){o.s=(o.s+shift)%view.track.length;for(const k of ['pose','wheels','way','hits'])delete o[k]}return o})}
+}
+// Metres by which the whole pack stands farther along the circuit than it was recorded, to see the same drive at another place.
+let shift=0
+const real=view.renderer.render.bind(view.renderer);let blind=false;view.renderer.render=(...a)=>{if(!blind)real(...a)}
+let now=null,aside=null
+// eye and to: metres right, up and forward from the followed car, for a look at the scenery from anywhere near it.
+const print=view.film?.render.bind(view.film);if(print)view.film.render=(dt,o)=>{if(aside){const c=view.film.camera,m=o.cars[aside.hero??3]?.now||o.cars[0].now,at=([r,u,f])=>c.position.clone().set(-r,u,f).applyMatrix4(m),to=at(aside.to),e=at(aside.eye);c.position.copy(e);c.up.set(0,1,0);c.lookAt(to);c.fov=aside.fov||50;c.updateProjectionMatrix();c.updateMatrixWorld()}print(dt,o)}
+// hero: name of a car's place in the pack, 0 the first. dry run: the state moves on, nothing is drawn.
+function step(to,{hero=3,dt=1/60,draw=true,cast=null}={}){
+ const {list,weather}=moment(to),me=[...list].sort((a,b)=>b.s-a.s)[hero];view.setWeather(weather);blind=!draw;view.frame(dt,list,me,false,[]);blind=false;now=to;return me
+}
+// The hands of a new driver come a moment after him, since their numbers are fetched: no picture counts before that. Older versions of the car have none to wait for.
+const hands=async()=>{for(let k=0;k<400;k++){let n=0;(view.film?.scene||view.scene)?.traverse(o=>{if(o.isSkinnedMesh)n++});if(n>=4)return;await new Promise(r=>setTimeout(r,25))}console.log('no hands')}
+async function shot(o){
+ shift=o.shift||0
+ if(o.quality)view.setQuality(o.quality);if(o.light)view.setLight(o.light);view.camera=o.mode||'Chase'
+ if(o.menu){for(let i=0;i<30;i++){blind=i<28;view.frame(1/30,[{...o.menu}],o.menu,true)}blind=false;return JSON.stringify(view.info())}
+ if(view.film)view.film.blur=!o.sharp;aside=o.eye?o:null;view.restart();const warm=o.warm??1.5,dt=1/30,list=moment(o.t).list,who=o.who??[...list].sort((a,b)=>b.s-a.s)[o.hero??3].id
+ const go=(t,dt,draw)=>{const {list,weather}=moment(t),me=list.find(c=>c.id===who);view.setWeather(o.dry?null:weather);blind=!draw;view.frame(dt,list,me,false,[]);blind=false;return me}
+ // still: the pack stands where it is, for a look at things that only a slow car sees.
+ const at=t=>o.still?o.t:t;for(let t=o.t-warm;t<o.t-(o.live??6)/60-1e-6;t+=dt)go(at(t),dt,false)
+ await hands();const n=o.live??6;for(let i=n;i>0;i--)go(at(o.t-i/60),1/60,true)
+ if(o.js)new Function('view','o',o.js)(view,o);const m=go(o.t,1/60,true);return JSON.stringify({s:Math.round(m.s),y:+m.y.toFixed(1),kmh:Math.round(m.v*3.6),...view.info()})
+}
+let film=null
+// One picture of a film: cut = {from,to,mode,hero,light}; the caller asks for them in order.
+async function reel(cut,k,fps){
+ if(!k){film=null;if(cut.quality)view.setQuality(cut.quality);view.setLight(cut.light||'Noon');view.camera=cut.mode;const list=moment(cut.from).list;film=cut.who??[...list].sort((a,b)=>b.s-a.s)[cut.hero??3].id
+  for(let t=cut.from-1.5;t<cut.from-.02;t+=1/30){const m=moment(t);view.setWeather(m.weather);blind=true;view.frame(1/30,m.list,m.list.find(c=>c.id===film),false,[]);blind=false}
+  await hands()}
+ const t=cut.from+k/fps*(cut.rate||1),m=moment(t);view.setWeather(m.weather);view.frame(1/fps*(cut.rate||1),m.list,m.list.find(c=>c.id===film),false,[])
+}
+window.stage={view,load,shot,reel,moment,get tape(){return tape},grab:(type='image/jpeg',q=.93)=>view.renderer.domElement.toDataURL(type,q)};window.up=true
+</script>

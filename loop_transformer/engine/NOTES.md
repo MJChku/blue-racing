@@ -188,7 +188,7 @@ In the failing run the vehicle spun after the first blowout. At 1,340 s it trave
 
 The detached branch in `tyre.cpp` also returns before advancing the disc or gas/tread heat nodes. After a three-second stop from 55 m/s the left-front disc was 168.154 °C. Thirty seconds after wheel separation it still read exactly 168.154 °C, whereas its intact twin read 158.587 °C. Continue evolving temperatures on the component that retained each thermal mass, even after losing road support. The driveline likewise still samples the spin of a detached rear body even though that path no longer receives drive torque. For a separated branch at 60 rad/s and an assigned 250 N m, the omitted rotor work would be 15 kW. The differential should sample a retained hub/shaft rotor or an explicitly disconnected output.
 
-Ground-effect aero also needs clearance sampled beneath each panel. Both snapshots currently subtract ground elevation at the chassis station from panel world height. On an 8° uphill grade, a splitter 2.27 m ahead with an actual 75 mm clearance instead measures 391 mm. Its ground multiplier then falls from 1.610 to 1.054. On the corresponding descent the 15 mm floor clamp produces 1.975.
+Ground-effect aero also needed clearance sampled beneath each panel (done since, see Wind tunnel). Both snapshots subtracted ground elevation at the chassis station from panel world height. On an 8° uphill grade, a splitter 2.27 m ahead with an actual 75 mm clearance instead measures 391 mm. Its ground multiplier then fell from 1.610 to 1.054. On the corresponding descent the 15 mm floor clamp produced 1.975.
 
 ### Exact-angle guardrail strikes
 
@@ -546,7 +546,7 @@ The previous assembly sent ceramic-rotor heat capacity as an iron-equivalent mas
 
 ## The driver as a person
 
-A car never spun as long as the built-in driver knew body slip and yaw rate without delay. The engine did not need a change for that: with the hands held still, full throttle without traction control at 40 and 110 m radius, or the brake in a bend of 110 or 300 m, turns the car round (`test_spins.py`). What changed is the driver ([driver.py](../driver.py), `HUMAN`, `ALERT`, `FOOT`).
+A car never spun as long as the built-in driver knew body slip and yaw rate without delay. The engine did not need a change for that: with the hands held still, full throttle without traction control at 40 and 110 m radius turns the car round, and so does the brake in a bend of 110 or 300 m with the balance bar six turns to the rear and no ABS (`test_spins.py`). As delivered the brake does not: see [Brake in a bend](#brake-in-a-bend). What changed is the driver ([driver.py](../driver.py), `HUMAN`, `ALERT`, `FOOT`).
 
 | Quantity | Value | Basis |
 |---|---|---|
@@ -565,9 +565,24 @@ After that a fault in the wet lane moves was found: a move was ended as gently a
 
 Between the late senses the driver works out where the car should be by now. On a dry road this starts from the slide felt last and follows what the hands have done since, for two axles with the grip and the slip at the limit that this very car has shown in its test laps (`foresee`). The driver counts on 35 % of the result (`KNOW`). An earlier version used the standard car's answer for every car. Cars with more grip or less wing do not answer like that near the limit, and the driver lost 8 of 27 of them, with warm tyres. Without the delay none of 20 was lost, and without the prediction 1 of 27. On a wet road the older, simpler idea of the car stays, because the test laps show the slip at the limit only in the dry: over the first 3.8 km in the rain it had 5 spins in 144 cars, the new one 19.
 
-A car whose tail comes round in all but the gentlest braking trial is driven with 5 % of its cornering grip in hand (`NERVOUS`). The road ahead is seen in advance, without delay. Without traction control the right foot feeds in the power and comes back when the rear wheels spin.
+A car whose tail comes round in all but the gentlest braking trial is driven with 5 % of its cornering grip in hand (`NERVOUS`). One that only runs wide there brakes less into its bends and keeps no reserve: the front gives time. Until the car became narrow both cases took the reserve, which cost the track and the qualifying build 6 to 7 s a lap for running 15 to 18 cm wide. Running wide now counts from 40 cm (`WIDE`), because the planned line leaves 60 cm between the side of the car and the grass. With 15 cm the track build was 5 s a lap slower, and over twelve builds with three driver forms no fewer cars were lost. The road ahead is seen in advance, without delay. Without traction control the right foot feeds in the power and comes back when the rear wheels spin.
 
 The step responses of the engine, for comparison with a real car: yaw inertia about 2,150 kg m² at 1,540 kg, 90 % of the yaw rate 0.15 s after a steering step at 100 km/h and 0.11 s at 160 km/h, yaw rate up by 19 to 24 % one second after lifting at 95 % of the limit. They look plausible for a mid-engined car. No instrumented data of such a car was available to check them.
+
+**Lost downforce.** Nobody tells the driver that a panel has gone. In dry bends above 137 km/h, off the brake and out of another car's air, the driver compares the slip of the front and of the rear tyres with what they needed for the same force since the start (`compare`). If the front holds less than 95.5 % or the rear less than 97.5 % of the usual (`NOTICE`), the driver takes care at once and after another 12 s of such bends plans with less grip at speed; slow bends keep theirs. If the car then holds better than feared, some of it comes back. A pit stop starts new test laps.
+
+| Lost at the end of lap 1, Push, four driver forms | Grip really left at 100, 180, 250 km/h | Noticed | Laps 1, 2, 3 in s |
+|---|---|---|---|
+| Nothing | 100 % | never | 484.8, 484.9, 485.9 |
+| Floor | 102, 101, 99 %, but at the front: the tail is loose | in 4 of 4, after 0.2 to 0.5 laps, then in one or two more steps | 484.9, 487.2, 490.5 |
+| Splitter | 97, 92, 89 % | in 1 of 4 | 485.9, then 484 to 494; one car left the road twice and lost 210 s |
+| Diffuser | 101, 103, 103 % | never | 484.8, 484.5, 485.7 |
+| Wing | 103, 104, 104 % | a small doubt in 2 of 4, 2 % | 484.7, 484.7, 486.1 |
+| Bonnet | 101, 96, 89 % | never, it is the drag that costs | 484.7, 491.6, 492.7 |
+
+The car as delivered runs wide at speed (20 % of the downforce in front), as road cars do. Without its wing or diffuser the front carries more of the rest, so it holds more in a steady bend and needs a quicker hand. For a computed ideal lap that is worth 3 to 5 s, for the driver with human reactions nothing. Owners who want it can turn the wing down or fit the long splitter.
+
+In 36 cars over three dry laps in traffic, in Push and Balanced, nobody planned with less grip for a loss that was not there. The lowest reading was 97.4 % in front and at the rear. In the rain the driver does not judge.
 
 **Slides against finishing.** Standard car, dry, 32 races of one lap: the player had 0.63 slides over 8 degrees per lap in Push and none in Balanced, no spin, and finished every time. All cars together had 2 spins in 189 car laps, and 4 of 192 were lost. More spins are easy to get and cost cars, because the rails stand about 3 m from the tarmac:
 
@@ -584,6 +599,8 @@ Even the last pair gave only 4 spins in these 32 runs: most lost cars hit a rail
 **A crash in a live race.** Two track builds in Push: one ran wide at Metzgesfeld at 188 km/h on the first lap, slid 20 degrees on its way back over the grass and hit the rail at 110 km/h, with another car 26 m behind. The other one won in 943.1 s, with laps of 475.6 and 467.6 s.
 
 **Time step at the rail.** A wheel near the rail asks for a finer grid, so that a fast rim sector moves about a millimetre per step. The step used to be 31 µs whatever the speed, for all cars, as long as a wheel was within reach. Now it follows the speed of the wheel between 31 and 125 µs. A car wedged at the rail with the throttle on costs 5 ms per 25 ms tick instead of 15, a wreck beside the rail 0.3 ms.
+
+**Whose steps are fine.** The finer grid used to hold for every car in the world: two cars at the rail made all seven take 31 µs steps, 60 to 100 ms for a tick of 25 ms, and a shared race lost about two seconds. Now a car asks for itself (`Car::impact_window`). `World::step` puts it in one party with the cars that it, or a part that has come off either of them, could touch within a step (`World::near`), and each party takes its own steps; all others go on at 0.5 ms, as they would with nobody in trouble. A car out of reach of a crash therefore drives on as if there were none, and the crash runs as if the car were alone, both to the last bit (`crash_alone` in check_drive.hpp). The wakes are read once per 0.5 ms step. A recorded race with two crashes takes a third of the engine time (6.2 against 20.5 ms per tick on average), and the room loses 0.2 to 0.4 s instead of 2.0 to 2.2 s. Quiet driving is unchanged to the bit and in cost. A race in which a wheel comes close to a rail at speed is not the same to the bit as before, because the cars that are not near it no longer change their steps.
 
 ## Sliding contact between cars
 
@@ -690,7 +707,7 @@ Ten joints of the engine are only open or closed there (seat, fuel cell, battery
 | Gearbox oil | 2 l. With less than a quarter left the teeth scuff through in 8 minutes at full load (estimate), and nothing drives any more |
 | Fuel | Runs out of the tank sooner. There is no fire |
 
-**Covers in the wind.** `panel_pull` is pressure coefficient times area of each cover, -.3 to -.5 as typical of closed cars (Hucho, Aerodynamics of Road Vehicles, from memory; areas of this shell). Only the fastening feels it, as the air inside pushes back on the shell. It counts once a joint has play, with eddies at a Strouhal number of .2 (.3 of the pull, half of it sideways, estimates). They slide the cover to and fro and its screws turn out. A missing floor, diffuser or splitter now adds drag, .06, .03 and .02 m2 (estimates after Hucho).
+**Covers in the wind.** What sucks at a cover comes from the one air law (see Wind tunnel): the pressure outside at its place against the pressure behind it. Only the fastening feels it, as the air inside pushes back on the shell. It counts once a joint has play, with eddies at a Strouhal number of .2 (.3 of the pull, half of it sideways, estimates). They slide the cover to and fro and its screws turn out. The race hands the same air to the covers whose screws no joint of the engine knows (`slack.wind`); the pressure of the nearest skin counts for a lamp or an arch without skin of its own.
 
 **Links.** A rod with play knocks each time its load changes sign, and each knock slides its pins by the play. Without its lock nuts the tube turns with that, so camber and toe wander, and after its last thread the link falls out. The way it turns is an assumption: always out.
 
@@ -721,6 +738,25 @@ Joints of the engine that hold at a tenth: caliper bolts, wing and wing posts, d
 
 `car_adjust` hands the changed car to the engine while it drives: engine map, clutch, cooling, brakes, seals, rod lengths and air forces. Position, speed, temperatures and wear stay as they are. Masses change at the next stop.
 
+## Load and grip of a tyre
+
+The anti-roll bars used to do next to nothing. On steady circles of 40, 100 and 300 m the difference between front and rear slip at 0.9 g stayed within 0.04 degrees while the front share of the load transfer went from 37 to 56 %, at 300 m even the wrong way. The cause was the tyre: its cornering stiffness was exactly proportional to load, so the outer tyre gained what the inner one lost. Only the fall of friction with load was left, and that was half of what is measured.
+
+| | Before | Now | Basis |
+|---|---|---|---|
+| Cornering stiffness over load | constant | C₀N/(1+(N/N₁)²), N₁ = 39 kN per metre of width: 10.3 kN front, 11.9 kN rear | Pacejka's curve; a fitted 205/60 R 15 has N₁ = 1.35 times its rated load. Carried over to the two sizes of this car by rated load, not measured on them |
+| Friction over load, power | −.09 | −.16 | .16 from the same fit, .18 from an example in Milliken |
+| Reference load | 3.8 kN for each tyre | 3.8 kN on 265 mm of width, in proportion for others | Similarity: load counts against the rated load |
+
+| Front minus rear slip at 0.92 g, degrees | Front share 37 % | 47 % | 55 % |
+|---|---:|---:|---:|
+| 40 m | 1.24 | 1.38 | 1.52 |
+| 100 m | 1.33 | 1.44 | 1.56 |
+| 300 m | 1.50 | 1.58 | 1.65 |
+| 40 m, 1.02 g | 1.66 | 1.95 | 2.24 |
+
+More share in front now means more understeer everywhere, and most near the limit. Of the real parts the blades do most: turning the front ones from 0 to 8 moves the share from 41 to 48 %, a soft or stiff bar moves it by about one point. The longitudinal stiffness stays proportional to load, as in Pacejka's fits. The grip learned on the pads rose from 10.31 to 10.82 m/s² at 120 km/h, because the inner tyres are far below their reference load, and from 10.62 to 10.74 at 250 km/h.
+
 ## Hands and feel
 
 **Hands (`hands.cpp`).** `car_hands(car, {push, throttle, brake})` puts a person at the controls. `push` goes from -1 to 1 and is the share of what two arms can do. The arms have 20 N·m at the rim. Their force falls with the speed at which they shorten and rises to 1.3 times when the wheel pulls them (Hill's law, 20 rad/s without load), they damp the wheel with 1 N·m·s/rad, and muscles need 0.06 s. Steering wheel and arms have 0.10 kg m², the column 0.35 N·m of friction. A key or full stick is an all-or-nothing push that grows with 1.2 per second, faster while the arms are already working, and fades in 0.2 s. Against them stands the steering torque that the tyres and the pinion give, less the help of the steering motor (`steer_assist`), which ends where the motor's rack speed ends. A foot goes down in 1/6 to 1/7 s. All of these are estimates from the ranges in ergonomics tables, not measurements of one person. The law sees no road, no line and no slip angle.
@@ -731,21 +767,64 @@ Joints of the engine that hold at a tenth: caliper bolts, wing and wing posts, d
 
 ## Wind tunnel
 
-**Balance.** `tunnel.cpp` holds the car over a belt; struts fix its place and heading and leave heave, pitch and roll to the springs. A moving car in still air and a held car in moving air meet the same `Car::aero`. The standard car at 250 km/h gives 2,047 N of drag, 925 N of downforce in front and 2,307 N at the rear; driving at that speed over a flat plate it gives 2,047, 925 and 2,306 N. The engine turns nothing here, the belt drives the wheels.
+**Balance.** `tunnel.cpp` holds the car over a belt; struts fix its place and heading and leave heave, pitch and roll to the springs. A moving car in still air and a held car in moving air meet the same `Car::aero`. The engine turns nothing here, the belt drives the wheels.
 
-| Standard car, 250 km/h | Drag N | Front N | Rear N |
-|---|---|---|---|
-| As delivered | 2,047 | 925 | 2,307 |
-| Wing 4° (8° as delivered) | 2,025 | 991 | 1,919 |
-| Wing 12° | 2,076 | 859 | 2,696 |
-| Splitter reach 0 | 2,035 | 803 | 2,339 |
-| Splitter reach 4 | 2,058 | 1,049 | 2,275 |
-| Diffuser 12° | 2,061 | 909 | 2,417 |
+**One law for every panel.** No coefficient belongs to a part any more. A panel has a place, an area, an angle and a thickness, and `physics/panel.hpp` gives its force, moment and the pressure behind it from the air that meets it. A panel that hangs open, is bent, turned or gone goes through the same function. [LAWS-panel.md](../physics/LAWS-panel.md) lists the laws, their sources and what is estimated.
 
-On blocks the downforce is 3,413 N at 20 mm, 3,217 N at 50 mm and 3,002 N at 90 mm. The drag stays, because the ground effect of the engine acts on lift only.
+| Standard car, 250 km/h on its springs | Drag N | Front N | Rear N |
+|---|---:|---:|---:|
+| As delivered (wing 4°, splitter 4 cm) | 1,702 | 1,604 | 3,662 |
+| Wing 1° more | +8 | −47 | +50 |
+| Splitter one hole further | | +114 | +3 |
+| Long splitter | +2 | +583 | +30 |
+| Rear perches 1 turn higher | | +97 | +60 |
+| Front perches 1 turn lower | | +69 | +50 |
 
-**Against the track.** In one lap of the standard car on straights the drag agrees within 0.1% between 180 and 288 km/h, the median downforce within about 6%. The split over the axles does not: the share in front averages 34% on slopes steeper than 4% downhill, 27% on the level and 21% on slopes steeper than 4% uphill, against 29% in the tunnel. The cause is in `Car::aero`: where the road has no crossfall, at 5,115 of 5,208 stations, it takes the ground under every panel at the height of the road's reference point and leaves out the slope and the 35 mm crown. With a crossfall of 0.1% the same car keeps 29% on every slope from −6% to 6%. This is open, because correcting it changes every lap.
+| km/h | 80 | 120 | 160 | 200 | 240 | 280 | 320 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Drag N | 174 | 391 | 696 | 1,088 | 1,568 | 2,139 | 2,794 |
+| Downforce N | 609 | 1,357 | 2,371 | 3,597 | 4,933 | 6,214 | 6,963 |
 
-**Limits of the balance.** Coefficients belong to panels, not to the shape in detail. Side force comes from the cross-flow alone. A panel that has left is gone, without air of its own.
+The car sinks at the tail as it gets faster, so the load on the front axle grows to 1,767 N at 280 km/h and falls to 1,101 N at 350. On level blocks at 250 km/h the downforce is 6,268 N at 20 mm, 6,072 N at 40, 5,999 N at 60, 5,835 N at 100 and 5,748 N at 120. Published models of car underbodies have their best height at 2.6 to 3.8% of the length, 120 to 170 mm here. Yaw gives −342 N of side force at 2.5° and −1,352 N at 10°.
 
-**The air for the smoke.** `airflow.cpp` uses 88 × 46 × 168 cells of 6 cm. The Reynolds number is about 3,400 by the length of the car, against 20 million in reality. If a shape makes the calculation blow up, it runs again with air four times as thick. Wings and splitter are one or two cells thick, slanted skin is a staircase, the gap under the floor is about one cell, and the car fills about 13% of the section. For the standard car the calculation gives a drag area of 3.2 m² against 0.71 m² on the balance, and a lift area of 1.9 m² upwards against 1.12 m² downwards. In a wider tunnel it is 2.7 m². After longer time it is 3.4 m² of drag area and 2.9 m² of lift, so the picture is an early mean and not a settled one. Taking the wing off costs 0.41 m² of downforce on the balance; the coarse air misses it and shows 0.06 m² less lift. No force of the car, no number on the balance and no advice of the agent comes from it.
+**How sure the front is.** `tools/measure_facets.py` joins the drawn skin into 19 facets, and `panel.hpp` cuts each into a whole number of 0.40 m tiles. Where a width or length lies near a rounding border, a slightly different grid gives one tile more or less. With four random grids and 15 to 19 facets the same car had 1,660 to 1,730 N of drag and 3,530 to 3,870 N at the rear, but the front moved by up to about ±700 N. The table holds for the shipped `facets.json`; changes made in the garage use the same facets and are not touched by this. Two shapes can only be compared at the front with the other facets held fixed.
+
+**With a panel gone**, same speed:
+
+| Gone | Drag N | Downforce N, on the springs | Front share |
+|---|---:|---:|---:|
+| Nothing | 1,702 | 5,266 | 30% |
+| Floor | 1,623 | 5,002 | 62% |
+| Diffuser | 1,613 | 4,984 | 39% |
+| Splitter | 1,687 | 3,736 | 4% |
+| Wing | 1,564 | 5,356 | 44% |
+| Bonnet | 2,960 | 5,563 | 34% |
+| Left door | 1,792, side force −93 N | 5,308 | 31% |
+
+On its springs the car makes up for a part of each loss, because the end that lost its load rises. Without its floor the load in front nearly doubles and about half of it is lost at the rear. The bare underside lies 5 cm higher (estimate) and rubs ten times as much. Its edges cost Borda's loss, and the slow air behind it takes a third of the recovery from the diffuser.
+
+**Not calibrated.** The laws are general ones with published constants, not fitted to this or any other complete car. A 911 GT3 RS is stated with 409 kg at 200 km/h, a McLaren 600LT with about 64 kg; this car has 367 kg. Lower skirts still cost a little downforce on the springs (34 to 10 mm: 5,266 to 5,139 N), which real cars with skirts do not show; fully sealed they gain.
+
+**Against the track.** The clearance of each panel is measured at right angles to the surface under that panel (`bed`), with slope, crests and dips, camber, kerb and the 35 mm crown, without the fine roughness. The table is from the law before the present one, the front share of the downforce at 60 m/s from the engine and by hand from the measured gaps:
+
+| | Level | 8% up | 8% down | Crest, 800 m | Dip, 800 m |
+|---|---:|---:|---:|---:|---:|
+| Before, all heights from one point of the road | .268 | .199 | .336 | .336 | .203 |
+| Clearance per panel | .285 | .284 | .285 | .271 | .298 |
+| By hand | .285 | .284 | .285 | .271 | .297 |
+
+With the present law the share is .343 on the level, .333 up, .353 down, .344 on the crest and .341 in the dip, on the test car of `test_engine.py`. The rest of the difference is the pitch of the car on its springs. Held at the same heights, tunnel and track agree to .002% on the level, up and down. On its springs the driven car has 34 N more in front and 28 N more behind than in the tunnel, because its drive makes it squat.
+
+## Brake in a bend
+
+With the hands held still and a third of the brake in a bend of 300 m at the limit, the old car with tracks of 1.97 m went round in 12 of 24 trials, this one with 1.71 and 1.67 m in 1 of 24. Moving only the wheels of this car out to the old track brings the spins back. Nothing else does: not the bodywork, the anti-roll bars, the masses, the drive shafts or the outline. Without ABS neither car spins there.
+
+The cause is the ABS. The narrower car moves 18% more load to the outer wheels, so its inner front wheel locks sooner and the ABS takes more pressure from it: 15.1 bar against 16.9, with 23.1 bar at the outer one. The outer front wheel then turns the car out of the bend more strongly. The brake balance rules the rest. Six turns of the bar to the rear without ABS spin the car in 24 of 24 trials at 110 and 300 m, six turns to the front in none.
+
+## Drive shafts
+
+The shafts are 33 mm bars, .41 m long, the size that owners report for a Corvette ZR1 with more torque. They twist off at 5,363 N m. In first gear the engine puts 3,847 N m through each one. The 30 mm bars before them failed at 4,029 N m, only 5% above that, and snapped when the first gear went in at 28 m/s. Now the crank overspeeds there instead and bends eight valves.
+
+**Limits of the balance.** The skin is about 30 flat facets, so curves, seams and mirrors' wakes are coarse. The flow follows the present position at once; eddies have no memory. A panel that has left the car flies as a body with its own air, without the wake of the car.
+
+**The air for the smoke.** `airflow.cpp` uses 88 × 46 × 168 cells of 6 cm. The Reynolds number is about 3,400 by the length of the car, against 20 million in reality. If a shape makes the calculation blow up, it runs again with air four times as thick. Wings and splitter are one or two cells thick, slanted skin is a staircase, the gap under the floor is about one cell, and the car fills about 13% of the section. For the standard car the calculation gave a drag area of 3.2 m² against 0.71 m² on the balance of that time, and a lift area of 1.9 m² upwards against 1.12 m² downwards, while the body was 2.2 m wide. In a wider tunnel it is 2.7 m². After longer time it is 3.4 m² of drag area and 2.9 m² of lift, so the picture is an early mean and not a settled one. Taking the wing off costs 0.41 m² of downforce on the balance; the coarse air misses it and shows 0.06 m² less lift. No force of the car, no number on the balance and no advice of the agent comes from it.

@@ -9,8 +9,8 @@ void Car::state(State& o,double time)const{
  o.brake[0]=brake;o.clutch[0]=clutch;o.steering[0]=std::abs(s.rack_per_rad[0])>1e-12?rack/s.rack_per_rad[0]:0;
  double span=s.wheel_pos[2]-s.wheel_pos[8];
  if(span>0)for(int j=0;j<int(clip(s.aero_n[0],0,16));j++)if(alive(*this,J_aero+setup->panel_joint[j])){
-  double front=(s.aero_pos[3*j+2]-s.wheel_pos[8])/span,down=-surface_force[j].y;
-  o.axle_downforce[0]+=front*down;o.axle_downforce[1]+=(1-front)*down;
+  double down=-surface_force[j].y,front=(surface_lever[j]-s.wheel_pos[8]*down)/span;
+  o.axle_downforce[0]+=front;o.axle_downforce[1]+=down-front;
  }
  o.oil_cooler_ua[0]=oil_ua;o.wake_speed[0]=wake;o.inlet_deficit[0]=wake_front;o.wake_buffet[0]=buffet;o.side_draft_force[0]=side_force;
  o.exhaust_leak_flow[0]=induction.leak_flow;o.exhaust_leak_heat[0]=induction.leak_heat;

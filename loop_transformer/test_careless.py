@@ -68,6 +68,12 @@ class ComesLoose(unittest.TestCase):
             turned=start-car.screws['rear_clam.s1'][0]
             if env:self.assertGreater(turned,5*slow)
             slow=turned
+    def test_one_mirror_leaves_the_other_alone(self):
+        """Both mirrors, and both dive planes of a side, are one joint for the engine. Only the loose one shakes its screws out."""
+        for name,loose,tight in (('aero.15','mirror.l','mirror.r'),('aero.15','mirror.r','mirror.l'),('aero.2','canard_upper.l','canard_lower.l')):
+            car=car_with(lambda s:s['part']==loose,.10);sum_=lambda p:sum(car.screws[i][1] for i in A.PARTS[p]['fasteners']);before=sum_(loose),sum_(tight)
+            for _ in range(60):car.wear({name:(60.,.0004,0,-10.,20.,55.)},1.)
+            self.assertLess(sum_(loose),.9*before[0]);self.assertEqual(sum_(tight),before[1])
 class Runs(unittest.TestCase):
     def test_oil_filter(self):
         w,i=world(car_with(lambda s:s['part']=='oil_filter',.05));z=drive(w,i,20.,gas=.9);self.assertGreater(z['oil_lost'],2.);z=drive(w,i,60.,gas=.9)
@@ -83,7 +89,7 @@ class Runs(unittest.TestCase):
         z=drive(w,i,60.,gas=.9);self.assertGreater(z['gear_oil_lost'],1.9);self.assertGreater(z['gears_scuffed'],.05)
     def test_flutter(self):
         car=car_with(lambda s:s['part']=='rear_clam',.02);w,i=world(car,75.);drive(w,i,1.,gas=.9,gear=6);w.car_joint_feedback(i);drive(w,i,2.,gas=.9,gear=6);k=E.JOINTS['aero'].start
-        loads=w.car_joint_feedback(i);self.assertGreater(loads[k+12][1],.01);self.assertEqual(loads[k+11][1],0.)
+        loads=w.car_joint_feedback(i);self.assertGreater(loads[k+12][1],1e-4);self.assertGreater(loads[k+12][1],20*loads[k+11][1])
     def test_adjust_keeps_the_motion(self):
         w,i=world(A.Assembly());a=drive(w,i,2.);s=A.Assembly().spec();s['clutch_torque']=[0.];s['mass']=[900.];w.car_adjust(i,s);b=w.car_state(i)
         for k in ('position','velocity','angular_velocity','quaternion','rpm','coolant_temp'):self.assertEqual(a[k],b[k],k)

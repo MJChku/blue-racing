@@ -4,17 +4,47 @@ import numpy as np
 from . import SPEC
 
 
+PIECES=SPEC['air'].stop-SPEC['air'].start
+
+
+def piece(kind,holder,at,out,ahead,span,chord,thick=0.,round=1.,extra=0.,share=1.):
+    """One piece of what meets the air, in the order of spec.def."""
+    return [kind,holder,*at,*out,*ahead,span,chord,thick,0,0,round,0,0,0,extra,share,0]
+
+
+def air(pieces):
+    return dict(air_n=len(pieces),air=sum(pieces,[])+[0.]*(PIECES-23*len(pieces)))
+
+
+def blunt(holder,at,area):
+    """A square plate that faces ahead with this drag area. Its coefficient is 1.128 (Viterna, aspect ratio 1)."""
+    a=math.sqrt(area/1.128)
+    return piece(0,holder,at,(0,0,1),(0,1,0),a,a)
+
+
+def flank(holder,at,area):
+    a=math.sqrt(area/1.128)
+    return piece(0,holder,at,(1,0,0),(0,0,1),a,a,.12*a)
+
+
+def wing(holder,at,down):
+    """A thick wing of aspect ratio 6 at a lift coefficient of about .6 that presses down with this area."""
+    chord=math.sqrt(down/.6/6);t=.1345
+    return piece(0,holder,at,(0,math.cos(t),math.sin(t)),(0,-math.sin(t),math.cos(t)),6*chord,chord,.12*chord)
+
+
 def reference():
     s = {name: (0. if span.stop-span.start == 1 else [0.]*(span.stop-span.start))
          for name, span in SPEC.items()}
     s.update(mass=1209., com=[0,.49,-.25], inertia=[1950,2160,430,0,0,0],
              fuel=40., tank_pos=[0,.37,-.25], driver_mass=75., driver_pos=[0,.55,.22],
-             hull=[-.94,.108,-2.16,.94,1.19,2.19], torsion=1.8e6)
+             hull=[-.94,.108,-2.16,.94,1.19,2.19], torsion=1.8e6,
+             outline=[0,2.190,.379,2.164,.596,2.086,.719,1.994,.905,1.717,.921,1.645,.912,.911,.900,.150,.912,-.703,.940,-1.708,.930,-1.901,.874,-2.043,.663,-2.097,.402,-2.143,0,-2.160])
     # 49 kg per corner plus 1 kg per link. Engine and body panels are in sprung mass.
     s.update(link_mass=[1.]*20, upright_mass=[22.]*4, wheel_mass=[27.]*4,
              upright_inertia=[.25,.15,.22]*4, wheel_spin_inertia=[1.45]*4,
              wheel_diam_inertia=[.77]*4, coil_bottom_link=[.78]*4,
-             damper_gas=[120.]*4, arb_rate=[26000.,19000.], rack_per_rad=.16,
+             damper_gas=[120.]*4, arb_rate=[17000.,26000.], rack_per_rad=.16,
              rack_max=.077, rack_rate=.42, steer_stiffness=9e6)
     for name in ('link_in','link_out','link_len','wheel_pos','upright_com','coil_top','coil_bottom',
                  'spring_rate','spring_free','spring_seat','coil_min','coil_max','stop_gap',
@@ -59,10 +89,9 @@ def reference():
              tyre_cornering=[19.,19.,14.,14.],tyre_long=[21.]*4, tyre_pressure=[215000.]*4,
              tyre_carcass_rate=[200000.]*4,tyre_temp_best=[80.]*4,tyre_temp_width=[48.]*4,
              tyre_temp=[70.]*4,tyre_wear_rate=[1.2e-12]*4,tyre_tread=[.007]*4,tyre_gas_mass=[.108]*4)
-    s.update(aero_n=3, aero_pos=[0,.47,.05,0,.17,1.57,0,.91,-1.61]+[0.]*39,
-             aero_drag=[.71,.021,.055]+[0.]*13,aero_lift=[.20,.27,.51]+[0.]*13,
-             aero_ground=[0,.12,0]+[0.]*13,aero_side=[1.4,0,.1]+[0.]*13,
-             aero_joint=list(range(16)),aero_mass=[20.,5.,9.]+[0.]*13)
+    # Air: a blunt body with a tall side, and one wing at each end.
+    s.update(aero_n=3,aero_pos=[0,.47,.05,0,.17,1.57,0,.91,-1.61]+[0.]*39,aero_joint=list(range(16)),aero_mass=[20.,5.,9.]+[0.]*13,
+             **air([blunt(0,(0,.47,.05),.68),flank(0,(0,.47,.05),1.4),wing(0,(0,.47,.05),.20),wing(1,(0,.17,1.57),.27),wing(2,(0,.91,-1.61),.51)]))
     s.update(torque_rpm=[0,800,1200,1800,2400,3000,3500,4000,4500,5000,5500,6000,6500,7000,7500,8000],
              torque_nm=[130,230,300,380,465,535,560,565,566,570,570,565,559,532,492,456],
              boost_ref=85000.,boost_max=85000.,boost_time=.24,boost_rpm=2100.,

@@ -14,7 +14,8 @@ from circuit import LENGTH,index,section
 from drivelog import Log,clock
 from driver import LINE,HALF,clip
 from engine import FEEL
-HOLD=.3                    # seconds without a word from the person until the built-in driver takes over
+from learn import Recorder
+HOLD=.5                    # seconds without a word from the person until the built-in driver takes over. Wi-Fi falls silent for .1 to .3 s now and then
 CAREFUL=.85                # its pace then, as a share of its usual one
 TOLD=dict(signal='No signal from your controls · your driver has the car',hidden='You looked away · your driver has the car',asked='Your driver has the car',pit='Your driver takes the car into the box')
 class Pilot:
@@ -69,13 +70,13 @@ class Pilot:
     # ---------- the drive ----------
     def begin(self,room,a):self.log=Hand(a,self);self.room=room
     def report(self,a,room,fuel):
-        """What the garage keeps of this drive, or None for one that was hardly begun."""
+        """What the garage keeps of this drive, or None for one that was hardly begun. One that ends in a crash counts from where it began, even before the line."""
         log=self.log
-        if not log or a.s-log.start<1000 or log.held<min(1200,.5*log.n):return None      # half a minute at the wheel, or half of the drive
+        if not log or (a.s-log.notes.start<100 if a.wrecked else a.s-log.start<1000) or log.held<min(1200,.5*log.n):return None      # half a minute at the wheel, or half of the drive
         laps=[round(x,2) for x in a.laps_done];n=max(1,log.n);best=min(laps) if laps else None;t=room.t
         out=dict(by='owner',kind='test drive' if room.alone else 'race' if not room.solo else 'practice race',finished=bool(laps),laps=laps,
                  **log.result(a,t,log.fuel-fuel,weather=room.weather.kind if room.weather else 'Dry'),by_hand=round(log.held/n,2),
-                 systems_on=[k for k,on in (('traction control',self.tc),('ABS',self.abs)) if on],places=log.table())
+                 systems_on=[k for k,on in (('traction control',self.tc),('ABS',self.abs)) if on],places=log.table(),story=log.notes.story(a))
         bad=len(log.off)
         out['summary']=(f'Lap {clock(best)}' if laps else f'{out["distance_km"]:.1f} km, no whole lap')+f', {out["weather"].lower()}, '+(f'{bad} incident{"s" if bad>1 else ""}' if bad else 'clean')+('' if out['by_hand']>.98 else f', {out["by_hand"]:.0%} of it by you')
         return out
@@ -83,12 +84,12 @@ class Pilot:
 class Hand(Log):
     """The log of a drive by a person: also each place on its own."""
     def __init__(self,a,pilot):
-        super().__init__(a,LENGTH*round(a.s/LENGTH));self.pilot=pilot;self.held=0;self.places={};self.parts=[];self.best=math.inf;self.lap_from=0.
+        super().__init__(a,LENGTH*round(a.s/LENGTH));self.pilot=pilot;self.held=0;self.places={};self.parts=[];self.best=math.inf;self.lap_from=0.;self.notes=Recorder(a)
     def events(self,a):pass                           # they belong to the page; Room.log tells `note`
     def note(self,text):
         if len(self.off)<200:self.off.append(text)
     def step(self,a,t):
-        super().step(a,t);on=self.pilot.on;self.held+=on
+        super().step(a,t);on=self.pilot.on;self.held+=on;self.notes.step(a,self.pilot.room,self.angle,on)
         if not on:
             if self.bend:(self.slow if a.v<36 else self.fast).pop()
             return

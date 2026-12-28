@@ -1,11 +1,13 @@
 // The garage: take the car apart, turn its screws and put it back. The server owns the car's state; this draws it.
 import * as T from './assets/three.js'
-import {Livery,crush,press,TRIM,trimOf} from './car.js'
+import {Livery,crush,press} from './car.js'
 import {version,shapes as shapesOf,learnWings,dentsOf,shoved,glaze,glassHarm,OUTSIDE} from './look.js'
-import {FITTED,pieces as shaped,replaced,stretch,stretched} from './shell.js'
+import {FITTED,pieces as shaped,stretch,stretched} from './shell.js'
 import {partMesh,finishes,headKind,headMesh,shankMesh} from './partmesh.js'
-import {buildRoom,handTool,TRAY,MATS,BENCH} from './workshop.js'
+import {buildRoom,handTool,TRAY,MATS,BENCH,EXPOSURE} from './workshop.js'
 import {createTunnel} from './tunnel.js'
+import {createThrift} from './shop/thrift.js'
+import {seatHead,crossings,cross} from './shop/seat.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),TAU=Math.PI*2,clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const el=(tag,o={},...kids)=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(o))k==='class'?e.className=v:k==='text'?e.textContent=v:k.startsWith('on')?e[k]=v:k.startsWith('aria-')?v!=null&&e.setAttribute(k,String(v)):v===true?e.setAttribute(k,''):v!==false&&v!=null&&e.setAttribute(k,v);e.append(...kids.filter(x=>x!=null&&x!==false));return e}
 const metre=x=>x>.2?x/1000:x                      // thread data is in millimetres
@@ -24,7 +26,7 @@ export async function createGarage(host,view,post,noise=null){
  const book=view.book?.parts?view.book:await (await fetch('/parts')).json();learnWings(book)
  if(!book.parts)throw Error(book.error?.message||'The parts catalogue is unavailable')
  const canvas=view.renderer.domElement,renderer=view.renderer,scene=new T.Scene(),camera=new T.PerspectiveCamera(38,1.6,.02,40)
- scene.background=new T.Color('#14171a');const room=buildRoom(renderer,scene)
+ scene.background=new T.Color('#14171a');const room=await buildRoom(renderer,scene,localStorage.getItem('quality')||undefined)
  const names=new Map(book.groups.map(g=>[g.id,g.name])),parts=new Map(),screws=new Map(),knobs=new Map(),tools=book.tools
 
  /* ---------- geometry ---------- */
@@ -34,11 +36,9 @@ export async function createGarage(host,view,post,noise=null){
  const batches=new Map(),pieces=[]                 // material -> waiting geometry
  const queue=(material,geometry,owner,transparent)=>{if(!batches.has(material))batches.set(material,{material,geos:new Set(),n:0,panel:!!transparent});const b=batches.get(material);b.geos.add(geometry);b.n++;pieces.push({b,geometry,owner})}
  const shell={id:'',on:true,fixed:true,mesh:[],plain:[],explode:V(),rest:V(),turn:new T.Quaternion()}
- const claimed=new Map();for(const p of book.parts)for(const n of p.mesh?.glb||[])claimed.set(T.PropertyBinding.sanitizeNodeName(n),p.id)
- const shapes=JSON.stringify(book.parts.map(p=>p.mesh))
- const skip=o=>/^License|^BodyHeadlights/.test(o.name)||/"tyre"/.test(shapes)&&/^Wheel(Front|Rear)[LR]/.test(o.name)||/"block"/.test(shapes)&&/^Engine/.test(o.name)
+ const skip=o=>/^Wheel(Front|Rear)[LR]$/.test(o.name)||o.userData.only||o.userData.part==='#dummy'
  function fromModel(){
-  // Panels come from the car model. Nodes no part claims form a fixed shell.
+  // Panels come from the car model, each node naming its part.
   const got=new Map(),v=V(),nm=new T.Matrix3(),m=new T.Matrix4();view.model.updateMatrixWorld(true)
   const put=(owner,material,P,N,U,I,matrix)=>{
    if(!got.has(owner))got.set(owner,new Map());const by=got.get(owner);if(!by.has(material))by.set(material,{p:[],n:[],u:[],i:[]})
@@ -46,17 +46,11 @@ export async function createGarage(host,view,post,noise=null){
    for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i).applyMatrix4(matrix);b.p.push(v.x,v.y,v.z);v.fromBufferAttribute(N,i).applyMatrix3(nm).normalize();b.n.push(v.x,v.y,v.z);b.u.push(U?U.getX(i):0,U?U.getY(i):0)}
    for(let i=0;i<I.count;i++)b.i.push(start+I.getX(i))
   }
-  const visit=(o,owner)=>{if(skip(o))return;owner=claimed.get(o.name)||owner
+  const visit=(o,owner)=>{if(skip(o))return;owner=o.userData.part?.replace('#wipers','windscreen')||owner
    if(o.isMesh){
-    const a=o.geometry.attributes,I=o.geometry.index,by=new Map([[owner,I]]);m.multiplyMatrices(shift,o.matrixWorld)
-    if(owner&&o.name===TRIM){by.clear();for(let i=0;i<I.count;i+=3){v.fromBufferAttribute(a.position,I.getX(i)).applyMatrix4(o.matrixWorld);const k=trimOf(v.y,v.z);if(!by.has(k))by.set(k,[]);by.get(k).push(I.getX(i),I.getX(i+1),I.getX(i+2))}}
-    for(const [k,l] of by)put(k,o.material,a.position,a.normal,a.uv,Array.isArray(l)?new T.Uint32BufferAttribute(l,1):l,m)}
+    const a=o.geometry.attributes;m.multiplyMatrices(shift,o.matrixWorld);put(owner,o.material,a.position,a.normal,a.uv,o.geometry.index,m)}
    for(const c of o.children)visit(c,owner)}
   visit(view.model,'')
-  // Lamps drawn by the view belong to the lamp parts when the catalogue has them; split each by side.
-  const lampOf=(name,x,z)=>{const id=z<0?name==='Brakelight'?'rear_lights':name==='Pipe'||name==='Bezel'?'exhaust':'':'headlight.'+(x>0?'l':'r');return book.parts.some(p=>p.id===id)?id:''}
-  const sort=(mat,a,index)=>{const by=new Map();for(let i=0;i<index.count;i+=3){const k=index.getX(i),id=lampOf(mat.name,a.position.getX(k),a.position.getZ(k));if(!by.has(id))by.set(id,[]);by.get(id).push(k,index.getX(i+1),index.getX(i+2))}for(const [id,l] of by)put(id,mat,a.position,a.normal,a.uv,new T.Uint32BufferAttribute(l,1),shift)}
-  for(const {g,m:mat} of kit.body)if(/^(Lens|Bezel|Lamp|Brakelight|Pipe)$/.test(mat.name)&&mat.isMeshStandardMaterial&&!view.model.getObjectByProperty('material',mat))sort(mat,g.attributes,g.index)
   return got
  }
  const model=fromModel(),F=finishes(),box=new T.Box3(),mat4=new T.Matrix4(),unit=V(1,1,1)
@@ -73,18 +67,18 @@ export async function createGarage(host,view,post,noise=null){
   p.rest.copy(c);p.turn.identity();return true
  }
  // Panels in shapes of our own, see shell.js, and what the long tail does to the others.
- const cloth=n=>{const is=m=>n?m.name.startsWith(n):!m.name;for(const by of model.values())for(const m of by.keys())if(is(m))return m;return kit.body.find(p=>is(p.m)).m},cutOut=new Map(),drawnOut=new Map()
+ const cloth=n=>{for(const by of model.values())for(const m of by.keys())if(m.name===n)return m;for(const l of kit.shells.values())for(const x of l)if(x.name===n)return x.m},cutOut=new Map(),drawnOut=new Map()
  const fitted=(p,v)=>{
   const key=p.id+' '+v,at=p.home?.[0]||p.rest;if(!cutOut.has(key))cutOut.set(key,shaped(kit,p.id,v).map(([n,g])=>{const d={p:[...g.attributes.position.array],n:[...g.attributes.normal.array],u:[...g.attributes.uv.array],i:[...g.index.array]};for(let i=0;i<d.p.length;i+=3){d.p[i+1]-=kit.low;d.p[i+2]-=axle}return {material:cloth(n),geometry:indexed(d,at)}}))
   return cutOut.get(key)
  }
  const lengthen=(g,c)=>{if(!drawnOut.has(g)){const s=stretched(g,[c.x,c.y+kit.low,c.z+axle]);if(s!==g)s.setAttribute('spot',spots(s.attributes.position.array,c));drawnOut.set(g,s)}return drawnOut.get(g)}
- const panelOf=(p,v,long)=>{const l=[...(FITTED.test(p.id)||replaced(p.id,v)?[]:p.plain),...(p.id?fitted(p,v):[])];return long?l.map(({material,geometry})=>({material,geometry:lengthen(geometry,p.home?.[0]||p.rest)})):l}
+ const panelOf=(p,v,long)=>{const l=[...p.plain,...(p.id?fitted(p,v):[])];return long?l.map(({material,geometry})=>({material,geometry:lengthen(geometry,p.home?.[0]||p.rest)})):l}
  adopt(shell,'')
  for(const d of book.parts){
   const p={def:d,id:d.id,on:true,move:1,mesh:[],plain:[],explode:V(...(d.explode||[0,.2,0])),rest:V(...d.pos),turn:new T.Quaternion().setFromEuler(new T.Euler(...(d.rot||[0,0,0]))),screws:[],knobs:[],panel:false}
   if(d.mesh?.glb||model.has(d.id))p.panel=adopt(p,d.id)
-  if(FITTED.test(d.id)){p.panel=true;p.turn.identity();for(const {material,geometry} of fitted(p,d.default)){p.mesh.push(geometry);queue(livery.get(material),geometry,p,true)}}
+  if(kit.shells.has(d.id)){if(!p.panel){p.panel=true;p.turn.identity()}for(const {material,geometry} of fitted(p,d.default)){p.mesh.push(geometry);queue(livery.get(material),geometry,p,true)}}
   if(!p.mesh.length)for(const {finish,geometry} of partMesh(d.mesh?.glb?{shape:'plate',size:[.3,.01,.2]}:d.mesh||{shape:'box'})){p.mesh.push(geometry);queue(F[finish]||F.steel,geometry,p)}
   parts.set(d.id,p)
  }
@@ -97,7 +91,7 @@ export async function createGarage(host,view,post,noise=null){
  const build=b=>{
   let nv=0,ni=0;for(const g of b.geos){nv+=g.attributes.position.count;ni+=g.index?.count||0}
   b.mesh=new T.BatchedMesh(b.n,nv,ni||1,b.material);b.mesh.sortObjects=!!b.material.transparent;b.mesh.castShadow=!b.material.transparent;b.mesh.receiveShadow=true;b.mesh.frustumCulled=false   // parts move, so only the test per part is right
-  b.ids=new Map();for(const g of b.geos)b.ids.set(g,b.mesh.addGeometry(g));b.owner=[];car.add(b.mesh);b.look={opacity:b.material.opacity,transparent:b.material.transparent,depthWrite:b.material.depthWrite};b.count=b.n;b.size=[nv,ni||1]
+  b.ids=new Map();for(const g of b.geos)b.ids.set(g,b.mesh.addGeometry(g));b.owner=b.mesh.owners=[];car.add(b.mesh);b.look={opacity:b.material.opacity,transparent:b.material.transparent,depthWrite:b.material.depthWrite};b.count=b.n;b.size=[nv,ni||1]
  }
  const instance=(b,geometry,owner)=>{const id=b.mesh.addInstance(b.ids.get(geometry));b.owner[id]=owner;owner.inst.push([b,id])}
  for(const b of batches.values())build(b)
@@ -120,39 +114,19 @@ export async function createGarage(host,view,post,noise=null){
  }
 
  // Screws: one instanced mesh per head, one for the shanks.
- const shank=shankMesh(),count={};for(const f of book.fasteners){const k=headKind(f.head);count[k]=(count[k]||0)+1}
- const headMat=new T.MeshStandardMaterial({color:'#c4c9ce',metalness:1,roughness:.3,vertexColors:true}),inst={}
- for(const k in count){const m=inst[k]=new T.InstancedMesh(headMesh(k),headMat,count[k]);m.used=0;m.frustumCulled=false;m.castShadow=true;car.add(m)}
+ const shank=shankMesh(),count={}
+ // The screws of the outer panels are countersunk and take the colour of what they lie in.
+ const OUTER=/^(front_clam|rear_clam|roof|vents|fin|arch|canard_lower|canard_upper|mirror|windscreen|rear_window|window|rear_lights|headlight)$/,PAINTED=/^(front_clam|rear_clam|vents|arch)$/,outer=d=>d.head==='torx'&&OUTER.test(d.part.split('.')[0]),shape=d=>outer(d)?'flush':headKind(d.head)
+ for(const f of book.fasteners){const k=shape(f);count[k]=(count[k]||0)+1}
+ const headMat=new T.MeshStandardMaterial({color:'#c4c9ce',metalness:1,roughness:.3,vertexColors:true}),paintMat=new T.MeshStandardMaterial({metalness:.1,roughness:.6,vertexColors:true}),inst={}
+ for(const k in count){const m=inst[k]=new T.InstancedMesh(headMesh(k),k==='flush'?paintMat:headMat,count[k]);m.used=0;m.frustumCulled=false;m.castShadow=true;car.add(m)}
  const shanks=new T.InstancedMesh(shank.geometry,shank.material,book.fasteners.length);shanks.frustumCulled=false;shanks.castShadow=true;car.add(shanks)
- // The catalogue seats every head on the drawn parts. Only the modelled body panels are unknown to it, so there put the head where its
- // axis leaves the panel, if that is within a few millimetres: count the faces the axis
- // crosses, out as +1 and in as -1. A positive sum means the head is buried; a face just behind it means that it floats.
- const o0=V(),d0=V(),q0=new T.Quaternion(),cross=[]
- function crossings(p,origin,along,least){
-   q0.copy(p.q).invert();o0.copy(origin).sub(p.at).applyQuaternion(q0);d0.copy(along).applyQuaternion(q0)
-   for(const g of p.mesh){
-    const a=g.attributes.position.array,x=g.index?.array,n=x?x.length:a.length/3
-    for(let i=0;i<n;i+=3){
-     const A=(x?x[i]:i)*3,B=(x?x[i+1]:i+1)*3,C=(x?x[i+2]:i+2)*3,ax=a[A],ay=a[A+1],az=a[A+2],ux=a[B]-ax,uy=a[B+1]-ay,uz=a[B+2]-az,vx=a[C]-ax,vy=a[C+1]-ay,vz=a[C+2]-az
-     const hx=d0.y*vz-d0.z*vy,hy=d0.z*vx-d0.x*vz,hz=d0.x*vy-d0.y*vx,det=ux*hx+uy*hy+uz*hz;if(det>-1e-13&&det<1e-13)continue
-     const wx=o0.x-ax,wy=o0.y-ay,wz=o0.z-az,u=(wx*hx+wy*hy+wz*hz)/det;if(u<0||u>1)continue
-     const kx=wy*uz-wz*uy,ky=wz*ux-wx*uz,kz=wx*uy-wy*ux,v=(d0.x*kx+d0.y*ky+d0.z*kz)/det;if(v<0||u+v>1)continue
-     const t=(vx*kx+vy*ky+vz*kz)/det;if(t>least)cross.push([t,det<0?1:-1])   // det<0: the ray leaves through this face
-    }
-   }
- }
- function seatHead(s,near,most=.012){
-  cross.length=0;for(const p of near)if(p)crossings(p,s.pos,s.axis,-.03)
-  if(!cross.length)return
-  cross.sort((a,b)=>a[0]-b[0]);let inside=0,behind=-1;for(const [t,w] of cross)if(t>1e-4)inside+=w;else if(w>0)behind=t
-  if(inside>0){for(const [t,w] of cross)if(t>1e-4&&(inside-=w)<=0){if(t<most)s.pos.addScaledVector(s.axis,t);return}}
-  else if(behind>-.012&&behind<-.0008)s.pos.addScaledVector(s.axis,behind)
- }
+ const DARK=new T.Color('#15171a')
  book.fasteners.forEach((d,i)=>{
-  const kind=headKind(d.head),m=inst[kind],p=parts.get(d.part)
-  const s={def:d,id:d.id,i,k:m.used++,kind,mesh:m,part:p,pos:V(...d.pos),axis:V(...d.axis).normalize(),q:new T.Quaternion(),turns:d.turns,clamp:0,torque:0,good:1,shown:d.turns,
+  const kind=headKind(d.head),m=inst[shape(d)],p=parts.get(d.part)
+  const s={def:d,id:d.id,coat:!outer(d)?null:PAINTED.test(d.part.split('.')[0])?livery.color:DARK,i,k:m.used++,kind,mesh:m,part:p,pos:V(...d.pos),axis:V(...d.axis).normalize(),q:new T.Quaternion(),turns:d.turns,clamp:0,torque:0,good:1,shown:d.turns,
    flats:/torx|cross|slot/.test(kind)?.96*metre(d.diameter):metre(d.size||10),dia:metre(d.diameter||8),len:metre(d.length||25),pitch:(d.pitch||1.25)/1000,at:V(),out:false,move:1,from:V(),mark:'ok',twist:(i*2.4)%TAU}
-  seatHead(s,[p,parts.get(d.onto)].filter(q=>q?.def.mesh?.glb));s.q.setFromUnitVectors(UP,s.axis);s.home=[s.pos.clone(),s.axis.clone()];screws.set(d.id,s);p?.screws.push(s)
+  seatHead(s,[p,parts.get(d.onto)].filter(q=>q?.panel));s.q.setFromUnitVectors(UP,s.axis);s.home=[s.pos.clone(),s.axis.clone()];screws.set(d.id,s);p?.screws.push(s)
  })
  for(const d of book.adjusters){const a={def:d,id:d.id,value:d.default,part:parts.get(d.part),pos:V(...d.pos),axis:V(...(d.axis||[0,1,0])).normalize(),lock:d.lock};a.home=[a.pos.clone(),a.axis.clone()];knobs.set(d.id,a);a.part?.knobs.push(a)}
  const drivers={};for(const t of tools)drivers[t.id]=[[/torque/,'torque'],[/finger|by hand|^hand /,'hand'],[/ratchet/,'ratchet'],[/gun|impact/,'gun'],[/bar$/,'bar'],[/spanner|wrench/,'spanner'],[/driver|key/,'driver']].find(([r])=>r.test((t.id+' '+t.name).toLowerCase()))?.[1]||((t.heads||[]).length?'ratchet':'gauge')
@@ -222,7 +196,7 @@ export async function createGarage(host,view,post,noise=null){
    const v=version(p.def,look),h=look.harm[p.id],skin=p.panel||OUTSIDE.test(p.id.split('.')[0]),kind=p.variant||p.def.default,long=p.panel&&(p.id==='rear_clam'?tail:tailOn);p.home??=[p.rest.clone(),p.turn.clone(),p.box.clone()]
    const middle=p.home[0],near=all.filter(b=>!b.spare.has(p.id)&&spot.copy(b.p).setY(b.p.y-low).setZ(b.p.z-axle).sub(middle)&&(skin?p.home[2].distanceToPoint(spot)<b.radius*2+.3:shoved(b,p.def,{low,mid:axle})>0)),marks=near.length?JSON.stringify(near.map(b=>[...b.p.toArray(),b.depth])):''
    // Where the part stands: its settings turn and shift it, and a blow pushes a casting as a whole.
-   const place=[v.turn,...v.move.toArray()].join()+(skin?'':marks),moved=place!==(p.place??'0,0,0,0'),shape=(v.mesh===p.def.mesh?'':JSON.stringify(v.mesh))+(v.coat||'')+(p.panel||v.harm?h||'':'')+(skin?marks:'')+(p.panel?(shaped(kit,p.id,kind).length?kind:'')+(long?'L':''):''),reshaped=shape!==(p.shape??'')
+   const place=[v.turn,...v.move.toArray()].join()+(skin?'':marks),moved=place!==(p.place??'0,0,0,0'),shape=(v.mesh===p.def.mesh?'':JSON.stringify(v.mesh))+(v.coat||'')+(p.panel||v.harm?h||'':'')+(skin?marks:'')+(p.panel?(kit.shells.has(p.id)&&kind!==p.def.default?kind:'')+(long?'L':''):''),reshaped=shape!==(p.shape??'')
    if(!moved&&!reshaped)continue
    const pivot=v.pivot||middle,push=V();if(!skin)for(const b of near)push.addScaledVector(b.n,shoved(b,p.def,{low,mid:axle}))
    scratch.setFromAxisAngle(a0.set(1,0,0),v.turn);const shift=(from,to)=>to.copy(from).sub(pivot).applyQuaternion(scratch).add(pivot).add(v.move).add(push)
@@ -293,11 +267,13 @@ export async function createGarage(host,view,post,noise=null){
  // Work out a view as it will be once lift and stand have come to rest.
  function atRest(f){const was=[roll,lifted];roll=rollTo;lifted=bench?1:0;pose();try{return f()}finally{[roll,lifted]=was;pose()}}
  const goalQ=new T.Quaternion()
+ // What is drawn of all this, see shop/thrift.js.
+ const hiddenBy=await fetch('/shop/hidden.json').then(r=>r.ok?r.json():null).catch(()=>null),thrift=createThrift({car,parts,shell,batches,screws,inst,shanks,camera,renderer,low:localStorage.getItem('quality')==='Low',table:hiddenBy,state:()=>({explode,xray,windy,selected,screw,bare,visible}),changed(){shadow=dirty=true}});Promise.all([room.shop.lit,room.shop.ready]).then(()=>{shadow=dirty=true})
  function layout(dt){
   // Move whatever is not yet where it belongs. Returns false once everything rests.
   let busy=false;const step=dt*2.2,ex=explodeTo-explode
   if(Math.abs(ex)>.0005){explode+=ex*Math.min(1,dt*9);busy=shadow=true}else explode=explodeTo
-  const h=heightTo-height;if(Math.abs(h)>.0005){height+=clamp(h*Math.min(1,dt*3),-.02,.02);busy=shadow=true}else height=heightTo
+  const h=heightTo-height;if(Math.abs(h)>.0005){height+=clamp(h*Math.min(1,dt*3),-.02,.02);busy=shadow=true;noise?.shop?.lift({speed:Math.abs(h)>.02?.035:0,load:14000,at:[1.6,1.6,-.1]})}else height=heightTo
   const g=bench?1:0;if(lifted!==g){lifted=clamp(lifted+(g?1:-1)*dt*1.7,0,1);busy=shadow=true;if(!lifted)roll=rollTo=0}
   const r=rollTo-roll;if(Math.abs(r)>.002){roll+=clamp(r*Math.min(1,dt*6),-.09,.09);busy=shadow=true}else roll=rollTo
   pose();room.arms.position.y=(height+.145)*(1-ease(lifted))+.16*ease(lifted);room.stand.visible=lifted>0;room.hub.rotation.z=roll*ease(lifted)
@@ -330,7 +306,7 @@ export async function createGarage(host,view,post,noise=null){
   q.copy(f.out?unturn:f.q).multiply(spin.setFromAxisAngle(UP,-f.shown*TAU+f.twist))
   // Heads are drawn on their key size; socket keys are smaller than the head around them.
   const w=f.flats,on=m=>windy&&f.part?tunnel.place(f.part,m):m;f.mesh.setMatrixAt(f.k,on(mat4.compose(a,q,scale.set(w,w,w))))
-  const m=f.mark;f.mesh.setColorAt(f.k,tint.set(f.out||m==='ok'||m==='out'?'#ffffff':m==='bad'?'#ff5a48':'#ffb64a'))
+  const m=f.mark;f.mesh.setColorAt(f.k,m==='ok'&&f.coat&&!f.out?f.coat:tint.set(f.out||m==='ok'||m==='out'?'#ffffff':m==='bad'?'#ff5a48':'#ffb64a'))
   if(f.kind==='nut')shanks.setMatrixAt(f.i,ZERO);else shanks.setMatrixAt(f.i,on(mat4.compose(a,q,scale.set(f.dia,f.out?Math.min(f.len,TRAY.y*.5):f.len,f.dia))))
   return busy
  }
@@ -735,7 +711,7 @@ export async function createGarage(host,view,post,noise=null){
    el('p',{class:'g-soft',text:'To reach the mechanical parts, take a panel off or see through the body.'}),el('div',{class:'g-list'},...book.groups.map(groupRow)),...nextPanel([...parts.values()]),...problems(6),coach?null:button('Show the short start',startCoach)]
   const d=p.def,over=[...above(p)].filter(x=>x!==p),missing=(d.needs||[]).map(id=>parts.get(id)).filter(x=>x&&!x.on),left=loosenAll(p).length,vs=d.variants||[]
   const out=[el('div',{class:'g-head'},el('p',{class:'g-soft',text:names.get(d.group)||d.group}),el('h3',{text:d.name}),el('p',{class:'g-soft',text:weigh(vs.find(v=>v.id===(p.variant||d.default))?.mass??d.mass)+(p.on?'':p.damage?.kind==='lost'?' · lost':' · on the floor')+(wearText(p))})),
-   el('div',{class:'g-row'},button('Look closer',()=>focusPart(p)),button(isolate||peek.size||bare?'Show all':'Isolate',()=>{if(peek.size||bare){unhide();moving=dirty=true;draw()}else isolateTo(isolate?null:new Set([p]))}),twin(p.id,parts)?button('Copy to other side',()=>mirror(p)):null)]
+   el('div',{class:'g-row'},button('Look closer',()=>focusPart(p)),button(isolate||peek.size||bare?'Show all':'Isolate',()=>{if(peek.size||bare){unhide();moving=dirty=true;draw()}else isolateTo(isolate?null:new Set([p]))}),button('What is this?',()=>dispatchEvent(new CustomEvent('learn',{detail:{part:p.id}}))),twin(p.id,parts)?button('Copy to other side',()=>mirror(p)):null)]
   out.push(harmRow(p))
   if(p.on){
    const all=left+over.reduce((n,x)=>n+loosenAll(x).length,0),s=all===1?'':'s'
@@ -835,6 +811,7 @@ export async function createGarage(host,view,post,noise=null){
  /* ---------- an agent as mechanic ---------- */
  let invited=null
  function agentPanel(){
+  if(document.body.classList.contains('guest'))return [el('h4',{text:'Agent mechanic'}),el('p',{class:'g-soft',text:'An agent can work on a car only from the computer that runs the game.'})]
   const copy=(t,name)=>button('Copy '+name,async e=>{const b=e.target;try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch{b.textContent='Select the text to copy it'}setTimeout(()=>{b.textContent='Copy '+name},2200)})
   const line=(name,text,what)=>[el('b',{text:name}),el('code',{class:'g-code',tabindex:0,text}),el('div',{class:'g-row'},copy(text,what))],quote=x=>/[^\w./-]/.test(x)?"'"+x.replaceAll("'","'\\''")+"'":x
   const run=invited&&quote(invited.python)+' '+quote(invited.program)
@@ -1160,9 +1137,9 @@ export async function createGarage(host,view,post,noise=null){
  /* ---------- lifecycle ---------- */
  function toolInHand(){
   const kind=screw&&drivers[tool.id];holder.visible=!!screw&&!broken(screw)&&using();if(!holder.visible)return
-  if(!held[kind]){held[kind]=handTool(kind);held[kind].traverse(o=>{if(o.isMesh){o.material.transparent=true;o.material.opacity=.62}});holder.add(held[kind])}for(const k in held)held[k].visible=k===kind
+  const size=Math.round(screw.flats*1000),one=kind+' '+screw.kind+size;if(!held[one]){held[one]=handTool(kind,size,screw.kind);holder.add(held[one])}for(const k in held)held[k].visible=k===one
   const top={socket:1.08,button:.46,torx:.56,hex:.62,nut:.75}[screw.kind]||.4
-  hole(screw,holder.position).addScaledVector(up(screw),screw.flats*top*.6);holder.quaternion.copy(lying(screw)?unturn:screw.q).multiply(spin.setFromAxisAngle(UP,-swing+.6));const s=clamp(screw.flats/.017,.8,2);holder.scale.setScalar(s)
+  hole(screw,holder.position).addScaledVector(up(screw),screw.flats*top*.6);holder.quaternion.copy(lying(screw)?unturn:screw.q).multiply(spin.setFromAxisAngle(UP,-swing+.6))
  }
  function frame(dt){
   if(!active)return;clock+=dt;listen_();fit();if(ask&&!mode)hoverNow()
@@ -1173,8 +1150,8 @@ export async function createGarage(host,view,post,noise=null){
   if(!dirty)return
   dirty=false;frameView();outlinePart(ghosts,selected,selected===bare?FAINT:GLOW);outlinePart(hoverGhost,hover!==selected&&!hoverScrew&&visible(hover||shell)?hover:null,SOFT)
   const s=hoverScrew||screw;collar.visible=!!s||!!knob;if(s){const there=s===screw&&!lying(s);if(there)hole(s,collar.position);else collar.position.copy(s.at);collar.quaternion.copy(s.out&&!there?unturn:s.q);collar.scale.setScalar(s.flats*1.05)}else if(knob){collar.position.copy(knob.part?.on?a.copy(knob.pos).addScaledVector(knob.part.explode,explode):knob.part.at);collar.quaternion.setFromUnitVectors(UP,knob.axis);collar.scale.setScalar(.03)}
-  placeMarks();toolInHand();renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=shadow;shadow=false
-  renderer.render(scene,camera);placeDial()
+  placeMarks();toolInHand();thrift.update(shadow);renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=shadow;shadow=false
+  const sky=renderer.toneMappingExposure;renderer.toneMappingExposure=EXPOSURE;renderer.render(scene,camera);renderer.toneMappingExposure=sky;noise?.shop?.ear(camera);placeDial()
  }
  async function open(done,{part=null,at=null}={}){
   exit=done;staged.length=0;mark=(await post({op:'since'})).mark;const s=await post({op:'state'});nextNews=0;apply(s.state,true);steps=s.steps||{};inspect=s.inspect;mine=s.mine||[];renderer.shadowMap.autoUpdate=false
@@ -1191,5 +1168,5 @@ export async function createGarage(host,view,post,noise=null){
  }
  return {open,close,frame,next:()=>nextOf(bench?ENGINE:parts.values()).map(s=>({kind:s.kind,name:called(s.parts),parts:s.parts.map(p=>p.id),screws:s.screws.length})),stand:toStand,wind:toTunnel,get tunnel(){return tunnel},readings,get steps(){return steps},get active(){return active},parts,screws,knobs,book,
   // Handles for tests and for the console.
-  go:{peek:()=>[...peek].map(p=>p.id),select:id=>select(parts.get(id),{go:true}),screw:id=>selectScrew(screws.get(id)),knob:id=>{const a=knobs.get(id);select(a.part);selectKnob(a)},explode:x=>{explodeTo=x;moving=dirty=true},xray:setXray,eye:o=>{Object.assign(want,o);dirty=true},turn:turnBy,end:endTurn,pick,dial:()=>[dialX,dialY],info:()=>renderer.info.render}}
+  go:{workshop:room.shop,thrift,peek:()=>[...peek].map(p=>p.id),select:id=>select(parts.get(id),{go:true}),screw:id=>selectScrew(screws.get(id)),knob:id=>{const a=knobs.get(id);select(a.part);selectKnob(a)},explode:x=>{explodeTo=x;moving=dirty=true},xray:setXray,eye:o=>{Object.assign(want,o);dirty=true},shade:()=>{shadow=dirty=true},turn:turnBy,end:endTurn,pick,dial:()=>[dialX,dialY],info:()=>renderer.info.render}}
 }

@@ -320,7 +320,7 @@ def adjust(i):
     elif p in ('wing_setback', 'wing_height','wing_angle','diffuser_angle','splitter_reach','skirt_gap') or p.startswith('canard_angle'):
         def aero(b):
             a = state(b,200/3.6,.65,'load')
-            return sum(a[:2] if p=='wing_setback' else a)
+            return sum(a[:2] if p=='wing_setback' else a[2:] if p=='wing_angle' else a)      # what the wing adds behind it takes off in front
         yield measure(aero,-1 if p=='skirt_gap' else 1,'N',1.)
         if p=='wing_angle':
             yield measure(lambda b:speed(steady(b.world(200/3.6),1.2,gear=6)),-1,'m/s')
@@ -571,9 +571,12 @@ def part(i, version):
             sign=-np.sign(after['flow']-before['flow'])
         yield compare(lambda car:brake_work(car,k,0 if p=='brake_duct' else .12),sign,'deg C')
     elif p in ('wing','splitter','vents','diffuser','gurney','endplate'):
-        key=next(x for x in ('lift','height','gain') if x in after)
-        yield compare(lambda car:sum(steady(car.world(55.56),.8,gear=6)['load'])-9.81*car.scale['mass'],
-                      np.sign(after[key]-before[key]),'N dynamic wheel load')
+        # The parts carry only shapes, so the wind tunnel says which way the load goes. The driven car has to agree.
+        down=[api.air_areas(car.spec,55.56,springs=True)['down'] for car in (STOCK,b)]
+        # A small endplate moves both axles by less than a newton in the end, one up and one down: the wing is judged by the axle under it.
+        rear=p in ('wing','gurney','endplate');weight=lambda car:sum(car.scale['load'][2:]) if rear else 9.81*car.scale['mass']
+        yield compare(lambda car:sum(steady(car.world(55.56),.8,gear=6)['load'][2*rear:])-weight(car),
+                      np.sign(down[1]-down[0]),'N dynamic wheel load')
     elif p in ('diff','diff_plates','gear_oil_type'):
         coast=p=='diff' and before['coast']!=after['coast'] and before['power']==after['power']
         key='coast' if coast else 'power' if p=='diff' else 'plates' if p=='diff_plates' else 'viscous'

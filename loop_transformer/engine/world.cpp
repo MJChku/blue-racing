@@ -219,7 +219,8 @@ BeamLoad World::beam(Car& c,V p,V n,double depth,int key,int bay,const BeamLoads
  // Door intrusion member between its hinges (+.97 m) and striker (-.66 m).
  // The arch cheeks outside this interval fold back to the narrower tub.
  double door=clip(std::min(z+1.0,1.3-z)/.33,0.,1.);
- double setback=face<2?std::max(.08,.5*(c.setup->s.hull[3]-c.setup->s.hull[0])-(.75+.20*door)):
+ double half=.5*(c.setup->s.hull[3]-c.setup->s.hull[0]);
+ double setback=face<2?std::max(.08,half-(.75+std::max(0.,.864*half-.75)*door)):
                  face==4?std::max(.12,c.setup->s.hull[5]-2.03):.16;
  if(face!=2 && face!=3)skin={.65e6,.055,.30e6,setback,skin.backing,10e6};
  // Rail section and facing structure carry the same normal force.
@@ -288,11 +289,8 @@ void World::contacts(Car& c){
  }
  c.floor_mask=mask;if(!rail)return;
  double side=std::copysign(1.,r.y);auto face=r.face(side);V n=face.inward,contact{};
- // Support polygon sampled on the model's belt at rail height, dimensions
- // normalized to its spec hull. Use separate signs for the two flanks.
- static constexpr double waist[][2]={{0,2.331},{.451,2.303},{.709,2.220},{.855,2.122},
-  {1.076,1.828},{1.095,1.751},{1.085,.97},{1.070,.16},{1.085,-.66},{1.118,-1.603},{1.106,-1.784},{1.039,-1.917},{.788,-1.968},{.478,-2.011},{0,-2.027}};
- constexpr int count=2*(int(std::size(waist))-1);
+ // Support polygon: the outline of the body at rail height, with the outer edge of each flank.
+ const double* belt=c.setup->s.outline;constexpr int points=sizeof(Spec::outline)/sizeof(double)/2,count=2*(points-1);
  if(dot(support(box,b,-n)-face.base,n)>0){
   c.rail_face=-2;for(auto& st:c.rail_stroke)st={};std::fill_n(c.rail_feature,3,-1);wheel_beam(c,n,{});return;}
  // A shell moving over or under the finite band can load its free edge.
@@ -336,8 +334,7 @@ void World::contacts(Car& c){
    if((hp-level)*(hq-level)<0)consider(p+(q-p)*((level-hp)/(hq-hp)),level);};
  auto& spec=c.setup->s;
  for(int j=0;j<count;j++)for(int k=0;k<2;k++){
-  int f=j<=count/2?j:count-j;double x=waist[f][0]/1.118*(j<=count/2?spec.hull[3]:spec.hull[0]);
-  double z=waist[f][1]*(waist[f][1]>=0?spec.hull[5]/2.331:spec.hull[2]/-2.027);
+  int f=j<=count/2?j:count-j;const double x=belt[2*f]*(j<=count/2?1:-1),z=belt[2*f+1];
   V p=b.point(V{x,spec.hull[1+3*k],z}-c.cg);ring[j][k]=p;
   double hp=p.y-terrain(r,p,surf,false);above[j][k]=hp;
   consider(p,hp);
@@ -378,7 +375,7 @@ void World::loose_contacts(Car& owner){
     }
    }
   }
-  for(auto& car:cars)if(car.active){
+  for(auto& car:cars)if(car.stepping){
    bool own=&car==&owner;Box shell=car.hull();V delta=piece.p-car.body.point(shell.centre),n;double depth;
    double range=reach+norm(shell.half);
    if(dot(delta,delta)>range*range || !overlap(box,piece,shell,car.body,n,depth)){
@@ -415,9 +412,7 @@ void World::loose_contacts(Car& owner){
 // Convected fields change on the body-length crossing time. Sample at 100 Hz.
 void World::air_field(){
  if(cars.size()>1)for(auto& b:cars)if(b.active){
-  double width=2*b.setup->hull.half.x;b.wake_area=0;
-  for(int j=0;j<int(clip(b.setup->s.aero_n[0],0,16));j++)
-   if(alive(b,J_aero+b.setup->panel_joint[j]))b.wake_area+=b.setup->s.aero_drag[j];
+  double width=2*b.setup->hull.half.x;b.wake_area=b.drag_area();
   if(width>0)b.shed_phase=std::remainder(b.shed_phase+.01*(2*pi*.18)*norm(b.body.v)/width,2*pi);
  }
  for(auto& a:cars)if(a.active){
@@ -453,18 +448,56 @@ void World::air_field(){
   }
  }
 }
+// Can these two touch within the next step? The bodies, and whatever has come off them.
+bool World::near(const Car& a,const Car& b){
+ constexpr double piece=1.2,margin=.3;                  // longest half diagonal of a loose part, and more than anything moves in a step
+ auto each=[](const Car& c,auto&& f){
+  for(int i=0;i<4;i++)if(c.loose_wheels&(1u<<i))f(c.c[i].loose.p);
+  for(const auto& part:c.debris)f(part.b.p);
+  if(c.motor.im && !c.motor_supported())f(c.motor.p);};
+ auto within=[](V d,double r){return dot(d,d)<r*r;};
+ bool found=within(a.body.p-b.body.p,std::sqrt(32.)+margin);
+ double ra=norm(a.setup->hull.centre)+norm(a.setup->hull.half)+piece+margin,rb=norm(b.setup->hull.centre)+norm(b.setup->hull.half)+piece+margin;
+ each(a,[&](V p){found|=within(p-b.body.p,rb);each(b,[&](V q){found|=within(p-q,2*piece+margin);});});
+ each(b,[&](V q){found|=within(q-a.body.p,ra);});
+ return found;
+}
+// A contact of metal needs finer steps than a drive. Only the car in contact takes them, with those it can touch:
+// the others go on in the usual step, as they would with nobody in trouble.
 void World::step(double h){
- if(impact_window>0 && h>contact_h*(1+1e-9)){
-  int count=int(std::ceil(h/contact_h));double base=clock.step;clock.step=h/count;
-  for(int i=0;i<count;i++)step(clock.step);
-  clock.step=base;return;
- }
- impact_window=std::max(0.,impact_window-h);
- fine_window=std::max(0.,fine_window-h);if(impact_window<=0)contact_h=contact_step;
- for(auto& patch:patches)patch.live=false;
  flow_time-=h;
  if(flow_time<=0){air_field();flow_time+=.010;}
- for(auto& a:cars)if(a.active){
+ auto fine=[h](const Car& c){return c.active && c.impact_window>0 && h>c.contact_h*(1+1e-9);};
+ bool any=false;for(auto& c:cars){c.party=0;any|=fine(c);}
+ if(any){
+  const int n=int(cars.size());
+  for(int i=0;i<n;i++)if(fine(cars[i])){
+   if(cars[i].party)continue;
+   cars[i].party=i+1;
+   for(bool grown=true;grown;){grown=false;
+    for(auto& b:cars)if(b.active && b.party!=i+1)
+     for(auto& a:cars)if(a.party==i+1 && near(a,b)){b.party=i+1;grown=true;break;}}
+  }
+  for(int i=0;i<n;i++)if(cars[i].party==i+1)step(h,i+1);
+ }
+ step(h,0);
+}
+void World::step(double h,int party){
+ double finest=h;bool any=false;
+ for(auto& c:cars){c.stepping=c.active && c.party==party;
+  if(c.stepping){any=true;if(c.impact_window>0)finest=std::min(finest,c.contact_h);}}
+ if(!any)return;
+ if(h>finest*(1+1e-9)){
+  int count=int(std::ceil(h/finest));double base=clock.step;clock.step=h/count;
+  for(int i=0;i<count;i++)step(clock.step,party);
+  clock.step=base;return;
+ }
+ for(auto& c:cars)if(c.stepping){
+  c.impact_window=std::max(0.,c.impact_window-h);
+  c.fine_window=std::max(0.,c.fine_window-h);if(c.impact_window<=0)c.contact_h=contact_step;
+ }
+ for(auto& patch:patches)if(cars[patch.a].stepping)patch.live=false;
+ for(auto& a:cars)if(a.stepping){
   a.door_force[0]=a.door_force[1]={};a.shell_elastic=a.rail_elastic=0;a.before_w=a.body.w;a.before_v=a.body.v;a.struck=false;
   a.road=track->project(a.origin(),a.road);
   bool seat_load=!track->stations.empty() && a.road.near_rail();
@@ -473,10 +506,10 @@ void World::step(double h){
   V before=a.body.v;contacts(a);a.acceleration+=(a.body.v-before)/h;
   if(seat_load)finish_seats(a,h);
  }
- for(auto& a:cars)if(a.active && (a.loose_wheels || !a.debris.empty() || (a.motor.im && !a.motor_supported())))loose_contacts(a);
+ for(auto& a:cars)if(a.stepping && (a.loose_wheels || !a.debris.empty() || (a.motor.im && !a.motor_supported())))loose_contacts(a);
  for(std::size_t i=0;i<cars.size();i++)for(std::size_t j=i+1;j<cars.size();j++){
   auto& a=cars[i];auto& b=cars[j];V delta=a.body.p-b.body.p;
-  if(!a.active||!b.active)continue;
+  if(!a.stepping||!b.stepping)continue;
   if(dot(delta,delta)>32){if(a.loose_wheels||b.loose_wheels)wheel_pairs(a,b);continue;}
   wheel_pairs(a,b);
   auto A=a.hull(),B=b.hull();V n;double depth;
@@ -486,7 +519,7 @@ void World::step(double h){
  }
  if(!tread_contacts.empty())release_treads();
  patches.erase(std::remove_if(patches.begin(),patches.end(),[](const CollisionPatch& p){return !p.live;}),patches.end());
- for(auto& c:cars)if(c.active && c.struck)c.shock(h);
+ for(auto& c:cars)if(c.stepping && c.struck)c.shock(h);
 }
 extern "C" {
 World* world_new(const double* data,int n,double h){

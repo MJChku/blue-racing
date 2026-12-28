@@ -3,6 +3,7 @@
 Nothing here stores a performance number. `spec` works the car out from the parts that are fitted, their data, and how the adjusters and screws stand.
 """
 import math
+import engine
 import numpy as np
 from parts import BOOK,threads
 from parts.tables import *
@@ -10,11 +11,11 @@ from parts import geometry as geo
 from parts.materials import MATERIALS,coil_rate,torsion_rate,blade_rate,shear
 from damage import Damage,FLANGE,MOST_DENTS,BREAK_ANGLE,kind_of,section
 import engine, statics, paint
-from parts import shells
+from parts import shells,air
 from workshop import Workshop
 from internals import Internals,RIDES,rider,BASE_RPM
 import internals
-from slack import HALF,PULL,Slack
+from slack import HALF,Slack
 from parts.internals import VALVES
 
 def planes(name):
@@ -24,6 +25,10 @@ def cluster(ids):
     """A set of screws side by side: ids, whether they are lock nuts, stress area m^2 and fatigue limit Pa."""
     s=SCREWS[ids[0]];return ids,s['part']==s['onto'] and s['head']=='nut',threads.stress_area(s['diameter'],s['pitch']),threads.endurance(s['diameter'],s['grade'])
 CLUSTERS={j:[cluster(ids) for ids in c.values()] for j,c in JOINED.items()}
+# How fast the friction of a tyre falls with its load, as a power. Published: .16 for a fitted 205/60 R 15 (pDy1 1.028, pDy2 -.168),
+# .18 for the example in Milliken, Race Car Vehicle Dynamics (1.10 at 4 kN, .97 at 8 kN).
+LOAD_SENS=.16
+APART={'aero.2','aero.3','aero.15'}         # joints of the engine that stand for two parts side by side
 SHAFTS=[f'shaft.{i}' for i in range(4)];GEARS=[f'gear.{g}' for g in range(1,8)]
 GEAR_LIFE=60*3600.                       # s of driving until the teeth are pitted, the usual overhaul interval of a race gearbox (estimate)
 HELD=.02                                 # share of its clamp with which a seal holds the weight of the fluid over it
@@ -377,6 +382,11 @@ class Assembly(Damage,Workshop,Internals,Slack):
             if not(peak>0 or slip>0):continue
             told=len(row)>5;pins=planes(name);grip=STATIC_FRICTION*pins;most=slip
             low,high,shear=row[3:6] if told else (0.,0. if pins>1 else peak,peak);shear=abs(shear)
+            # Two mirrors, or two dive planes, share a joint of the engine but not their screws: each carries its own part of the load,
+            # and what slips is the one that sits loosest.
+            apart=name in APART;fast=lambda ids:sum(self.screws[i][1] for i in ids)/sum(CLAMP[i] for i in ids)
+            if apart:
+                on=[c[0] for c in CLUSTERS[name] if any(self.holds(i) for i in c[0])];low,high,shear=(x/max(1,len(on)) for x in (low,high,shear));loosest=min(map(fast,on),default=0.)
             for ids,nut,area,limit in sorted(CLUSTERS[name],key=lambda c:c[1]):
                 held=[i for i in ids if self.holds(i)];n=len(held)
                 if not n:continue
@@ -386,7 +396,7 @@ class Assembly(Damage,Workshop,Internals,Slack):
                     side=shear if told or slip>0 else min(shear,grip*sum(CLAMP[i] for i in ids))
                     slides=side>grip*max(0.,faces if told else clamp)*(1+1e-6) or high>0>=faces
                     # Faces that slide move by the hole clearance with each shake of the car.
-                    move=slip if slip>0 else CLEARANCE*SHAKE*seconds*slides
+                    move=(slip if not apart or slides or fast(ids)<=loosest+1e-9 else 0.) if slip>0 else CLEARANCE*SHAKE*seconds*slides
                     if self.env and slides and clamp<LOOSE*sum(CLAMP[i] for i in ids):move=max(move,self.jolt(SCREWS[ids[0]]['onto'])*seconds)      # nothing holds it still between the peaks
                     most=max(most,move)
                     # Swing of the bolt load, and shear once the bolts bear on their holes. A tenth of the limit does nothing.
@@ -431,7 +441,7 @@ class Assembly(Damage,Workshop,Internals,Slack):
 
 # ---------- the physical car ----------
 GLASS={'window','windscreen','rear_window'}
-ROUGH=[i for i in PARTS if kind_of(i) in('mirror','wheel_arch','headlight','rear_lights','roof','front_clam','rear_clam','door','arch','fin')]      # their damage only roughens the flow
+WING=('wing','gurney','endplate.l','endplate.r')
 # Brake torque of the standard engine at .8 bar (a design curve, peak 390 kW).
 CURVE=((1000,300),(2000,380),(3250,440),(4500,490),(6000,540),(7500,496),(9000,410),(9800,300))
 FRICTION_=(16.,.0024,1.5e-7)             # constant, per rpm, per rpm^2 (estimate for a 4 litre V8)
@@ -487,7 +497,7 @@ class Spec:
     def build(self):
         self.masses()
         for f in (self.suspension,self.tyres,self.aero,self.engine,self.drivetrain,self.brakes,self.electronics):f()
-        rows=self.a.seals();self.out.update(seal_n=[float(len(rows))],seals=sum(rows,[])+[0.]*(168-7*len(rows)),panel_pull=[PULL.get(i,0.) for i in range(16)])
+        rows=self.a.seals();self.out.update(seal_n=[float(len(rows))],seals=sum(rows,[])+[0.]*(168-7*len(rows)))
         return self.out
     def masses(self):
         a,v,o=self.a,self.v,self.out;groups={}
@@ -495,7 +505,7 @@ class Spec:
             if not a.on[i]:continue
             size,c=BOOK.box[i];b=p['body'].split('.');key='chassis' if b[0] in ('chassis','coil') else p['body']
             if i=='battery':c=[c[0],c[1],c[2]+v['battery_place']*1e-3]
-            if i.startswith('wing') or i in ('gurney','endplate.l','endplate.r'):c=[c[0],c[1]+v['wing_height']*5e-4,c[2]+v['wing_setback']*1e-3]
+            c=self.place(i)if i in WING or i.startswith('wing_post') else c
             if i=='driver_seat':c=[c[0],c[1],c[2]+v['seat_slide']*1e-3]
             # With all its screws out a part lies loose, and has slid back and down a little (the distance is an estimate).
             if key=='chassis' and MOUNTS[i] and not any(map(a.holds,MOUNTS[i])):c=[c[0],c[1]-.02,c[2]-.04]
@@ -503,16 +513,17 @@ class Spec:
         ch=groups.setdefault('chassis',[])
         self.oil=.87*a.oil_litres();self.water=v['coolant']*1.05*a.tight('water')*a.sealed('water')*max(0.,1-3*a.hurt('radiator')) if a.on['radiator'] else 0.
         self.gear_oil=v['gear_oil']*.88*a.tight('gear_oil')*max(0.,1-3*a.hurt('gear_case')) if a.on['gear_case'] else 0.       # a cracked case leaks
-        ch+=[(self.oil,[0,.17,-.79],[.3,.05,.45]),(self.water,[0,.22,.7],[.4,.2,2.6]),(self.gear_oil,[0,.17,-1.38],[.25,.05,.4]),((v['brake_fluid_front']+v['brake_fluid_rear'])*1.05e-3,[.08,.45,1.6],[.1,.1,.1])]
+        ch+=[(self.oil,[0,.17,-.79],[.3,.05,.45]),(self.water,[0,.22,.7],[.4,.2,2.6]),(self.gear_oil,[0,.17,-1.38],[.25,.05,.4]),((v['brake_fluid_front']+v['brake_fluid_rear'])*1.05e-3,[.26,.45,1.6],[.1,.1,.1])]
         m,c,I=balance(ch);o.update(mass=[m],com=c,inertia=I)
         litres=min(v['fuel'],self.data('fuel_tank','size',0.));o['fuel']=[litres*.745];o['tank_pos']=[0,.14+.0021*litres,-.36]
-        o['driver_mass']=[80.];o['driver_pos']=[0,.42,.42+v['seat_slide']*1e-3]
-        o['hull']=[-1.10,.055,-2.02+.30*a.hurt('crash_rear'),1.10,1.10,2.33-.30*a.hurt('crash_front')]      # a folded crash box leaves the car shorter
+        o['driver_mass']=[80.];o['driver_pos']=[*geo.DRIVER[:2],geo.DRIVER[2]+v['seat_slide']*1e-3]
+        o['hull']=[-geo.HALF_BODY,geo.FLOOR,geo.TAIL+.30*a.hurt('crash_rear'),geo.HALF_BODY,geo.ROOF,geo.NOSE-.30*a.hurt('crash_front')]      # a folded crash box leaves the car shorter
         o['torsion']=[self.data('tub','torsion',1e5)*(1-.7*a.hurt('tub'))*(1-.25*a.hurt('subframe_front')-.25*a.hurt('subframe_rear')-.15*a.hurt('roof'))*(.5+.25*a.joint('subframe.0')[0]+.25*a.joint('subframe.1')[0])]
         for n in ('upright_mass','wheel_mass','wheel_spin_inertia','wheel_diam_inertia','upright_com','upright_inertia','link_mass'):o[n]=[]
         for i,(x,s) in enumerate(((0,'r'),(3,'l'))):o['hull'][x]+=(2*i-1)*max(self.data('arch.'+a+s,'wide',0.) for a in 'fr')
+        h=o['hull'];o['outline']=[c for x,z in geo.OUTLINE for c in (x*min(h[3],-h[0])/geo.HALF_BODY,z*(h[5]/geo.NOSE if z>0 else h[2]/geo.TAIL))]
         for k in range(4):
-            g=groups.get(f'upright.{k}') or [(1.,[.9*(1-2*(k%2)),.343,1.4 if k<2 else -1.4],[.1,.3,.1])]
+            g=groups.get(f'upright.{k}') or [(1.,[(geo.HALF_TRACK[k//2]-.08)*(1-2*(k%2)),.343,1.4 if k<2 else -1.4],[.1,.3,.1])]
             m,c,I=balance(g);o['upright_mass'].append(m);o['upright_com']+=c;o['upright_inertia']+=I[:3]
             c=CORNERS[k];o['link_mass']+=[max(.05,self.mass(f'{l}.{c}')) for l in geo.LINK]
             # Rotating masses: thin rings and discs at their own radii, k^2 = (r1^2 + r2^2) / 2.
@@ -573,8 +584,8 @@ class Spec:
                 d=lambda x:self.data('arb_blade.'+c,x);arm=d('arm')-.018*(v['arb_hole.'+c]-2);arms.append(arm)
                 soft+=1/blade_rate(d('thick'),d('wide'),arm,v['arb_blade.'+c]/8*math.pi/2)
             rate=0. if soft==math.inf else 1/(arms[0]*arms[1]/twist+soft)
-            # Bar stiffness acts at the drop links, .62 m from the centre line on the lower arms. The spec wants the equal-work rate at the coilovers.
-            inner,outer,_,top,bottom,f=geo.corner(2*j);ratio=(.62-inner[0][0])/(outer[0][0]-inner[0][0])/(f*(top[1]-bottom[1])/math.dist(top,bottom))
+            # Bar stiffness acts at the drop links on the lower arms. The spec wants the equal-work rate at the coilovers.
+            inner,outer,_,top,bottom,f=geo.corner(2*j);ratio=(geo.ARB_LINK-inner[0][0])/(outer[0][0]-inner[0][0])/(f*(top[1]-bottom[1])/math.dist(top,bottom))
             # Each turn moves a left and a right handed M8 thread.
             o['arb_rate'].append(rate*ratio**2);o['arb_preload'].append((v['arb_link.'+l]-v['arb_link.'+r])*2*1.25e-3/ratio)
         pinion=self.data('rack','travel',.0085)/.0085
@@ -594,61 +605,25 @@ class Spec:
             hub=self.data('upright.'+c,'stiff',.5)
             h=a.harm.get('rim.'+c,{});bad=0. if h.get('dent',0.)<=.004 and h.get('amount',0.)<=h.get('dent',0.)/FLANGE+.001 else a.hurt('rim.'+c);flat=a.harm.get(t,{}).get('kind')=='burst';p=v['pressure.'+c]*1e5*a.firm('valve.%d'%k,HELD)*max(0.,1-1.2*bad);      # a bent rim does not seal, but a dent up to 4 mm does, as in the engine
             T=v['blanket.'+c]
-            row=(.3560 if front else .3570,wide,d('mu')*size**.09,.09,(19. if front else 23.5)*d('stiff')*support*(.9+.1*hub),(25. if front else 28.)*d('stiff'),p,(88e3 if front else 104e3)+3.*p*wide,
+            row=(.3560 if front else .3570,wide,d('mu'),LOAD_SENS,(19. if front else 23.5)*d('stiff')*support*(.9+.1*hub),(25. if front else 28.)*d('stiff'),p,(88e3 if front else 104e3)+3.*p*wide,
                  d('best'),d('width'),T,1.9e-11*d('wear'),(d('tread') if 'tread' in VARIANT[t,a.variant[t]]['data'] else .005)*(1-a.worn[t]),
                  (p+P0)*math.pi*(.343**2-.254**2)*wide*.8/(287*293),abs(v['balance.'+c]-40)*1e-3*.245+20*.004*bad,float(flat)) if on else \
                 (.3560 if front else .3570,rim,1.2,0.,20.,20.,0.,4e5,20.,60.,20.,0.,.005,.02,.02,1.)      # nothing on the rim: the same as a burst tyre
             for n,x in zip(names,row):o['tyre_'+n].append(x)
             o['tyre_flat_marks'].extend(a.tread_marks[t] if on and t in a.tread_marks else [0.]*48)
     def aero(self):
-        a,v,o=self.a,self.v,self.out;on=a.on;L,D,S,Gd=[0.]*16,[0.]*16,[0.]*16,[0.]*16;pos=[[0,.5,0] for _ in range(16)];m=[0.]*16
-        # Downforce area is positive, m^2, stated at design height; close to the ground a surface gains (McCormick's image-vortex factor,
-        # span 1.5 m), so the free-air value in the spec is smaller. Values are design estimates for this body.
-        near=lambda h,g:1+g*(1-(16*h/1.5)**2/(1+(16*h/1.5)**2))
-        def put(i,part,p,down,drag,side=0.,ground=0.):
-            pos[i]=p;ok=part is None or on[part]
-            h=a.hurt(part) if part else 0.;down*=1-h;drag=drag*(1+.8*h)+.006*h                    # torn edges stall and drag
-            L[i],D[i],S[i],Gd[i]=(down/near(p[1],ground),drag,side,ground) if ok else (0.,0.,0.,0.);m[i]=self.mass(part) if part else 0.
-        q=lambda p,n:self.data(p,n,0.)
-        arch=lambda c:self.data('arch.'+c,'area',0.)*self.whole('arch.'+c)*shells.LOCAL      # wide arches meet the wind like the body they grow out of
-        holes=sum(.035 for p in ('front_clam','rear_clam','door.l','door.r') if not on[p])+sum(.02 for p in ('windscreen','window.l','window.r','rear_window','roof') if not on[p])
-        holes+=.06*(not on['floor'])+.03*(not on['diffuser'])+.02*(not on['splitter'])           # bare tubes and brackets under the car; a flat floor saves about that much (Hucho, estimates)
-        holes+=.02*(a.hurt('windscreen')+a.hurt('rear_window')+a.hurt('window.l')+a.hurt('window.r'))+.004*sum(a.hurt(p) for p in ROUGH);tape=v['radiator_tape']/100
-        duct=sum((q('brake_duct.'+c,'flow') if on['brake_duct.'+c] else 1.)*v['duct_shutter.'+c]/4-1 for c in CORNERS)*.0022
-        cool=(q('radiator','area')-1)*.018+(q('oil_cooler','area')-1)*.006+sum(q(f'intercooler.{s}','cool')-1 for s in 'lr')*.004-.022*tape
-        gap=.015*(1-a.firm('shell'))+.006*(1-a.firm('trim'))+.004*(1-a.firm('lights'))
-        put(0,None,[0,.48,.05],-.10,.515+holes+duct+cool+gap+q('roof','drag'),1.75)
-        reach=1+.09*(v['splitter_reach']-2);put(1,'splitter',[0,.075,2.27+.01*(v['splitter_reach']-2)],.17*q('splitter','lift')*reach,.022*q('splitter','drag')*reach,ground=1.)
-        for i,(s,g) in enumerate((('l',1),('r',-1))):
-            down=drag=0.;n=0
-            for e in ('lower','upper'):
-                id=f'canard_{e}.{s}'
-                if on[id]:t,size=v[f'canard_angle_{e}.{s}'],q(id,'size');down+=.0014*t*size*self.whole(id);drag+=.00004*t*t*size;n+=self.mass(id)
-            put(2+i,None,[1.0*g,.32,1.92],down,drag);m[2+i]=n
-        put(4,'vents',[0,.74,1.72],.05*q('vents','lift'),.008*q('vents','drag'))
-        put(5,'floor',[0,.06,-.10],.17,.024,ground=1.)
-        ang=v['diffuser_angle'];stall=max(0.,ang-11)      # flow separates past about 11 degrees
-        put(6,'diffuser',[0,.13,-1.86],.19*q('diffuser','lift')*(1+.07*(ang-9)-.05*stall**1.5),.024*q('diffuser','drag')*(1+.06*(ang-9)+.02*stall**2),ground=1.)
-        wing=on['wing'] and (on['wing_post.l'] or on['wing_post.r']);t=v['wing_angle'];h=v['wing_height']*1e-3;z=[0,1.20+h,-1.95+v['wing_setback']*1e-3]
-        # Finite wing: endplates raise the effective aspect ratio (Prandtl lifting line).
-        area=q('wing','span')*q('wing','chord') if wing else 0.;plates=sum(q('endplate.'+s,'gain')*self.whole('endplate.'+s)*a.firm('endplate.'+s) for s in 'lr')/2
-        aspect=(q('wing','span')/q('wing','chord')*(1+.35*plates)) if wing else 1.
-        t-=6*(a.hurt('wing_post.l')+a.hurt('wing_post.r'))/2       # bent posts let the wing lean back
-        cl=(.35+.052*t)*aspect/(aspect+2)*1.42*(1+1.2*h);cl=min(cl,1.55)
-        put(7,'wing',z,area*cl,area*(.030+cl*cl/(math.pi*aspect*.85))+.004*plates,.06)
-        m[7]+=sum(self.mass(p) for p in ('wing_post.l','wing_post.r','endplate.l','endplate.r'))
-        flap=q('gurney','height') if wing else 0.;put(8,'gurney',[0,z[1]+.02,z[2]-.14],4.2*flap,1.1*flap)
-        for i,(s,g) in enumerate((('l',1),('r',-1))):put(9+i,'skirt.'+s,[1.05*g,.07,0.],.034*clip((60-q('skirt.'+s,'seal')*v['skirt_gap.'+s])/26,0.,1.6),q('skirt.'+s,'drag'),ground=1.)
-        # A wider tyre shows more of itself below the nose: 13 cm of it, at the drag coefficient .6 of a wheel in the open (Katz).
-        tread=sum((self.size(c)-1)*shells.STANDARD_TYRE['f']*.13*.6 for c in ('fl','fr') if on['tyre.'+c])
-        put(11,'front_clam',[0,.60,1.65],.03+q('front_clam','lift'),.012+q('front_clam','drag')+q('front_clam','edge')+arch('fl')+arch('fr')+tread)
-        # What stands on the tail pushes it sideways where it stands. The middle of these forces lies further back with a long tail.
-        behind=sum(max(0.,arch(b)-(1-shells.SHADOW)*min(arch(b),arch(f))) for f,b in (('fl','rl'),('fr','rr')));side=[(.02,.85,-1.30),(q('rear_clam','side'),.60,-2.05),(q('fin','side')*self.whole('fin'),1.20,-1.15)];whole=sum(x[0] for x in side)
-        put(12,'rear_clam',[0,sum(x[0]*x[1] for x in side)/whole,sum(x[0]*x[2] for x in side)/whole],.02,.014+q('rear_clam','drag')+q('rear_clam','edge')+q('fin','drag')+behind,whole-.02)
-        for n,i in ((11,('arch.fl','arch.fr')),(12,('arch.rl','arch.rr','fin'))):m[n]+=sum(map(self.mass,i))
-        for i,(s,g) in enumerate((('l',1),('r',-1))):put(13+i,'door.'+s,[1.05*g,.55,.07],0.,.006+q('door.'+s,'edge'),.12)
-        n=sum(on['mirror.'+s] for s in 'lr');put(15,None,[.99*(on['mirror.l']-on['mirror.r'])/max(n,1),.92,.33],0.,q('mirror.l','drag')+q('mirror.r','drag'));m[15]=self.mass('mirror.l')+self.mass('mirror.r')
-        o.update(aero_n=[16.],aero_pos=sum(pos,[]),aero_lift=L,aero_drag=D,aero_side=S,aero_ground=Gd,aero_joint=[float(i) for i in range(16)],aero_mass=m)
+        """What the wind can take away, and the shape it meets. The forces are the engine's (physics/panel.hpp)."""
+        a=self.a;pos,mass=[],[]
+        for p in air.PARTS:
+            ids=[i for i in ((p,) if isinstance(p,str) else p or ()) if a.on[i]];m=[self.mass(i) for i in ids];w=sum(m);mass.append(w)
+            places=[self.place(i) for i in ids] or [BOOK.box[p if isinstance(p,str) else p[0]][1] if p else [0.,.5,0.]];weigh=m if w>0 else [1.]*len(places)
+            pos+=[sum(x*c[j] for x,c in zip(weigh,places))/sum(weigh) for j in range(3)]
+        rows=air.pieces(a,[self.out['tyre_width'][k] if a.on['tyre.'+c] else 0. for k,c in enumerate(CORNERS)])
+        self.out.update(aero_n=[16.],aero_pos=pos,aero_joint=[float(i) for i in range(16)],aero_mass=mass,air_n=[float(len(rows))],air=sum(rows,[])+[0.]*(1840-23*len(rows)))
+    def place(self,i):
+        """Mass centre of a part with what its adjusters did."""
+        c=BOOK.box[i][1];v=self.v
+        return [c[0],c[1]+v['wing_height']*(1e-3 if i in WING else 5e-4),c[2]+v['wing_setback']*1e-3] if i in WING or i.startswith('wing_post') else c
     def cylinder(self,n):
         """What cylinder n makes at each speed of BASE_RPM as a share of the standard one, its compression ratio, and the laws' answer in full."""
         a,v=self.a,self.v;s='l' if n%2 else 'r'
@@ -740,7 +715,7 @@ class Spec:
         o['shaft_rate'],o['shaft_strength']=[],[]
         for s in 'lr':
             d=lambda n:self.data('drive_shaft.'+s,n);r=d('r');J=math.pi/2*r**4;m=d('material')
-            tau={'chromoly':760e6,'titanium':550e6}[m]          # hardened shear strength
+            tau={'chromoly':760e6,'titanium':550e6}[m]          # hardened shear strength: published breaking torques of hardened CV joint shafts made from 24 mm bar, about 2100 N m (US 7438771), give 770 MPa
             o['shaft_rate'].append(shear(m)*J/d('length')*(a.on['drive_shaft.'+s]));o['shaft_strength'].append(tau*J/r*(a.on['drive_shaft.'+s]))
         faces=q('diff_plates','plates');oil=q('gear_oil_type','viscous',1.)
         # Preload: a disc spring of 5.2 kN/mm on the plate stack, friction .10, mean radius 38 mm.
@@ -897,6 +872,16 @@ def rated_output(s):
             if r<peak<q:power=max(power,peak*(t+slope*(peak-r)))
     return max(0.,power*math.pi/30e3),max(0.,max(torque))
 
+AIR={}
+SETS_AIR=('air_n','air','com','mass','fuel','hull','wheel_pos','link_len','spring_rate','spring_rise','spring_free','spring_seat','tyre_radius','tyre_pressure','bump_rate')
+def in_the_wind(s,stands=True):
+    """Drag and downforce at 250 km/h on the springs, measured in the engine and kept for the same shape and stance.
+    A car that cannot stand on its wheels is held at its design height."""
+    key=tuple(tuple(np.ravel(s[k])) for k in SETS_AIR if k in s)+(stands,)
+    if key not in AIR:
+        if len(AIR)>60:AIR.clear()
+        AIR[key]=engine.air_areas(s,250/3.6,springs=stands)
+    return AIR[key]
 def inspect(self,*,spec=None,joints=None):
     """What a mechanic would find: faults, and the measured set-up sheet. `ready` is false when the car cannot roll, steer or run."""
     stop,warn=[],[];name=lambda i:PARTS[i]['name']
@@ -931,7 +916,7 @@ def inspect(self,*,spec=None,joints=None):
     sheet={}
     for i in ('steering_column','rack'):
         if j[{'steering_column':'column.0','rack':'rack.0'}[i]][3]<=0 and self.on[i]:stop.append(dict(level='stop',part=i,text='The steering is not connected'))
-    weak=self.unsupported(s,j);stop+=weak
+    weak=self.unsupported(s,j);stop+=weak;stands=not stop
     try:sheet=statics.measure(s,j)
     except (ValueError,np.linalg.LinAlgError) as e:
         if not weak:stop.append(dict(level='stop',part=None,text=str(e)))
@@ -940,7 +925,7 @@ def inspect(self,*,spec=None,joints=None):
     if give<need:warn.append(dict(level='warn',part='alternator',text=f'The alternator gives {give:.0f} A and the car uses {need:.0f} A. The battery lasts {minutes:.0f} minutes'))
     for k,c in enumerate(CORNERS):
         # The outer face of the tyre against the edge of the arch, both measured from the middle of the car.
-        front=k<2;clam='front_clam' if front else 'rear_clam';over=geo.HALF_TRACK+self.set['spacer.'+c]*1e-3+s['tyre_width'][k]/2-shells.LIMIT['front' if front else 'rear']
+        front=k<2;clam='front_clam' if front else 'rear_clam';over=geo.HALF_TRACK[k//2]+self.set['spacer.'+c]*1e-3+s['tyre_width'][k]/2-shells.LIMIT['front' if front else 'rear']
         if self.on['arch.'+c]:over-=self.now('arch.'+c)['wide']
         if self.on[clam] and self.on['tyre.'+c] and self.on['rim.'+c] and over>1e-6:
             stop.append(dict(level='stop',part='arch.'+c,text=f"The {geo_place(c)} tyre stands {over*1000:.0f} mm too far out and cuts into its arch. Fit the wide arch, a thinner spacer or a narrower rim"))
@@ -958,9 +943,9 @@ def inspect(self,*,spec=None,joints=None):
     for k,c in enumerate(CORNERS):
         if s['brake_air'][k]>.05:warn.append(dict(level='warn',part='caliper.'+c,text=f"Air in the {geo_place(c)} brake"))
     share,_=brake_share(s);kw,torque=rated_output(s);q=.5*1.2*(250/3.6)**2
-    h=s['aero_pos'][1::3];down=[l*(1+g*(1-(16*y/1.5)**2/(1+(16*y/1.5)**2))) for l,g,y in zip(s['aero_lift'],s['aero_ground'],h)];z=s['aero_pos'][2::3];front=sum(d*(1.4+p)/2.8 for d,p in zip(down,z))
-    sheet.update(battery_minutes=minutes,brake_front=share,power_kw=kw,torque_nm=torque,downforce_250=[q*front,q*(sum(down)-front)],drag_area=sum(s['aero_drag']),
-                 gear_speed=[s['limiter'][0]*math.pi/30/(r*s['final'][0])*.343*3.6 if r and s['final'][0] else 0. for r in s['ratio'][1:8]],fuel_litres=s['fuel'][0]/.745)
+    air=in_the_wind(s,stands)
+    sheet.update(battery_minutes=minutes,brake_front=share,power_kw=kw,torque_nm=torque,downforce_250=[q*air['down']*air['front'],q*air['down']*(1-air['front'])],drag_area=air['drag'],
+                 gear_speed=[s['limiter'][0]*math.pi/30/(r*s['final'][0])*.343*3.6 if r and s['final'][0] else 0. for r in s['ratio'][1:8]],fuel_litres=s['fuel'][0]/.745,wing_area=float(air['panels'][7:9,1].sum()))
     sheet={k:[round(x,4) for x in v] if isinstance(v,list) else round(float(v),4) for k,v in sheet.items()}
     # Force limits shown for the selected screw's entire joint, in newtons.
     sheet['joint_forces']={name:row[4:] for name,row in j.items() if len(row)==6}

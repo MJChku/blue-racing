@@ -176,7 +176,7 @@ def isolated():
     s.update(fuel=0., driver_mass=0., engine_mass=0., crank_inertia=0., gear_inertia=0.,
              torque_nm=[0.]*16, engine_friction=[0.]*3, ratio=[0.]*8, idle=0., clutch_torque=0.,
              shaft_rate=[0.,0.], diff_preload=0., diff_viscous=0., link_mass=[0.]*20,
-             aero_n=0, abs_on=0., tc_on=0., esc_gain=0., wheel_offset=[0.]*4,
+             aero_n=0,air_n=0, abs_on=0., tc_on=0., esc_gain=0., wheel_offset=[0.]*4,
              upright_com=list(s['wheel_pos']), wheel_toe=[0.]*4, wheel_camber=[0.]*4)
     return s
 
@@ -202,13 +202,13 @@ def driving():
     effective = mass+(sum(s['wheel_spin_inertia'])+s['crank_inertia']*gear**2+
                       s['gear_inertia']*s['final']**2)/r**2
     q = .5*1.2*v*v
-    net = torque*gear*s['drive_efficiency']/r-q*sum(s['aero_drag'])-.012*mass*G
+    net = torque*gear*s['drive_efficiency']/r-q*api.air_areas(s)['drag']-.012*mass*G
     yield band('rolling acceleration', (b['velocity'][2]-a['velocity'][2])/.25,
                .85*net/effective, 1.15*net/effective, 'm/s²')
 
     s = reference()
     # Suppress aerodynamic work. Force ample to lock all corners, with ABS active.
-    s.update(aero_n=0,tyre_mu=[1.]*4,tyre_load_sens=[0.]*4,tyre_temp=[80.]*4)
+    s.update(aero_n=0,air_n=0,tyre_mu=[1.]*4,tyre_load_sens=[0.]*4,tyre_temp=[80.]*4)
     w = start(s,100/3.6)
     initial = w.car_state(0)
     w.car_input(0,[0,0,1])
@@ -235,7 +235,7 @@ def launch():
     # Integrate dv/a rather than borrowing advertised acceleration figures.
     # Upper tractive force follows rear normal load, including longitudinal
     # load transfer. Gear choice maximizes shaft torque inside the rev limit.
-    targets=np.array([100.,200.])/3.6
+    targets=np.array([100.,200.])/3.6;air=api.air_areas(s)
     predicted=[]
     for target in targets:
         times=[]
@@ -248,8 +248,8 @@ def launch():
                     torque=np.interp(rpm,s['torque_rpm'],s['torque_nm'])
                     drive.append(torque*gearing*s['drive_efficiency']/radius)
             q=.6*v*v
-            drag=q*sum(s['aero_drag'])+.012*mass*G
-            down=q*sum(s['aero_lift'])
+            drag=q*air['drag']+.012*mass*G
+            down=q*air['down']
             inertia=mass+sum(s['wheel_spin_inertia'])/radius**2
             a_power=(max(drive)-drag)/inertia
             a_grip=(mu*rear*(mass*G+down)-drag)/(inertia-mu*mass*cg[1]/wb)
@@ -274,6 +274,7 @@ def launch():
 
 def top_speed():
     s = reference()
+    air = api.air_areas(s)
     mass,_ = inventory(s)
     r = np.mean(np.reshape(s['wheel_pos'],(4,3))[2:,1])
     # Solve P_available(rpm(v)) = (drag + rolling resistance)*v in top gear.
@@ -284,7 +285,7 @@ def top_speed():
             t = np.interp(rpm,s['torque_rpm'],s['torque_nm']) if rpm <= s['limiter'] else 0.
             q = .6*v*v
             return t*rpm*math.pi/30*s['drive_efficiency']/(1+slip) - v*(
-                q*sum(s['aero_drag'])+crr*(mass*G+q*sum(s['aero_lift'])))
+                q*air['drag']+crr*(mass*G+q*air['down']))
         lo, hi = 60.,110.
         for _ in range(40):
             mid = (lo+hi)/2
@@ -311,7 +312,8 @@ def circle_track(radius):
 
 def skidpad():
     s = reference()
-    s.update(aero_n=0,tyre_load_sens=[0.]*4)
+    # Rear stiffness of the assembled car. With the softer one of the reference the tail hangs out 12 degrees and nothing is steady.
+    s.update(aero_n=0,air_n=0,tyre_load_sens=[0.]*4,tyre_cornering=[19.,19.,23.5,23.5])
     v = 20.
     w = start(s,v)
     mass,_ = inventory(s)
@@ -1291,8 +1293,8 @@ def antiroll():
 def strength():
     s=reference()
     # Design force from free-stream q and aero coefficients of the rear element.
-    i=2; velocity=40.
-    expected=.5*1.2*velocity**2*math.hypot(s['aero_drag'][i],s['aero_lift'][i])
+    i=2; velocity=40.;air=api.air_areas(s)['panels']
+    expected=.5*1.2*velocity**2*np.linalg.norm(air[i])
     w=start(s,velocity)
     joint=('aero',int(s['aero_joint'][i]))
     # Four vs three identical tension fasteners, same lever and preload per fastener.
@@ -1320,7 +1322,7 @@ def strength():
                 else:
                     wb=axle_z[0]-axle_z[1]
                     arm=axle_z[0]-s['aero_pos'][3*i+2]
-                    lift=.6*a['velocity'][2]**2*s['aero_lift'][i]
+                    lift=.6*a['velocity'][2]**2*air[i,1]
                     differences=[]
                     for _ in range(30):
                         intact.world_step(.01); trial.world_step(.01)
@@ -1360,6 +1362,41 @@ def reproducibility():
                  'same replay, independently mutable clone')
     w.world_assign(q)
     yield result('world assignment',w.car_state(0)==q.car_state(0),'compared all state fields','bit-identical after assignment')
+
+
+def ground_clearance():
+    """The floor pulls by its distance to the surface below it, on any slope and over crests and dips."""
+    from engine.reference import air,blunt,piece,wing
+    z=np.arange(600)*4.
+    bend=np.where(z<800,0,np.where(z<1100,(z-800)**2/1600,56.25+.375*(z-1100)))
+    shapes=dict(level=0*z,climb=.08*z,descent=-.08*z,crest=-bend,dip=bend)
+    s=reference();low=s['hull'][1];lift=[0,-math.cos(.12),-math.sin(.12)];ahead=[0,-math.sin(.12),math.cos(.12)]
+    floor=[piece(2,0,(0,low,1.55),(0,-1,0),(0,0,1),1.6,.9,share=0),piece(2,0,(0,low,0),(0,-1,0),(0,0,1),1.6,2.2,share=0),piece(2,0,(0,low+.06,-1.6),lift,ahead,1.6,1.,extra=5,share=0)]
+    s.update(air([blunt(0,(0,.47,.05),.6),wing(1,(0,.4,1.57),.3),wing(2,(0,.91,-1.61),.3),*floor]))
+    share={};total={}
+    for name,h in shapes.items():
+        surface=lambda x:np.interp(x,z,h)
+        w=start(s,60.,np.column_stack([z*0,z,h,z*0,z*0]),660.)
+        got=[]
+        for n in range(1300):
+            a=w.car_state(0)
+            w.car_input(0,[0,float(np.clip(.3+.3*(60-a['velocity'][2]),0,1)),0]);w.world_step(.004);a=w.car_state(0)
+            if not 870<a['position'][2]<1000: continue
+            R=vector(a['quaternion']);p=np.array(a['position']);gap=[]
+            for x in (1.395,-1.395):
+                under=p+R@np.array([0,low,x]);gap.append((under[1]-surface(under[2]))/math.hypot(1,np.gradient(h,z)[int(under[2]//4)]))
+            q=.5*1.2*a['velocity'][2]**2;got.append((*(np.array(a['axle_downforce'])/q),*gap))
+        got=np.mean(got,0);share[name]=got[0]/(got[0]+got[1]);total[name]=got[0]+got[1]
+        # On blocks over the belt of the tunnel, at the clearances that the car had there.
+        still=api.air_areas(s,60.,heights=got[2:4])
+        if name in ('level','climb','descent'):
+            yield band(f'{name}: downforce against the tunnel at the same clearance',total[name]/still['down'],.98,1.02)
+            yield band(f'{name}: front share against the tunnel',share[name]-still['front'],-.01,.01)
+    yield band('front share, climb against level',share['climb']-share['level'],-.01,.01)
+    yield band('front share, descent against level',share['descent']-share['level'],-.01,.01)
+    for name in ('crest','dip'):yield band(f'front share, {name} against level',share[name]-share['level'],-.02,.02)
+    yield result('a crest and a dip move the front share in opposite ways',share['crest']>share['level']>share['dip'],
+                 str({k:(round(total[k],3),round(share[k],4)) for k in shapes}),'crest above level above dip')
 
 
 def budget():
@@ -1459,7 +1496,7 @@ def crash_attachments():
                 domega=np.linalg.norm(vector(after['quaternion'])@after['angular_velocity']-
                                       vector(before['quaternion'])@before['angular_velocity'])
                 vmax=max(np.linalg.norm(speed_world(a)) for a in (before,after))
-                aero=.6*(vmax+5)**2*(abs(s['aero_drag'][2])+abs(s['aero_lift'][2])+abs(s['aero_side'][2]))
+                aero=.6*(vmax+5)**2*(2*np.linalg.norm(api.air_areas(s)['panels'][2]))
                 required=max(required,mass*(dv-.4*domega)/DT-aero-mass*G)
             elif not observed:
                 approach=trial.car_joints(0)
@@ -1527,7 +1564,7 @@ def damage_location():
 
 def stock_airborne():
     s=reference()
-    s.update(fuel=0.,aero_n=0)
+    s.update(fuel=0.,aero_n=0,air_n=0)
     w=start(s,28.,straight_track(cliff=True),792)
     w.car_input(0,[.045,0,0]); flight=[]
     for _ in range(200):
@@ -1578,7 +1615,7 @@ def worker(conn,root,profile):
 
 
 def cases():
-    tasks=[(key,()) for key in ('budget','drift','top_speed','reproducibility','static','geometry','driving','launch',
+    tasks=[(key,()) for key in ('budget','ground_clearance','drift','top_speed','reproducibility','static','geometry','driving','launch',
                                 'slopes','airborne','coast','skidpad','recovery','throttle_slip','grip_peak',
                                 'joints_and_flat','wrong_link','hydraulics','coolant','antiroll','strength',
                                 'clamp','damage_location','crash_attachments','stock_airborne','contact_material','boost_response','rev_matching','ncap','rollover')]

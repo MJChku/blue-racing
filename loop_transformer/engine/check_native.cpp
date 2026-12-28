@@ -74,14 +74,18 @@ static void panel_inertia(Spec s){
  near(c.joints[J_aero].peak,1000,1e-9,"10 kg support at 100 m/s2");
  near(c.joints[J_aero+1].peak,2000,1e-9,"20 kg support at 100 m/s2");
 }
+// Square plates that face ahead. Their drag area by the law: 1.128 times the area at aspect ratio 1.
+constexpr double PLATE=1.128*.36;
+static void plates(Spec& s,int n){
+ s.aero_n[0]=s.air_n[0]=n;for(int i=0;i<n;i++){
+  const double row[23]={0,double(i),0,0,0,0,0,1,0,1,0,.6,.6,0,0,0,1,0,0,0,0,1,0};
+  std::copy(row,row+23,s.air+23*i);s.aero_joint[i]=i;}}
 static void panel_wrench(Spec spec){
- spec.aero_n[0]=2;spec.aero_mass[0]=spec.aero_mass[1]=0;
- for(int i=0;i<2;i++){spec.aero_ground[i]=spec.aero_lift[i]=spec.aero_side[i]=0;
-  spec.aero_drag[i]=.4;spec.aero_joint[i]=i;}
+ plates(spec,2);spec.aero_mass[0]=spec.aero_mass[1]=0;
  Car c(std::make_shared<Build>(spec));
- for(int i=0;i<2;i++)put(spec.aero_pos+3*i,c.cg+V{i?1.:-1.,0,0});
+ for(int i=0;i<2;i++){const V at=c.cg+V{i?1.:-1.,0,0};put(spec.aero_pos+3*i,at);put(spec.air+23*i+2,at);}
  Car full(std::make_shared<Build>(spec)),half=full;half.joints[J_aero+1].broken=true;
- full.body.v=half.body.v={0,0,30};double h=.0005,F=.5*1.2*900*.4;
+ full.body.v=half.body.v={0,0,30};double h=.0005,F=.5*1.2*900*PLATE;
  full.aero(h);half.aero(h);
  near((30-full.body.v.z)*full.body.mass/h,2*F,1e-8,"paired panel drag");
  near(norm(full.body.L),0,1e-13,"paired moments cancel");
@@ -100,25 +104,24 @@ static void sampled_wrench(const Spec& spec){
  }
 }
 static void panel_sample_changes(Spec spec){
- spec.aero_n[0]=1;spec.aero_joint[0]=0;spec.aero_mass[0]=10;spec.aero_drag[0]=.4;
- spec.aero_side[0]=spec.aero_lift[0]=spec.aero_ground[0]=0;
+ plates(spec,2);spec.air_n[0]=1;spec.air[1]=1;spec.aero_mass[1]=10;      // number 0 is the body itself, which cannot come loose
  Car c(std::make_shared<Build>(spec));double h=.0005;V flow{0,0,30};
  c.body.v=flow;c.aero_step(h);check(c.aero_age>0,"rigid panel held between flow samples");
- const double loose[]={1,.005,1e6,1e6};c.joint(J_aero,loose);
- c.joints[J_aero].breakaway=0;
+ const double loose[]={1,.005,1e6,1e6};c.joint(J_aero+1,loose);
+ c.joints[J_aero+1].breakaway=0;
  double previous=0;
  for(int tick=0;tick<3;tick++){
   c.body.v=flow;c.body.L={};c.body.sync();c.aero_step(h);
-  double travel=-c.panel_seat[0].position.z;
+  double travel=-c.panel_seat[1].position.z;
   check(travel>previous && travel<loose[1],"unseated panel advances each mechanics tick");
-  near(norm(c.body.v-flow),0,1e-10,"free transverse panel transmits zero force");
-  near(c.joints[J_aero].slip,travel,1e-12,"one sliding distance reported per tick");
+  near(c.body.v.z-flow.z,0,1e-10,"free transverse panel transmits zero force");
+  near(c.joints[J_aero+1].slip,travel,1e-7,"one sliding distance reported per tick");
   previous=travel;
  }
- const double tight[]={1,0,1e6,1e6};c.joint(J_aero,tight);
- c.body.v=flow;c.aero_step(h);
- near((flow.z-c.body.v.z)*c.body.mass/h,.5*1.2*900*.4,1e-8,"tightened panel carries full drag immediately");
- const double absent[]={0,0,0,0};c.joint(J_aero,absent);
+ const double tight[]={1,0,1e6,1e6};c.joint(J_aero+1,tight);
+ c.body.v=flow;c.body.L={};c.body.sync();c.aero_step(h);
+ near((flow.z-c.body.v.z)*c.body.mass/h,.5*1.2*900*PLATE,1e-8,"tightened panel carries full drag immediately");
+ const double absent[]={0,0,0,0};c.joint(J_aero+1,absent);
  c.body.v=flow;c.body.L={};c.body.sync();c.aero_step(h);
  near(norm(c.body.v-flow),0,1e-9,"removed panel carries zero drag immediately");
 }
@@ -286,7 +289,7 @@ int main(int argc,char** argv){
   check(bool(game.read(reinterpret_cast<char*>(joints),sizeof joints)),"installed joint fixture");}
  audit_inputs(s);audit_wake(s);audit_selector(s);audit_springs(s);
  if(argc==4){check(std::strcmp(argv[3],"rubbing")==0,"grid name");rubbing_grid(standard,joints,true);return 0;}
- if(argc==3){rim_sections();sliding_flank(standard);rubbing_grid(standard,joints,false);parked_beside_rail(standard);rail_stretch(standard,joints);
+ if(argc==3){rim_sections();sliding_flank(standard);rubbing_grid(standard,joints,false);parked_beside_rail(standard);crash_alone(standard);rail_stretch(standard,joints);
   rail_bracket_balance(standard,joints,100);rail_bracket_balance(standard,joints,180);}
  bracket_rates(standard);mount_pulse(standard);reverse_drive(standard);reverse_rail(standard,argc==3?joints:nullptr);
  free_remote(s);loose_obstacles(s);rotating_contacts(s);sliding_shell(s,pi);sliding_shell(s,.5*pi);

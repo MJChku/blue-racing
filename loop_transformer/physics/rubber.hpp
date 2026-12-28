@@ -49,6 +49,12 @@ inline BrushWeights brush_weights(double fraction,double moving){
  const double x=std::min(1.,fraction),u=1-x,uu=u*u,xx=moving*x*x;
  return {uu,xx*(1+2*u),uu*((2./3.)*u-.5),1.5*uu*xx};
 }
+// Share of the shear stiffness across the patch that is left when the casing twists under the
+// aligning moment. The bare foundation is proportional to load, and so is the patch length, so
+// C = C0 N/(1+(N/N1)^2) with its greatest value at the load N1. Unity at the reference load.
+inline double casing_twist(double load,double reference,double peak){
+ const double a=reference/peak,b=load/peak;return (1+a*a)/(1+b*b);
+}
 struct BrushResult {
     double force_x, force_y, moment_z; // N, N, N m, acting on the material
     double sliding_share, heat_rate;   // sliding fraction of patch length, W

@@ -75,12 +75,17 @@ export class Track{
   return this.base+mix(mix(g[j*w+i],g[j*w+i+1],a),mix(g[(j+1)*w+i],g[(j+1)*w+i+1],a),b)/50
  }
  // Distance to the nearest centre line point within reach, and its height.
- nearest(x,z,reach=90){
+ // near: a station close by, if the caller knows one; then only its neighbours are looked at.
+ nearest(x,z,reach=90,near=-1){
   const r=Math.ceil(reach/32),a=Math.floor(x/32),b=Math.floor(z/32);let best=reach*reach,at=-1
+  if(near>=0){for(let o=-5;o<=5;o++){const k=(near+o+this.n)%this.n,d=(this.x[k]-x)**2+(this.z[k]-z)**2;if(d<best){best=d;at=k}}}else{
+  // Squares with road in one of the 49 around them; most of the hills have none, and need no search.
+  if(!this.close){this.close=new Set();for(const k of this.cells.keys())for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)this.close.add(k+this.key(i,j))}
+  if(r<=3&&!this.close.has(this.key(a,b)))return {d:Infinity,past:Infinity,half:0,h:0,i:-1}
   for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
    const list=this.cells.get(this.key(a+i,b+j));if(!list)continue
    for(const k of list){const d=(this.x[k]-x)**2+(this.z[k]-z)**2;if(d<best){best=d;at=k}}
-  }
+  }}
   if(at<0)return {d:Infinity,past:Infinity,half:0,h:0,i:-1}
   // Refine along the tangent so height does not step between stations.
   const u=(x-this.x[at])*this.tx[at]+(z-this.z[at])*this.tz[at],j=(at+(u>0?1:this.n-1))%this.n
@@ -98,8 +103,7 @@ export class Track{
   const v=noise(q.along/95+q.side*13+40,q.side*3+8)-.42
   return v*5.2*(1-level)*smooth(1.2,7.5,q.past)*smooth(48,16,q.past)
  }
- ground(x,z){
-  const q=this.nearest(x,z)
+ ground(x,z,q=this.nearest(x,z)){
   if(q.i<0)return this.dem(x,z)
   return mix(q.h+VERGE,this.dem(x,z),smooth(1.2,50,q.past))+this.bank(q)
  }

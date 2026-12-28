@@ -1,4 +1,5 @@
 // Race sound, computed on the fly from the state of the cars. The sources are in sound-worklet.js; this file places them round the listener.
+import {createShopSound} from './shop/sound.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),step=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 // Shared state layout for the page and its audio worklet.
 export const FIELDS=['rpm','gas','boost','gear','v','brake','on','kerb','grass','scrape','miss','limit','steam','slip0','slip1','slip2','slip3','load0','load1','load2','load3','slide0','slide1','slide2','slide3','temp0','temp1','temp2','temp3','wet','kerb0','kerb1','flat0','flat1','flat2','flat3','turn0','turn1','turn2','turn3','buffet','stop','abs','blow0','blow1','blow2','often0','often1','often2','size0','size1','size2','side0','side1','side2']
@@ -176,24 +177,20 @@ export async function graph(ctx,track,url='sound-worklet.js'){
   for(const c of close){let s=sources.get(c.id);if(!s)sources.set(c.id,s=new Source(c.id,c.id!==me.id));s.update(c,dt,mode,weather?.film||0)}
  }
  // Workshop sounds for the garage. Sizes and torques are the real ones, so a wheel nut sounds heavier than a trim screw.
- const vary=()=>any(.975,1.025)
+ const vary=()=>any(.975,1.025),shop=await createShopSound(ctx,tools).catch(e=>{console.warn('The workshop is silent: '+e.message)})
  const tool={
   ratchet(force=.3){const s=vary();strike({gain:.16+.16*force,modes:[[2950*s,.007,.8],[4720*s,.005,.5],[7300*s,.003,.3]],noise:[.5,.003,5200,1.2]})},
-  click(torque=100){const s=vary(),big=clamp(Math.log10(Math.max(1,torque))/2.8,0,1);strike({gain:.42,modes:[[2300*s*(1.3-.5*big),.016,.8],[3900*s,.010,.45],[420-190*big,.022,.7]],noise:[.6,.004,3800,1]})},
+  click(torque=100){shop?.click({torque})},
   // Call while a thread turns: rate in turns per second, load from 0 (free) to 1 (tight).
   thread(rate=1,load=0){const s=vary();strike({gain:.05+.16*load,noise:[.5,.018+.03*load,1500+900*Math.min(3,Math.abs(rate)),1.1],modes:load>.55?[[(820+500*load)*s,.045,.35*load,.05],[(1650+960*load)*s,.03,.2*load,.05]]:[]})},
   seat(size=8){const f=1/Math.sqrt(size/5);strike({gain:.22,modes:[[3600*f,.011,.6],[1500*f,.016,.5]],noise:[.4,.005,2500,1]})},
   snap(size=8){const f=1/Math.sqrt(size/5);strike({gain:.7,modes:[[5200*f,.05,.5],[2900*f,.03,.6]],noise:[1,.012,3000,.7]})},
   // mass in kg; kind: steel, alloy, carbon or rubber
-  down(mass=1,kind='steel'){
-   const m=Math.cbrt(Math.max(.004,mass)),[ring,bright,soft]={steel:[.10,1,1],alloy:[.13,1.25,.8],carbon:[.018,.8,.9],rubber:[.012,.25,1.2]}[kind]||[.08,1,1],f=1150/Math.max(.35,m)*bright*vary(),g=clamp(.12+.32*m,.1,.75)
-   strike({gain:g,modes:[[f,ring,.30],[f*2.76,ring*.6,.20],[f*5.4,ring*.35,.10],[95+40/Math.max(.4,m),.045,.7*soft*Math.min(1,m)]],noise:[.5,.012,900*bright+400,.8]})
-   strike({gain:g*.35,delay:.075+.05*m,modes:[[f*1.02,ring*.7,.30],[f*2.8,ring*.4,.18]],noise:[.4,.008,1200,.8]})
-  }
+  down(mass=1,kind='steel'){shop?.hit({mass,speed:.8/(1+mass*.12),of:kind,on:mass<.12?'tray':'mat'})}
  }
  // Let these contacts sound once more, for a replay.
  const forget=keys=>{for(const s of sources.values())for(const k of keys)s.seen?.delete(k)}
- return {ctx,update,crash,forget,tool,volume:(x,seconds=.05)=>ramp(volume.gain,x,seconds)}
+ return {ctx,update,crash,forget,tool,shop,volume:(x,seconds=.05)=>ramp(volume.gain,x,seconds)}
 }
 
 // Live sound with its button. It starts at the first click or key, as browsers require.
@@ -223,6 +220,8 @@ export function sound(track,button,slider){
   // Lower the race while a voice speaks.
   duck(x){radio=!!x},
   tool:Object.fromEntries(['ratchet','click','thread','seat','snap','down'].map(k=>[k,(...a)=>{if(g&&!silent())g.tool[k](...a)}])),
+  // The workshop, see shop/sound.js; null while nothing can be heard.
+  get shop(){return g&&!silent()&&g.shop||null},
   get running(){return !!g&&g.ctx.state==='running'}
  }
 }

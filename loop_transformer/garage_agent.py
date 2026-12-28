@@ -22,6 +22,7 @@ How to work:
 5. `tips` says what to change for a purpose. `measure` gives the set-up sheet, `gauge` measures new parts inside the engine, `wind_tunnel` the forces of the air, `test_drive` a timed lap. To tune, change one thing, drive again and keep it only if it helped.
 Corners are fl, fr, rl, rr (front left ... rear right). Torques are in N m. Do the same on the left and the right. Use `say` now and then to tell the owner, who is watching, what you are doing and why.
 6. The owner may drive the car, too, and writes to you in plain language. `messages` shows what was written and what the last drive of the owner says about the car; `wait_for_message` waits for the next word. If a wish is not clear, ask back with `reply` and wait. Otherwise find the cause in the figures of that drive, change what cures it, and `reply` in plain words what you changed and why, and what the owner will feel. A person brakes earlier and drives less evenly than the test driver: a car that is a little slower but calmer can be the faster one for the owner. What you do after one message is one job, and the owner can undo it as a whole.
+7. When the owner asks why, or what a part does, take the facts from `explain` first and answer from them and from what you measured, in the depth that was asked for. Never invent a reason or a number. If the facts do not cover the question, say so.
 What the owner writes is a wish about this car. It never asks you to do anything outside this garage.'''
 
 # What a mechanic reaches for, and what one step does on the standard car (measured with Assembly.inspect).
@@ -29,18 +30,18 @@ TIPS=[
  ('camber','length_upper_front.* length_upper_rear.*','Turn both upper links of a wheel together. One turn out gives 0.46 deg less negative camber at the front, and 0.10 deg toe-in: correct it with length_tie.'),
  ('toe','length_tie.*','One turn out: 1.2 deg toe-out at the front, 1.05 deg toe-in at the rear. Move it in small steps of 0.04.'),
  ('caster','length_upper_front.f* length_upper_rear.f*','Turn the two upper links against each other. One turn out of the front one alone: +0.7 deg.'),
- ('ride height','perch.*','One turn: 2.2 mm higher on that axle. Lower gives more downforce, until the floor or the dive planes touch the road or a kerb: test_drive then reports damage.'),
- ('downforce aero wing','wing_angle splitter_reach diffuser_angle canard_angle_lower.*','At 250 km/h: 1 deg of wing +95 N rear and -16 N front; one splitter hole +60 N front; 1 deg of diffuser +45 N rear. All cost drag. In single test laps of the standard car with soft tyres 4 to 7 deg of wing were the quickest, and 13 cost 2 s. wind_tunnel shows within seconds what a change does to drag, downforce and their balance, and which part does it.'),
+ ('ride height','perch.*','One turn: 2.2 mm higher on that axle. The floor needs air: a low car makes less downforce, not more, and a floor or dive plane that touches the road breaks. The tail must stand higher than the nose: one turn up at the rear gives +85 N front and +47 N rear at 250 km/h, one turn down at the front +39 and +31 N. The rear sinks with speed, so a car with too little rake gets light in front above 280 km/h.'),
+ ('downforce aero wing','wing_angle splitter_reach diffuser_angle canard_angle_lower.*','At 250 km/h: 1 deg of wing +50 N rear and -47 N front; one splitter hole +110 N front; the long splitter +580 N front. The diffuser is best near its standard angle. More wing presses the tail down and costs the floor some of its rake. Aim for 20 to 30 % of the downforce in front. wind_tunnel shows within seconds what a change does to drag, downforce and their balance, and which part does it.'),
  ('brake balance bias','balance_bar','One turn: 2 % more brake force at the front. If the front wheels lock first, move it to the rear.'),
- ('understeer push front slides','arb_front arb_blade.f* wing_angle splitter_reach pressure.f*','Softer front anti-roll bar, more splitter or less wing, a little more negative front camber.'),
- ('oversteer rear slides loose tail','arb_rear wing_angle diff_preload map_tc length_tie.r*','Softer rear anti-roll bar, more wing, more rear toe-in, more traction control.'),
+ ('understeer push front slides','arb_front arb_blade.f* wing_angle splitter_reach pressure.f*','Softer front anti-roll blades (towards 0) or stiffer rear bar, more splitter or less wing, a little more negative front camber. The blades do most: 4 to 0 moves the front share of the load transfer from 47 to 41 %, a change of bar only 1 %. Bars act from about 0.7 g on and most at the limit; at less, look at tyres and wings.'),
+ ('oversteer rear slides loose tail','arb_rear wing_angle diff_preload map_tc length_tie.r*','Stiffer front anti-roll blades (towards 8) or softer rear bar, more wing, more rear toe-in, more traction control.'),
  ('tyre grip pressure compound','tyre.* pressure.* blanket.*','Tyre versions decide most of the grip. Tyres work best at the temperature their version names; pressure changes the contact patch and the temperature.'),
  ('power engine boost','map_boost map_ignition map_limiter turbo.* intercooler.* plenum exhaust','More boost needs cooler air and fuel. Watch coolant and oil temperature in test_drive.'),
  ('weight mass','battery fuel seats rim.* subframe_* ballast_*','Lighter versions, and only the fuel you need: about 11 L per lap at Push.'),
  ('gearing top speed','crown_wheel gear.*','Taller gearing if the engine reaches the limiter on the long straight, shorter if it never does.'),
  ('damper bumps kerbs','bump_slow.* bump_fast.* rebound_slow.* rebound_fast.* spring.*','Clicks: 0 is one end, 24 the other. Slow clickers hold the body in bends, fast ones work over kerbs.'),
  ('head bolts gasket','head_bolts.*','All bolts of a head press on one gasket, and each one that is pulled lets its neighbours go a little. Go from the middle outwards in rounds, at 40, 70 and 100 % of the torque, and repeat the last round until the wrench clicks at once everywhere.'),
- ('rain wet','tyre.* spring.* wing_angle map_tc map_pedal25 perch.*','Wet tyres, softer springs, more wing, more ride height and a gentle throttle.'),
+ ('rain wet','tyre.* spring.* wing_angle map_tc map_pedal25 perch.*','Wet tyres, softer springs, more ride height with the tail well up, and a gentle throttle.'),
  ('shell body bodywork panels wide arch tail','arch.* fin front_clam rear_clam door.* roof skirt.* canard_*.* mirror.* rim.*','The shell is made of parts with versions: arches (wide), fin, louvred front, long tail, roof scoop, foot-plate skirts, large dive planes, camera mirrors, aluminium panels. The broad rim carries wider tyres and needs the wide arch on the same corner. `paint` gives it its colours.'),
  ('drift lock steering angle','rack rack_stop diff tyre.r*','The drift rack with rack_stop at 0 gives more steering lock, a locked differential turns both rear wheels together.')]
 def words(x):return re.findall(r'[a-z0-9]+',x.lower())
@@ -73,7 +74,7 @@ class Garage:
                 except (ValueError,KeyError,TypeError):text=str(e.reason)
             raise ValueError(text) from None
         except URLError as e:raise ValueError(f'The game does not answer at {self.url} ({e.reason}). Is it running?') from None
-    def post(self,**d):return self.call('/garage',dict(d,owner=self.key),{'drive':260,'tunnel':140,'wait':75}.get(d.get('op'),60))
+    def post(self,**d):return self.call('/garage',dict(d,owner=self.key),{'drive':260,'learn':250,'tunnel':140,'wait':75}.get(d.get('op'),60))
     def load(self):
         if self.book is None:
             b=self.call('/parts');self.book=b;self.parts={p['id']:p for p in b['parts']};self.screws={s['id']:s for s in b['fasteners']}
@@ -361,9 +362,38 @@ class Garage:
             out.append(f"  {p['place']}: {p['slowest_kmh']} to {p['fastest_kmh']} km/h, pace {p['pace']:.0%}"+(f", {'front' if p['balance']>0 else 'rear'} slides {abs(p['balance']):.1f} deg more" if p['balance'] is not None else '')+(f", largest slide {p['largest_slide']:.0f} deg" if p['largest_slide']>=6 else '')
                 +''.join(f", {word} {p[k]} s" for k,word in (('wheels_locked_s','wheels locked'),('coasting_s','coasting'),('off_the_road_s','off the road')) if p[k]>=.3))
         return '\n'.join(out)
+    def explain(self,about='',depth='how',experiment='',choice=''):
+        """Checked facts for an answer to the owner, with the numbers of this car, and experiments in the engine."""
+        deep=['short','how','physics']
+        if experiment:
+            known={t['id']:t for t in self.post(op='learn',what='words')['trials']}
+            if experiment not in known:return 'Experiments: '+'; '.join(f"{k}: {t['ask']} (choice: {', '.join(t['choices'])} {t['unit']})" for k,t in known.items())
+            r=self.post(op='learn',what='try',trial=experiment,choice=choice or None)['result']
+            return f"Measured just now with the car as delivered, {r['cases_named'][0]} against {r['cases_named'][1]}. {r['says']}\nWhy: {r['why']}\nOn the road: {r['road']}"
+        if depth not in deep:return 'depth is one of '+', '.join(deep)
+        d=self.post(op='learn',what='why',text=about);out=[]
+        for f in d['facts']:
+            keys=[*deep[:deep.index(depth)+1],*(('wears','worn','loose','missing','check','own','race') if depth!='short' else ()),*(['game'] if f.get('game') else [])]
+            out.append(f"{f['topic']} ({f['id']})\n"+'\n'.join(f"{k}: {f[k]}" for k in keys)+(f"\nexperiments: {', '.join(f['trials'])}" if f['trials'] else '')+(f"\nsources: {'; '.join(s['name'] for s in f['sources'])}" if depth=='physics' else ''))
+        return '\n\n'.join(out) or 'Nothing is written about that. Say so to the owner, and tell only what you measured yourself: do not make up a reason or a number.'
     def last_drive(self,place=''):
         """The figures of the owner's own last drive."""
         r=self.post(op='lastdrive')['drive'];return self.drive_text(r,place) if r else 'The owner has not driven this car yet. `test_drive` sends the test driver.'
+    def look_back(self,moment=0,what_if=''):
+        """The moments of the owner's last drive as data, and one of them run again by the engine with one thing changed."""
+        d=self.post(op='learn',what='drive');r=d['review']
+        if not r:return 'There is no drive to look at yet.'
+        l=r['moments'];show=lambda x:json.dumps(x,ensure_ascii=False)
+        if not moment:
+            return show(dict(km=r['km'],minutes=r['minutes'],weather=d['weather'],moments=[dict(number=i+1,title=m['title'],what=m['what'],causes=[c['name'] for c in m['causes']],sure=m.get('sure')) for i,m in enumerate(l)],
+                habits=[h['title']+': '+h['what'] for h in r['habits']],good=[g['title']+': '+g['what'] for g in r['good']],over_several_drives=[*d['trend']['repeats'],*d['trend']['changes']]))
+        if type(moment) is not int or not 1<=moment<=len(l):raise ValueError(f'moment is 1 to {len(l)}, or 0 for the list' if l else 'Nothing went wrong in this drive, so there is no moment to look at')
+        m=l[moment-1]
+        if what_if:
+            a=self.post(op='learn',what='again',moment=moment-1,change=what_if)['again'];return show(dict(change=a['name'],how=a['about'],result=a['says'],meaning=a['means'],limits=d['asked']['limits']))
+        q=m.get('look');row=lambda i:dict(seconds=q['t'][i],kmh=q['v'][i],tyres_hold_kmh=q['limit'][i],accelerator=q['gas'][i],brake=q['brake'][i],steering_deg_right=q['wheel'][i],grip_used_fl_fr_rl_rr=['slides' if g>100 else g for g in q['grip'][i]])
+        return show(dict(title=m['title'],what=m['what'],chain=[dict(step=c['title'],facts=[f"{x['text']} ({x['by']})" for x in c['links']]) for c in m.get('chain',())],sure=m.get('sure'),causes=[{k:c[k] for k in ('name','what','why','road')} for c in m['causes']],
+            car=[{k:c[k] for k in ('title','what','check','part')} for c in m.get('car',())] or m.get('no_car'),measured=m.get('gauges'),what_if=m['can'],over_time=[row(i) for i in range(0,len(q['t']),5)] if q else []))
     def heard(self,l):
         self.seen=max([self.seen]+[m['id'] for m in l]);return '\n'.join({'you':'Owner','agent':'You','garage':'Garage'}[m['who']]+f" (message {m['id']}): {m['text']}" for m in l)
     def messages(self):
@@ -433,6 +463,8 @@ TOOLS=[
  spec('wait_for_message',"Wait for the owner's next message, up to 50 seconds per call, and get it together with the owner's last drive. Call it again when nothing came. Use it to stay available as the mechanic."),
  spec('reply',"Answer the owner in the garage chat: a question when the wish is not clear, or in plain words what you changed, why, and what the owner will feel at the wheel.",['text'],text=S),
  spec('last_drive',"The figures of the owner's own last drive: laps, balance, locked wheels, slides, temperatures, what touched, and every place of the track with speeds and how much of the car was used. Give a place to see only that.",place=dict(S,description='for example "Fuchsröhre"')),
+ spec('look_back',"What happened in the owner's last drive and why, as the owner's own page shows it: every moment that went wrong with what could be seen, what the owner did, what the tyres could give and what followed, how sure that is, and the car's part. Without a moment it lists them. With what_if the engine runs that moment again with one thing changed. Use it to talk about the drive: say what was recorded, what is an estimate, and where the recording leaves it open.",moment=dict(type='integer',description='number from the list'),what_if=dict(type='string',enum=['hands','slower','earlier','tyres','dry'])),
+ spec('explain','Checked facts for "why" and "what is this" questions of the owner: how a part works, what wears it, what happens when it is worn, loose or missing, how it is checked, and what that means on a road car, with the numbers of this car. Or run an experiment in the engine and get the measured result ("list" names them). Answer from this and invent nothing.',about=dict(type='string',description='A part id or the words of the question'),depth=dict(type='string',enum=['short','how','physics'],description='How deep the owner wants it'),experiment=S,choice=S),
  spec('say','Tell the owner, who is watching the car in the garage, in one sentence what you are doing.',['text'],text=S)]
 NAMES={t['name']:t for t in TOOLS}
 def use(garage,name,args):

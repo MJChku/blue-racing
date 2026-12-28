@@ -1,0 +1,371 @@
+{
+ "moments": {
+  "car": {
+   "title": "Contact with another car, {place}",
+   "what": "At {kmh} km/h you touched another car. The difference in speed at the contact was {size} km/h."
+  },
+  "hit": {
+   "title": "Contact with the barrier, {place}",
+   "what": "It began at {kmh} km/h. The car hit the barrier or the ground at {size} km/h."
+  },
+  "off": {
+   "title": "Off the road, {place}",
+   "what": "At {kmh} km/h at least two wheels left the tarmac."
+  },
+  "slide": {
+   "title": "Slide, {place}",
+   "what": "At {kmh} km/h the car pointed up to {size}° away from its direction of travel."
+  }
+ },
+ "causes": {
+  "close": {
+   "name": "Following too closely",
+   "what": "You were {gap} m behind the car in front at {kmh} km/h. That is {gap_s} seconds.",
+   "why": "In one second of reaction you cover {react} m at this speed. The gap was hardly longer than that, or shorter.",
+   "road": "Keep two seconds, and four in the wet."
+  },
+  "water": {
+   "name": "Water under the tyres",
+   "what": "There were {water} mm of water under the tyres at {kmh} km/h.",
+   "why": "In this much water, at this speed, these tyres have {left} % of their dry grip. The water lifts them, and the faster you go, the more it does.",
+   "road": "Slow down before standing water. If the steering goes light, the tyres are floating: ease off, hold the wheel straight, and wait."
+  },
+  "fast": {
+   "name": "Too fast for the bend",
+   "what": "You drove {kmh} km/h where the tyres could hold about {limit} km/h.",
+   "why": "The force needed to turn grows with the square of the speed. {over} % too fast needs {force} % more grip than there is.",
+   "road": "On a public road, choose your speed before the bend, and so that you can stop within the distance you can see."
+  },
+  "late": {
+   "name": "Braking too late",
+   "what": "You began to brake at {start} km/h, {had} m before the point where the bend needed {end} km/h.",
+   "why": "This car needs about {need} m for that, in a straight line and with all its grip. The rest of the braking happened while turning, and a tyre that brakes hard has little grip left for turning.",
+   "road": "Brake first, then turn, then accelerate. Braking early and gently leaves a reserve for surprises."
+  },
+  "kerb": {
+   "name": "Over the kerb",
+   "what": "A wheel ran over the kerb just before.",
+   "why": "The kerb throws the wheel upwards. While the wheel is light it can hold almost nothing, and the paint is smoother than tarmac.",
+   "road": "Kerbstones and the soft edge of a road do the same. If a wheel drops off the edge, ease off, hold the wheel firmly, slow down, and only then steer back gently."
+  },
+  "locked": {
+   "name": "Locked wheels",
+   "what": "Wheels locked while you were braking.",
+   "why": "A locked tyre slides. It grips less, and it cannot steer at all.",
+   "road": "With ABS, keep pressing hard and steer. Without ABS, ease off until the wheels turn again."
+  },
+  "power": {
+   "name": "Too much power",
+   "what": "The driven wheels were spinning.",
+   "why": "A tyre that spins has hardly any grip left to hold the car sideways, so the rear steps out.",
+   "road": "In a bend and on a wet road, press the accelerator as if there were an egg under it."
+  },
+  "tired": {
+   "name": "Worn tyres",
+   "what": "The most worn tyre had lost {worn} % of its rubber.",
+   "why": "Less rubber stores less heat and leaves less room for water.",
+   "road": "Look at your tyres once a month, including the inner edge."
+  },
+  "both": {
+   "name": "Braking and turning at once",
+   "what": "The brake was at {brake} % while the car was turning at {kmh} km/h.",
+   "why": "The bend already took {bend} % of the grip of the tyres, which left about {rest} % for braking. Braking also shifts load to the front, so the lightly loaded rear wheels can let go first.",
+   "road": "Brake in a straight line and release the brake as you turn in. If you have to slow down in a bend, do it gently."
+  },
+  "lift": {
+   "name": "Lifting off in the bend",
+   "what": "You suddenly released the accelerator in the bend, at {kmh} km/h.",
+   "why": "The engine then brakes the rear wheels, and load shifts to the front. The front grips harder while the rear gets light, and the car turns in more sharply than you asked for.",
+   "road": "In a bend, do nothing suddenly. If it feels too fast, ease your foot back a little."
+  },
+  "wheel": {
+   "name": "A quick jerk of the wheel",
+   "what": "The steering wheel moved by {turn}° within 0.4 seconds, at {kmh} km/h.",
+   "why": "The body needs a moment to lean from one side to the other. If it is thrown across, the load overshoots, and one axle slides.",
+   "road": "Turn the wheel quickly only to avoid something, and then as little as possible. In a road car, stability control helps with this."
+  },
+  "straight": {
+   "name": "The road turned, the car did not",
+   "what": "The road turned by {road}° in the last two seconds, the car by only {car}°. The steering wheel was turned by {wheel}° at most.",
+   "why": "Seeing the bend, deciding, and moving your hands takes about one second. At {kmh} km/h the car covers {react} m in that time.",
+   "road": "Look far ahead, to where the road disappears from view. Looking at a phone or a screen for two seconds means driving with your eyes closed."
+  },
+  "still": {
+   "name": "Hands that did not move",
+   "what": "For {seconds} seconds the steering wheel hardly moved, while the car drifted {side} m to the side.",
+   "why": "No road is perfectly straight or level, so a car does not stay in its lane by itself. At {kmh} km/h a tiny angle is enough to reach the edge within seconds.",
+   "road": "This is how cars leave the road when the driver is tired or looks at a phone. If you notice that you are drifting, stop and rest."
+  },
+  "unknown": {
+   "name": "No clear cause",
+   "what": "The recording does not show a clear cause.",
+   "why": "Speed, braking, gap, water, steering and wheels were all within what this car can do. The wake of another car, a bump or damage may have played a part. The recording does not settle it.",
+   "road": "Drive this place again slowly and feel what the car does."
+  }
+ },
+ "steps": {
+  "seen": "What could be seen",
+  "did": "What you did",
+  "could": "What the tyres could give",
+  "then": "What followed"
+ },
+ "by": {
+  "recorded": "recorded",
+  "worked": "calculated"
+ },
+ "chain": {
+  "seen": {
+   "lead": "The car in front had been in view for {seconds} s. The gap shrank from {first} m to {last} m, which was {pause} s.",
+   "beside": "The other car was beside or behind you, not in front.",
+   "sight": "This place came into view {metres} m, or {seconds} s, before you reached it.",
+   "bend": "Ahead was a bend that these tyres hold at about {limit} km/h.",
+   "blind": "In the last five seconds there was a point where your stopping distance was {need} m, from {kmh} km/h, but only {far} m of road were in view."
+  },
+  "did": {
+   "braked": "You began to brake {ago} s before, at {kmh} km/h, and were down to {down} km/h. The pedal went to {most} %.",
+   "unbraked": "You did not brake.",
+   "gas": "At that moment the accelerator was at {gas} %.",
+   "lifted": "You released the accelerator {ago} s before.",
+   "steered": "In the last three seconds you turned the steering wheel by up to {turn}°, to the {side}.",
+   "straight": "In the last three seconds the steering wheel stayed within {turn}° of straight ahead."
+  },
+  "could": {
+   "over": "You were doing {kmh} km/h where the tyres hold about {limit} km/h: {over} % too fast for a car that only turns.",
+   "within": "Your speed, {kmh} km/h, was below the {limit} km/h that the tyres hold here if they only have to turn.",
+   "used": "Just before, the front tyres were using up to {front} % of their grip and the rear tyres up to {rear} %.",
+   "wet": "There were {water} mm of water under the tyres."
+  },
+  "then": {
+   "front": "Both front tyres began to slide, {when}.",
+   "rear": "Both rear tyres began to slide, {when}.",
+   "all": "All four tyres began to slide together, {when}.",
+   "oversteer": "The rear came round, and the car pointed up to {slide}° away from its direction of travel. This is called oversteer.",
+   "understeer": "The car ran wide without turning round. This is called understeer.",
+   "slid": "The car pointed up to {slide}° away from its direction of travel.",
+   "wheel": "Afterwards you turned the steering wheel by up to {turn}°, to the {side}.",
+   "hit": "It hit the barrier or the ground {when}, at {size} km/h.",
+   "touched": "The cars touched with a difference of {size} km/h.",
+   "kept": "You kept the car moving; {kmh} km/h at the end of this recording."
+  }
+ },
+ "sure": {
+  "clear": "How sure is this? Quite sure. The recording shows it with a wide margin.",
+  "likely": "How sure is this? Likely, not certain. It fits the recording, but the margin is small or several things came together.",
+  "open": "How sure is this? The cause stays open. The recording does not settle it."
+ },
+ "car": {
+  "cold": {
+   "title": "Cold tyre",
+   "what": "The {where} tyre was at {temp} °C inside. This compound grips best at around {best} °C.",
+   "check": "Warm the tyres with smooth, brisk driving before you ask everything of them. Check the pressure when they are cold."
+  },
+  "hot": {
+   "title": "Overheated tyre",
+   "what": "The surface of the {where} tyre was at {temp} °C. This compound grips best at around {best} °C.",
+   "check": "Sliding heats the surface within seconds. Read the temperature across the tread, and check pressure, camber and toe."
+  },
+  "flat": {
+   "title": "Tyre losing air",
+   "what": "The {where} tyre had {pressure} bar left. It was set to {cold} bar when cold.",
+   "check": "Look for a cut, a bent rim or a damaged valve."
+  },
+  "worn": {
+   "title": "Worn tyre",
+   "what": "The {where} tyre had used up {worn} % of its rubber.",
+   "check": "Measure the tread at the inner edge, the middle and the outer edge."
+  },
+  "flatspot": {
+   "title": "Flat spot",
+   "what": "The {where} tyre had a flat spot. You feel it as a thump that follows the speed of the wheel.",
+   "check": "Turn the wheel slowly and look for a flat, scuffed patch."
+  },
+  "fade": {
+   "title": "Overheated brake",
+   "what": "The {where} disc was at {temp} °C. At that temperature the pads have {left} % of their best grip.",
+   "check": "Look at the brake ducts, the thickness of the discs and the kind of pads."
+  },
+  "coldbrake": {
+   "title": "Cold brakes",
+   "what": "The {where} disc was only at {temp} °C. At that temperature these pads have {left} % of their best grip.",
+   "check": "Race pads have to be warmed first. Brake a few times where there is room."
+  },
+  "pedal": {
+   "title": "A soft brake pedal",
+   "what": "The brake pedal was softer and travelled farther than normal.",
+   "check": "Hold the pedal hard for half a minute, and look for damp spots along the brake lines."
+  },
+  "crooked": {
+   "title": "A wheel out of line",
+   "what": "The {where} wheel pointed {angle}° away from straight ahead.",
+   "check": "Measure the toe, and sight along the links to find a bend."
+  },
+  "lost": {
+   "title": "Already broken",
+   "what": "Something had given way before this moment: {name}.",
+   "check": "Look at everything around it. What broke is rarely the only thing that suffered."
+  },
+  "knock": {
+   "title": "A knock",
+   "what": "There was a knocking from the {where}, loud enough to hear in the car.",
+   "check": "Lift that corner, rock the wheel at the top and bottom, and try everything around it by hand."
+  },
+  "engine": {
+   "title": "Engine damage",
+   "what": "The engine was no longer giving its full power.",
+   "check": "Look at the oil, the coolant and the compression of each cylinder."
+  },
+  "tc_off": {
+   "title": "Traction control was off",
+   "what": "You had switched off traction and stability control. The car did not help when wheels spun or the rear stepped out.",
+   "check": ""
+  },
+  "abs_off": {
+   "title": "ABS was off",
+   "what": "You had switched off ABS. A wheel that is braked too hard then locks.",
+   "check": ""
+  },
+  "rearlock": {
+   "title": "The rear wheels locked first",
+   "what": "The rear wheels locked before the front wheels. The brake balance sends {front} % of the braking to the front.",
+   "check": "Move the balance bar towards the front, one turn at a time, and try again."
+  },
+  "seen_before": {
+   "title": "Visible before the drive",
+   "what": "A look at the car before the drive would have shown a fault here: {name}.",
+   "check": "Look round the car before every drive."
+  }
+ },
+ "no_car": "Nothing we measured on the car explains this moment.",
+ "again": {
+  "names": {
+   "hands": "Another pair of hands",
+   "slower": "10 km/h slower",
+   "earlier": "Braking half a second earlier",
+   "tyres": "New tyres",
+   "dry": "A dry road"
+  },
+  "about": {
+   "hands": "Your speed and your pedals at every place up to the moment. Only the steering is different: the built-in driver steers.",
+   "slower": "The built-in driver steers, 10 km/h slower than you at every place before the moment.",
+   "earlier": "The built-in driver steers. Your last braking begins half a second earlier and ends where yours did.",
+   "tyres": "The built-in driver steers with your pedals. The tyres have all their rubber, and the same temperature.",
+   "dry": "The built-in driver steers with your pedals. There is no water on the road."
+  },
+  "results": {
+   "held": "{kmh} km/h at this place. The car stayed on the road, with about {edge} m to spare at the edge.",
+   "slide": "{kmh} km/h at this place. The car slid by up to {slide}°, but stayed on the road.",
+   "off": "{kmh} km/h at this place. The car left the road.",
+   "contact": "{kmh} km/h at this place. There was still a contact, at {closing} km/h.",
+   "behind": "{kmh} km/h at this place. A car behind drove into it. The other cars only repeat what they did and cannot react, so this run answers nothing."
+  },
+  "means": {
+   "hands_held": "So your speed was possible here. The difference lay in the steering, or in what the feet did after the moment.",
+   "hands_not": "So different steering alone was not enough.",
+   "enough": "With only the steering changed it still went wrong. With this change it did not.",
+   "not": "This change alone was not enough.",
+   "either": "It also worked without this change, so this run does not show that the change was needed.",
+   "": ""
+  },
+  "limits": "The engine starts from the exact state of the car in your drive and first checks that it repeats your drive to the millimetre. In a changed run the built-in driver steers, not you. After the moment it also works the pedals. The other cars repeat what they did and do not react. It is one run, not a proof.",
+  "gone": "This moment can only run again until you close the game or finish your next drive. The engine cannot yet save its state to a file.",
+  "first": "In your drive"
+ },
+ "beside": {
+  "brake": "You began to brake {metres} m {how}, at {a} km/h. In the other drive it was {b} km/h.",
+  "apart": "The two drives were slowest at places {metres} m apart, so their braking points are not compared here.",
+  "brake_same": "Both drives braked at the same place, at {a} and {b} km/h.",
+  "brake_one": "You braked here, from {kmh} km/h. The other drive did not.",
+  "brake_other": "You did not brake here. The other drive did, from {kmh} km/h.",
+  "slow": "The lowest speed was {a} km/h, and {b} km/h in the other drive.",
+  "slow_same": "The lowest speed was the same in both drives, about {a} km/h.",
+  "path": "The paths were up to {metres} m apart. There you were farther to the {how}.",
+  "grip": "On average the harder-working axle used {a} % of its grip, and {b} % in the other drive.",
+  "time": "You took {seconds} s {how} from the start to the end of this place.",
+  "time_same": "Both drives took the same time here, to a tenth of a second."
+ },
+ "how": {
+  "before": "{n} s before the moment",
+  "after": "{n} s after the moment",
+  "at": "at the moment itself",
+  "later": "later",
+  "earlier": "earlier",
+  "right": "right",
+  "left": "left",
+  "longer": "longer",
+  "shorter": "less"
+ },
+ "trend": {
+  "place": "{place}: something happened here in {times} of {n} drives.",
+  "cause": "{name}: this came up in {times} of {n} drives.",
+  "moments": {
+   "less": "Fewer moments that went wrong: {before} per 10 km in the {old} drives before, {now} in the last {new}.",
+   "more": "More moments that went wrong: {before} per 10 km in the {old} drives before, {now} in the last {new}.",
+   "same": "About as many moments that went wrong as before: {now} per 10 km."
+  },
+  "close": {
+   "less": "You follow other cars closely less often: {now} % of the time under one second, {before} % before.",
+   "more": "You follow other cars closely more often: {now} % of the time under one second, {before} % before.",
+   "same": "You follow other cars about as closely as before: {now} % of the time under one second."
+  },
+  "blind": {
+   "less": "You drive faster than you can see less often: {now} % of the time, {before} % before.",
+   "more": "You drive faster than you can see more often: {now} % of the time, {before} % before.",
+   "same": "How often you drive faster than you can see has hardly changed: {now} % of the time."
+  },
+  "clean": {
+   "less": "Fewer stops without a locked wheel: {now} %, {before} % before.",
+   "more": "More stops without a locked wheel: {now} %, {before} % before.",
+   "same": "Stops without a locked wheel: {now} %, about as before."
+  }
+ },
+ "habits": {
+  "close": {
+   "title": "Close behind others",
+   "what": "For {seconds} seconds you were less than one second behind another car. The closest was {gap_s} s, or {gap} m at {kmh} km/h, at {place}.",
+   "why": "One second of reaction is {react} m there. Racing drivers accept that: they know each other, all go the same way, and marshals wave flags.",
+   "road": "On a public road keep two seconds, and four in the wet. The driver in front may brake for something you cannot see."
+  },
+  "sight": {
+   "title": "Faster than you could see",
+   "what": "For {seconds} seconds your stopping distance was longer than the road you could see. The largest difference was at {place}: {need} m to stop from {kmh} km/h, with {far} m in view.",
+   "why": "Nobody can see what is behind a crest or a bend. The stopping distance here is one second of reaction plus full braking.",
+   "road": "On a closed track, flags warn you and nobody comes the other way. On a public road, be able to stop within the distance you can see, and within half of it on narrow roads."
+  },
+  "wet": {
+   "title": "Wet road",
+   "what": "There were {water} mm of water on average. From {kmh} km/h, your top speed in the wet, the car needs {need} m to stop, reaction included. On a dry road it would be {dry} m.",
+   "why": "At that speed {left} % of the dry grip was left.",
+   "road": "In heavy rain, slow down until the steering feels normal again, and double your distance."
+  },
+  "tired": {
+   "title": "Worn tyres",
+   "what": "The most worn tyre started with {worn} % of its rubber gone.",
+   "why": "In the dry you hardly notice worn tyres. In the wet they float much earlier.",
+   "road": "Replace road tyres well before the legal minimum of 1.6 mm."
+  },
+  "locked": {
+   "title": "Locked wheels",
+   "what": "Wheels were locked for {seconds} seconds in total.",
+   "why": "A sliding tyre brakes less, does not steer, and gets a flat spot.",
+   "road": "ABS prevents this in your road car. Keep pressing when the pedal pulses."
+  }
+ },
+ "good": {
+  "kept": {
+   "title": "Distance",
+   "what": "You followed others for {seconds} seconds and never came closer than {least} s."
+  },
+  "sight": {
+   "title": "View",
+   "what": "Almost everywhere you could have stopped within the road you could see."
+  },
+  "brakes": {
+   "title": "Braking",
+   "what": "{clean} of {n} times you braked without locking a wheel."
+  },
+  "clean": {
+   "title": "Without trouble",
+   "what": "{km} km without a slide or a wheel off the road, from {start} to {end}."
+  }
+ }
+}

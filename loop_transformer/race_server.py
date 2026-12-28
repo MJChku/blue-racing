@@ -19,14 +19,16 @@ FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/scene.js":("scene.js","text/javascript"),
          "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript"),
          **{"/"+n:(n,"text/css" if n.endswith("css") else "text/javascript")
-            for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","head.js","car.js","rain.js","pits.js","pulse.js",
-                      "garage.js","garage.css","controls.js","human.js","hints.js","talk.js","tunnel.js","workshop.js","partmesh.js","look.js","shell.js")}}
+            for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","head.js","car.js","rain.js","light.js","film.js","sight.js","slim.js","forest.js","air.js","gauge.js","pits.js","pulse.js",
+                      "garage.js","garage.css","controls.js","human.js","network.js","qr.js","talk.js","tunnel.js","workshop.js","learn.js","lookback.js","learn.css","partmesh.js","look.js","shell.js","figure.js",
+                      *("shop/"+n+".js" for n in ("arms","body","figure","hand","kit","noise","room","seat","shop","skin","sound","sound-worklet","thin","thrift","tools")))},
+         "/shop/tools.json":("shop/tools.json","application/json"),"/shop/hidden.json":("shop/hidden.json","application/json")}
 MIME = {".js":"text/javascript",".jpg":"image/jpeg",".webp":"image/webp",".woff2":"font/woff2",
         ".glb":"model/gltf-binary",".json":"application/json",".md":"text/plain",".txt":"text/plain"}
 # Publish only the shipped artwork and its attribution.
 ASSETS = ("SOURCES.md", "THREE-LICENSE.txt", "SAIRA-OFL.txt", "car-far.glb", "car.glb", "forest.jpg", "grass.jpg", "road-n.jpg",
-          "road.jpg", "saira-italic.woff2", "saira.woff2", "sky.hdr", "sky.jpg",
-          "terrain.bin", "three.js", "trees.webp", "trees-n.webp")
+          "road.jpg", "saira-italic.woff2", "saira.woff2", "shop-floor.jpg", "shop-hands.bin", "shop-light.bin", "shop-light-low.bin", "shop-light.jpg", "shop-sleeve.bin", "shop-leg.bin", "shop-figure.bin", "sky.hdr", "sky.jpg",
+          "terrain.bin", "three.js", "leaves.webp", "leaves-n.webp", "wood.webp")
 FILES.update({"/assets/"+name:("assets/"+name,MIME.get(Path(name).suffix,"application/octet-stream"))
               for name in ASSETS})
 
@@ -138,6 +140,7 @@ class Console(BaseHTTPRequestHandler):
             return
         name,mime=FILES[path]
         body=(WEB/name).read_bytes()
+        if name=='index.html':body=self.page(body)
         if name=='index.html' and prefix:
             # Relative module imports, textures, fonts and worklets all get a
             # fresh cache key on update, including assets cached by older hosts.
@@ -151,8 +154,29 @@ class Console(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # What lan.py narrows for guests.
+    def page(self,body):return body
+    def race(self,data):
+        self.at_home(data)
+        return self.server.arena.request(data,encoded=True,hosted=True)
+    def at_home(self,data):
+        """Garages used on this computer are never open to guests."""
+        network=getattr(self.server,'network',None);owner=data.get('owner')
+        if network and isinstance(owner,str):network.mine.add(owner)
+    def workshop(self,data):
+        self.at_home(data)
+        garage=self.server.garage;op=data.get('op');owner=data.get('owner')
+        if op=='grant':return dict(garage.grant(owner),program=str(WEB.parent/'garage_agent.py'),python=sys.executable)
+        if op=='revoke':return garage.revoke(owner)
+        if op in ('drive','tunnel'):self.server.arena.settle(owner)
+        if op in ('drive','tunnel','flow','wait','learn'):return getattr(garage,op)(owner,data)
+        if op not in ('look','since','say','talk','write','lastdrive'):self.server.arena.settle(owner)      # a page that comes back to its race asks for the look of the car first
+        out=garage.request(data)
+        if op not in ('state','inspect','look','since','say','plan','talk','write','lastdrive'):self.server.arena.prepare(owner)
+        return out
+
     def do_POST(self):
-        if self.path not in ('/drive','/radio','/arena','/garage'):
+        if self.path not in ('/drive','/radio','/arena','/garage','/network'):
             return self.chat('do_POST') if self.path=='/v1/chat/completions' else self.error(404,'Unknown endpoint')
         if not self.local():
             return
@@ -167,16 +191,12 @@ class Console(BaseHTTPRequestHandler):
             except RecursionError:raise ValueError('JSON nested too deeply') from None
             if not isinstance(data,dict):raise ValueError('Expected a JSON object')
             if self.path=='/garage':
-                garage=self.server.garage;op=data.get('op')
-                if op=='grant':return self.reply(200,dict(garage.grant(data.get('owner')),program=str(WEB.parent/'garage_agent.py'),python=sys.executable))
-                if op=='revoke':return self.reply(200,garage.revoke(data.get('owner')))
-                if op in ('drive','tunnel','flow','wait'):return self.reply(200,getattr(garage,op)(data.get('owner'),data))
-                out=garage.request(data)
-                if op not in ('state','inspect','look','since','say','plan','talk','write','lastdrive'):self.server.arena.prepare(data.get('owner'))
-                return self.reply(200,out)
-            arena=self.server.arena
+                return self.reply(200,self.workshop(data))
             if self.path=='/arena':
-                return self.reply(200,arena.request(data,encoded=True,hosted=True))
+                return self.reply(200,self.race(data))
+            if self.path=='/network':
+                return self.reply(200,self.server.network.request(data))
+            arena=self.server.arena
             start=time.monotonic()
             radio_only=self.path=='/radio'
             if radio_only:data['radio']=True
@@ -261,6 +281,7 @@ class Console(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError,TimeoutError):return
         except (OSError,sqlite3.Error) as exc:self.error(503,f'Host storage unavailable: {exc}')
         except (KeyError,ValueError,TypeError,AttributeError,OverflowError) as exc:
+            if getattr(exc,'status',None):return self.error(exc.status,str(exc))
             reason=getattr(exc,'reason',None)
             if reason:self.reply(400,{'error':{'message':str(exc),'type':'invalid_request_error','param':None,'code':reason['code'],'reason':reason}})
             else:self.error(400,str(exc))
@@ -302,12 +323,15 @@ def host(release,ready=None):
         http.inference=Lock()
         http.model=None;http.model_lock=Lock();http.stopping=Event()
         http.created=int(time.time())
+        from lan import Network
+        http.network=Network(http)                       # shut, until the host opens it from the menu
         print("Race console http://127.0.0.1:8081/   Chat http://127.0.0.1:8081/v1",flush=True)
         if ready:ready()
         try:http.serve_forever()
         except KeyboardInterrupt:pass
         finally:
             http.stopping.set()
+            http.network.off()
             http.arena.shutdown()
             with http.model_lock:
                 if http.model is not None:http.model.close()

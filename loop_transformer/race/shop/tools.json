@@ -1,0 +1,1106 @@
+{
+ "about":"Tools and room of the workshop. Lengths in metres, masses in kg, torque in N m, angles in degrees, turns as w x y z. A tool stands in its own frame: the origin is where it works, the middle of the screw head for a tool that turns, Y points away from the work, and the handle runs along +Z (or along Y when `axial`). `turn` has what hands need to turn a screw, with the names of engine/hands: `as` is the tool of the parts catalogue it stands for, `lever` runs from the axis to where the hand pulls, `neck` from the origin up to the middle of the handle, `bar` is the radius there, `most` the torque it bears. `solid` is its metal in the language of parts/solids.py. `home` is where it rests. `moves` are its moving parts.",
+ "tools":[
+  {
+   "id":"ratchet_14",
+   "name":"Ratchet, 1/4 inch",
+   "use":"Turns a socket without taking it off the screw. The pawl inside lets the handle swing back freely.",
+   "care":"Close the last turn by hand feel and finish with a torque wrench. Never use the ratchet to break a screw loose that a breaker bar should loosen.",
+   "mass":0.13,
+   "grips":[{"at":[0,0.0315,0.112],"axis":[0,0,1],"radius":0.0095,"length":0.1,"hold":"bar","hand":"main"},{"at":[0,0.041,0],"axis":[0,1,0],"radius":0.0125,"length":0.02,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":6.35,"heads":["hex","nut","socket","torx"],"sizes":[7,8,10]},
+   "turn":{"as":"ratchet","lever":0.112,"most":50,"bar":0.0095,"neck":0.0315,"ratchet":true,"reads":false,"axial":false,"impact":false,"bits":true},
+   "moves":[
+    {"name":"lever","kind":"turn","at":[0,0.041,0],"axis":[0,1,0],"range":[-25,25],"unit":"deg","does":"Sets the way the ratchet drives"},
+    {"name":"drive","kind":"turn","at":[0,0.0315,0],"axis":[0,1,0],"unit":"deg","step":5.0,"does":"Turns with the socket; clicks at every tooth on the way back"}
+   ],
+   "model":{"kind":"ratchet","length":0.15,"head":[0.0125,0.019],"teeth":72},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.022,0],"radius":0.006},
+     {"shape":"rod","from":[0,0.022,0],"to":[0,0.041,0],"radius":0.0125},
+     {"shape":"rod","from":[0,0.0315,0.0125],"to":[0,0.0315,0.13749999999999998],"radius":0.0095}
+    ]
+   },
+   "home":{"at":[1.28,0.807,-3.955],"turn":[0.70711,0.0,0.70711,0.0],"on":"drawer.1"}
+  },
+  {
+   "id":"ratchet_38",
+   "name":"Ratchet, 3/8 inch",
+   "use":"Turns a socket without taking it off the screw. The pawl inside lets the handle swing back freely.",
+   "care":"Close the last turn by hand feel and finish with a torque wrench. Never use the ratchet to break a screw loose that a breaker bar should loosen.",
+   "mass":0.28,
+   "grips":[{"at":[0,0.039,0.15],"axis":[0,0,1],"radius":0.0115,"length":0.1,"hold":"bar","hand":"main"},{"at":[0,0.051,0],"axis":[0,1,0],"radius":0.0165,"length":0.02,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":9.525,"heads":["hex","nut","socket","torx"],"sizes":[8,10,11,12,13,16,18,19]},
+   "turn":{"as":"ratchet","lever":0.15,"most":120,"bar":0.0115,"neck":0.039,"ratchet":true,"reads":false,"axial":false,"impact":false,"bits":true},
+   "moves":[
+    {"name":"lever","kind":"turn","at":[0,0.051,0],"axis":[0,1,0],"range":[-25,25],"unit":"deg","does":"Sets the way the ratchet drives"},
+    {"name":"drive","kind":"turn","at":[0,0.039,0],"axis":[0,1,0],"unit":"deg","step":5.0,"does":"Turns with the socket; clicks at every tooth on the way back"}
+   ],
+   "model":{"kind":"ratchet","length":0.2,"head":[0.0165,0.024],"teeth":72},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.027,0],"radius":0.009},
+     {"shape":"rod","from":[0,0.027,0],"to":[0,0.051000000000000004,0],"radius":0.0165},
+     {"shape":"rod","from":[0,0.039,0.0165],"to":[0,0.039,0.1835],"radius":0.0115}
+    ]
+   },
+   "home":{"at":[1.5,0.807,-3.955],"turn":[0.70711,0.0,0.70711,0.0],"on":"drawer.1"}
+  },
+  {
+   "id":"ratchet_12",
+   "name":"Ratchet, 1/2 inch",
+   "use":"Turns a socket without taking it off the screw. The pawl inside lets the handle swing back freely.",
+   "care":"Close the last turn by hand feel and finish with a torque wrench. Never use the ratchet to break a screw loose that a breaker bar should loosen.",
+   "mass":0.56,
+   "grips":[{"at":[0,0.052,0.208],"axis":[0,0,1],"radius":0.0135,"length":0.1,"hold":"bar","hand":"main"},{"at":[0,0.067,0],"axis":[0,1,0],"radius":0.021,"length":0.02,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":12.7,"heads":["hex","nut","socket","torx"],"sizes":[10,12,13,16,18,19,21,22,24,27,30,32]},
+   "turn":{"as":"ratchet","lever":0.208,"most":240,"bar":0.0135,"neck":0.052,"ratchet":true,"reads":false,"axial":false,"impact":false,"bits":true},
+   "moves":[
+    {"name":"lever","kind":"turn","at":[0,0.067,0],"axis":[0,1,0],"range":[-25,25],"unit":"deg","does":"Sets the way the ratchet drives"},
+    {"name":"drive","kind":"turn","at":[0,0.052,0],"axis":[0,1,0],"unit":"deg","step":5.0,"does":"Turns with the socket; clicks at every tooth on the way back"}
+   ],
+   "model":{"kind":"ratchet","length":0.27,"head":[0.021,0.03],"teeth":72},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.037,0],"radius":0.0121},
+     {"shape":"rod","from":[0,0.037,0],"to":[0,0.067,0],"radius":0.021},
+     {"shape":"rod","from":[0,0.052,0.021],"to":[0,0.052,0.24900000000000003],"radius":0.0135}
+    ]
+   },
+   "home":{"at":[-4.87,2.42,-5.977],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"ratchet_34",
+   "name":"Ratchet, 3/4 inch",
+   "use":"Turns a socket without taking it off the screw. The pawl inside lets the handle swing back freely.",
+   "care":"Close the last turn by hand feel and finish with a torque wrench. Never use the ratchet to break a screw loose that a breaker bar should loosen.",
+   "mass":1.9,
+   "grips":[{"at":[0,0.072,0.43],"axis":[0,0,1],"radius":0.0165,"length":0.1,"hold":"bar","hand":"main"},{"at":[0,0.092,0],"axis":[0,1,0],"radius":0.03,"length":0.02,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":19.05,"heads":["hex","nut","socket","torx"],"sizes":[27,30,32,46,75]},
+   "turn":{"as":"ratchet","lever":0.43,"most":700,"bar":0.0165,"neck":0.072,"ratchet":true,"reads":false,"axial":false,"impact":false,"bits":true},
+   "moves":[
+    {"name":"lever","kind":"turn","at":[0,0.092,0],"axis":[0,1,0],"range":[-25,25],"unit":"deg","does":"Sets the way the ratchet drives"},
+    {"name":"drive","kind":"turn","at":[0,0.072,0],"axis":[0,1,0],"unit":"deg","step":7.5,"does":"Turns with the socket; clicks at every tooth on the way back"}
+   ],
+   "model":{"kind":"ratchet","length":0.51,"head":[0.03,0.04],"teeth":48},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.05199999999999999,0],"radius":0.0181},
+     {"shape":"rod","from":[0,0.05199999999999999,0],"to":[0,0.092,0],"radius":0.03},
+     {"shape":"rod","from":[0,0.072,0.03],"to":[0,0.072,0.48],"radius":0.0165}
+    ]
+   },
+   "home":{"at":[-4.765,2.42,-5.987],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"breaker_12",
+   "name":"Breaker bar, 1/2 inch",
+   "use":"A long lever for screws that sit very tight. Twice the length needs half the force.",
+   "care":"For loosening only. Pull towards you with a straight back, so that you do not fall when the screw gives way.",
+   "mass":1.35,
+   "grips":[{"at":[0,0.048,0.54],"axis":[0,0,1],"radius":0.0125,"length":0.13,"hold":"bar","hand":"main"},{"at":[0,0.048,0.38],"axis":[0,0,1],"radius":0.0081,"length":0.1,"hold":"bar","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":12.7,"heads":["hex","nut"],"sizes":[10,12,13,16,18,19,21,22,24,27,30,32]},
+   "turn":{"as":"bar","lever":0.54,"most":550,"bar":0.0125,"neck":0.048,"ratchet":false,"reads":false,"axial":false,"impact":false,"bits":true},
+   "moves":[{"name":"head","kind":"turn","at":[0,0.048,0],"axis":[1,0,0],"range":[-90,90],"unit":"deg","does":"The head swivels to reach over an edge"}],
+   "model":{"kind":"breaker","length":0.6},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.048,0],"radius":0.0121},{"shape":"rod","from":[0,0.048,0],"to":[0,0.048,0.58],"radius":0.0125}]},
+   "home":{"at":[-4.66,2.42,-5.977],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"breaker_34",
+   "name":"Breaker bar, 3/4 inch",
+   "use":"A long lever for screws that sit very tight. Twice the length needs half the force.",
+   "care":"For loosening only. Pull towards you with a straight back, so that you do not fall when the screw gives way.",
+   "mass":4.1,
+   "grips":[{"at":[0,0.063,0.92],"axis":[0,0,1],"radius":0.0165,"length":0.13,"hold":"bar","hand":"main"},{"at":[0,0.063,0.76],"axis":[0,0,1],"radius":0.0105,"length":0.1,"hold":"bar","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":19.05,"heads":["hex","nut"],"sizes":[27,30,32,46,75]},
+   "turn":{"as":"bar","lever":0.92,"most":1000,"bar":0.0165,"neck":0.063,"ratchet":false,"reads":false,"axial":false,"impact":false,"bits":true},
+   "moves":[{"name":"head","kind":"turn","at":[0,0.063,0],"axis":[1,0,0],"range":[-90,90],"unit":"deg","does":"The head swivels to reach over an edge"}],
+   "model":{"kind":"breaker","length":1.0},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.063,0],"radius":0.0181},{"shape":"rod","from":[0,0.063,0],"to":[0,0.063,0.98],"radius":0.0165}]},
+   "home":{"at":[-4.555,2.42,-5.984],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"torque_small",
+   "name":"Torque wrench, 1 to 25 N m",
+   "use":"Clicks when the screw has the torque that is set on its scale. So every screw of a joint pulls equally hard.",
+   "care":"Set the scale before you start, pull slowly at the middle of the grip and stop at the first click. Turn it back to its lowest value after work.",
+   "mass":0.42,
+   "grips":[{"at":[0,0.0315,0.225],"axis":[0,0,1],"radius":0.0125,"length":0.1,"hold":"bar","hand":"main"},{"at":[0,0.041,0],"axis":[0,1,0],"radius":0.0125,"length":0.02,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":6.35,"heads":["hex","nut","socket","torx"],"sizes":[7,8,10,13]},
+   "turn":{"as":"torque_small","lever":0.225,"most":25,"bar":0.0125,"neck":0.0315,"ratchet":true,"reads":true,"axial":false,"impact":false,"bits":true},
+   "moves":[
+    {
+     "name":"grip",
+     "kind":"screw",
+     "at":[0,0.0315,0.1666],
+     "axis":[0,0,1],
+     "range":[1,25],
+     "unit":"N m",
+     "step":0.1,
+     "per_turn":2.5,
+     "pitch":-0.004,
+     "does":"Turn the grip to set the torque; its edge shows it on the scale"
+    },
+    {"name":"lever","kind":"turn","at":[0,0.041,0],"axis":[0,1,0],"range":[-25,25],"unit":"deg","does":"Sets the way the ratchet drives"},
+    {"name":"click","kind":"turn","at":[0,0.0315,0.0125],"axis":[0,1,0],"range":[0,3],"unit":"deg","does":"The head gives by this angle when it clicks"}
+   ],
+   "model":{"kind":"torque","length":0.28,"head":[0.0125,0.019],"tube":0.0075,"teeth":72},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.022,0],"radius":0.006},
+     {"shape":"rod","from":[0,0.022,0],"to":[0,0.041,0],"radius":0.0125},
+     {"shape":"rod","from":[0,0.0315,0.0125],"to":[0,0.0315,0.26],"radius":0.0125}
+    ]
+   },
+   "home":{"at":[-4.45,2.42,-5.9645],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"torque_mid",
+   "name":"Torque wrench, 15 to 150 N m",
+   "use":"Clicks when the screw has the torque that is set on its scale. So every screw of a joint pulls equally hard.",
+   "care":"Set the scale before you start, pull slowly at the middle of the grip and stop at the first click. Turn it back to its lowest value after work.",
+   "mass":1.15,
+   "grips":[{"at":[0,0.052,0.395],"axis":[0,0,1],"radius":0.0155,"length":0.13,"hold":"bar","hand":"main"},{"at":[0,0.067,0],"axis":[0,1,0],"radius":0.021,"length":0.02,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":12.7,"heads":["hex","nut","socket","torx"],"sizes":[10,11,12,13,16,18,19,21,22,24]},
+   "turn":{"as":"torque_mid","lever":0.395,"most":150,"bar":0.0155,"neck":0.052,"ratchet":true,"reads":true,"axial":false,"impact":false,"bits":true},
+   "moves":[
+    {
+     "name":"grip",
+     "kind":"screw",
+     "at":[0,0.052,0.2925],
+     "axis":[0,0,1],
+     "range":[15,150],
+     "unit":"N m",
+     "step":0.5,
+     "per_turn":10,
+     "pitch":-0.005,
+     "does":"Turn the grip to set the torque; its edge shows it on the scale"
+    },
+    {"name":"lever","kind":"turn","at":[0,0.067,0],"axis":[0,1,0],"range":[-25,25],"unit":"deg","does":"Sets the way the ratchet drives"},
+    {"name":"click","kind":"turn","at":[0,0.052,0.021],"axis":[0,1,0],"range":[0,3],"unit":"deg","does":"The head gives by this angle when it clicks"}
+   ],
+   "model":{"kind":"torque","length":0.47,"head":[0.021,0.03],"tube":0.0105,"teeth":72},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.037,0],"radius":0.0121},
+     {"shape":"rod","from":[0,0.037,0],"to":[0,0.067,0],"radius":0.021},
+     {"shape":"rod","from":[0,0.052,0.021],"to":[0,0.052,0.45],"radius":0.0155}
+    ]
+   },
+   "home":{"at":[-4.345,2.42,-5.977],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"torque_large",
+   "name":"Torque wrench, 140 to 1000 N m",
+   "use":"Clicks when the screw has the torque that is set on its scale. So every screw of a joint pulls equally hard.",
+   "care":"Set the scale before you start, pull slowly at the middle of the grip and stop at the first click. Turn it back to its lowest value after work.",
+   "mass":7.2,
+   "grips":[{"at":[0,0.074,1.13],"axis":[0,0,1],"radius":0.0185,"length":0.13,"hold":"bar","hand":"main"},{"at":[0,0.096,0],"axis":[0,1,0],"radius":0.032,"length":0.02,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":19.05,"heads":["hex","nut","socket","torx"],"sizes":[24,27,30,32,46,75]},
+   "turn":{"as":"torque_large","lever":1.13,"most":1000,"bar":0.0185,"neck":0.074,"ratchet":true,"reads":true,"axial":false,"impact":false,"bits":true},
+   "moves":[
+    {
+     "name":"grip",
+     "kind":"screw",
+     "at":[0,0.074,0.9868],
+     "axis":[0,0,1],
+     "range":[140,1000],
+     "unit":"N m",
+     "step":2,
+     "per_turn":50,
+     "pitch":-0.006,
+     "does":"Turn the grip to set the torque; its edge shows it on the scale"
+    },
+    {"name":"lever","kind":"turn","at":[0,0.096,0],"axis":[0,1,0],"range":[-25,25],"unit":"deg","does":"Sets the way the ratchet drives"},
+    {"name":"click","kind":"turn","at":[0,0.074,0.032],"axis":[0,1,0],"range":[0,3],"unit":"deg","does":"The head gives by this angle when it clicks"}
+   ],
+   "model":{"kind":"torque","length":1.25,"head":[0.032,0.044],"tube":0.0165,"teeth":72},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.052,0],"radius":0.0181},
+     {"shape":"rod","from":[0,0.052,0],"to":[0,0.096,0],"radius":0.032},
+     {"shape":"rod","from":[0,0.074,0.032],"to":[0,0.074,1.23],"radius":0.0185}
+    ]
+   },
+   "home":{"at":[-4.225,2.42,-5.986],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"impact_gun",
+   "name":"Battery impact gun",
+   "use":"Small hammers inside strike the socket round many times a second. Your hand feels little, the screw feels a lot.",
+   "care":"Only for loosening and for running screws in. It cannot measure, so the torque wrench has the last word. Use black impact sockets, chrome ones can shatter.",
+   "mass":2.3,
+   "grips":[{"at":[0,0.112,0.085],"axis":[0,0,1],"radius":0.0205,"length":0.09,"hold":"pistol","hand":"main"},{"at":[0,0.15,-0.026],"axis":[0,1,0],"radius":0.03,"length":0.06,"hold":"palm","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"drive":12.7,"heads":["hex","nut","socket","torx"],"sizes":[7,8,10,11,12,13,16,18,19,21,22,24,27,30,32]},
+   "turn":{"as":"gun","lever":0.085,"most":520,"bar":0.0205,"neck":0.112,"ratchet":false,"reads":false,"axial":false,"impact":true,"bits":true},
+   "moves":[
+    {"name":"drive","kind":"turn","at":[0,0.05,0],"axis":[0,1,0],"unit":"deg","does":"Turns with the socket"},
+    {"name":"trigger","kind":"slide","at":[0,0.09,0.052],"axis":[0,1,0],"range":[0,0.007],"unit":"m","does":"Speed follows the finger"}
+   ],
+   "model":{"kind":"gun","blows":52,"speed":[0,38]},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.058,0],"radius":0.012},
+     {"shape":"rod","from":[0,0.058,0],"to":[0,0.205,0],"radius":0.034},
+     {"shape":"rod","from":[0,0.112,0.03],"to":[0,0.1,0.14],"radius":0.021},
+     {"shape":"plate","size":[0.074,0.112,0.052],"at":[0,0.108,0.168]}
+    ]
+   },
+   "home":{"at":[-2.05,1.1365,-5.7],"turn":[0.5,0.5,-0.5,0.5],"on":"bench"}
+  },
+  {
+   "id":"spanners",
+   "name":"Combination spanners",
+   "use":"One end is open and slips on from the side. The ring end holds all six corners and is the safer one for a tight screw.",
+   "care":"Use the ring where it fits. Pull, do not push, so that your knuckles stay whole when the screw gives way.",
+   "mass":0.019,
+   "grips":[{"at":[0,0.004,0.1354],"axis":[0,0,1],"radius":0.0055,"length":0.09,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["hex","nut"],"sizes":[7,8,10,11,12,13,16,18,19,21,22,24,27,30,32,46]},
+   "turn":{"as":"spanners","lever":0.1354,"most":180,"bar":0.0055,"neck":0.004,"ratchet":false,"reads":false,"axial":false,"impact":false,"bits":false},
+   "moves":[],
+   "model":{
+    "kind":"spanner",
+    "by":{
+     "7":{"length":0.1064,"lever":0.083,"mass":0.007},
+     "8":{"length":0.1176,"lever":0.0917,"mass":0.008},
+     "10":{"length":0.14,"lever":0.1092,"mass":0.012},
+     "11":{"length":0.1512,"lever":0.1179,"mass":0.014},
+     "12":{"length":0.1624,"lever":0.1267,"mass":0.016},
+     "13":{"length":0.1736,"lever":0.1354,"mass":0.019},
+     "16":{"length":0.2072,"lever":0.1616,"mass":0.029},
+     "18":{"length":0.2296,"lever":0.1791,"mass":0.038},
+     "19":{"length":0.2408,"lever":0.1878,"mass":0.043},
+     "21":{"length":0.2632,"lever":0.2053,"mass":0.055},
+     "22":{"length":0.2744,"lever":0.214,"mass":0.061},
+     "24":{"length":0.2968,"lever":0.2315,"mass":0.075},
+     "27":{"length":0.3304,"lever":0.2577,"mass":0.1},
+     "30":{"length":0.364,"lever":0.2839,"mass":0.13},
+     "32":{"length":0.3864,"lever":0.3014,"mass":0.152},
+     "46":{"length":0.5432,"lever":0.4237,"mass":0.378}
+    },
+    "nominal":13,
+    "places":{
+     "7":{"at":[-5.966,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "8":{"at":[-5.9368,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "10":{"at":[-5.9045,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "11":{"at":[-5.8689,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "12":{"at":[-5.8312,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "13":{"at":[-5.7913,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "16":{"at":[-5.7471,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "18":{"at":[-5.6976,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "19":{"at":[-5.6448,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "21":{"at":[-5.5888,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "22":{"at":[-5.5296,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "24":{"at":[-5.4671,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "27":{"at":[-5.3993,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "30":{"at":[-5.325,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "32":{"at":[-5.2454,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"},
+     "46":{"at":[-5.1485,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+    }
+   },
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.001,0],"radius":0.0125},{"shape":"plate","size":[0.011,0.005,0.15360000000000001],"at":[0,0.004,0.0868]}]},
+   "home":{"at":[-5.7913,2.42,-5.948],"turn":[0.70711,0.70711,0.0,0.0],"on":"wall"}
+  },
+  {
+   "id":"hex_keys",
+   "name":"Hexagon keys",
+   "use":"Fits the six-sided hole in a socket head screw. Use the long arm as the lever.",
+   "care":"Push the key down to the bottom of the hole. Half in, it rounds the hole.",
+   "mass":0.055,
+   "grips":[{"at":[0,0.038,0.1414],"axis":[0,0,1],"radius":0.0045,"length":0.07,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["socket"],"sizes":[3,4,5,6,8,10,12,14,17]},
+   "turn":{"as":"keys","lever":0.1414,"most":110,"bar":0.0045,"neck":0.038,"ratchet":false,"reads":false,"axial":false,"impact":false,"bits":false},
+   "moves":[],
+   "model":{
+    "kind":"key",
+    "by":{
+     "3":{"short":0.023,"length":0.129,"lever":0.098,"mass":0.009},
+     "4":{"short":0.029,"length":0.144,"lever":0.1094,"mass":0.019},
+     "5":{"short":0.033,"length":0.165,"lever":0.1254,"mass":0.034},
+     "6":{"short":0.038,"length":0.186,"lever":0.1414,"mass":0.055},
+     "8":{"short":0.044,"length":0.208,"lever":0.1581,"mass":0.11},
+     "10":{"short":0.05,"length":0.234,"lever":0.1778,"mass":0.193},
+     "12":{"short":0.057,"length":0.262,"lever":0.1991,"mass":0.312},
+     "14":{"short":0.065,"length":0.294,"lever":0.2234,"mass":0.478},
+     "17":{"short":0.08,"length":0.337,"lever":0.2561,"mass":0.819}
+    },
+    "nominal":6,
+    "profile":"hex",
+    "places":{
+     "3":{"at":[-5.95,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "4":{"at":[-5.907,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "5":{"at":[-5.858,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "6":{"at":[-5.805,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "8":{"at":[-5.747,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "10":{"at":[-5.683,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "12":{"at":[-5.613,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "14":{"at":[-5.536,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "17":{"at":[-5.451,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"}
+    }
+   },
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.038,0],"radius":0.0034},{"shape":"rod","from":[0,0.038,0],"to":[0,0.038,0.186],"radius":0.0034}]},
+   "home":{"at":[-5.805,1.8,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"}
+  },
+  {
+   "id":"torx_keys",
+   "name":"Torx keys",
+   "use":"Six rounded lobes carry the force on their flanks, so the key does not climb out of the screw.",
+   "care":"Clean the recess first. A size too small seems to fit and then ruins the screw.",
+   "mass":0.028,
+   "grips":[{"at":[0,0.024,0.1018],"axis":[0,0,1],"radius":0.0045,"length":0.07,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["torx"],"sizes":[20,25,30,40,45]},
+   "turn":{"as":"torx","lever":0.1018,"most":50,"bar":0.0045,"neck":0.024,"ratchet":false,"reads":false,"axial":false,"impact":false,"bits":false},
+   "moves":[],
+   "model":{
+    "kind":"key",
+    "by":{
+     "20":{"short":0.02,"length":0.117,"lever":0.0889,"width":3.86,"mass":0.012},
+     "25":{"short":0.022,"length":0.125,"lever":0.095,"width":4.43,"mass":0.017},
+     "30":{"short":0.024,"length":0.134,"lever":0.1018,"width":5.52,"mass":0.028},
+     "40":{"short":0.027,"length":0.148,"lever":0.1125,"width":6.65,"mass":0.046},
+     "45":{"short":0.03,"length":0.158,"lever":0.1201,"width":7.82,"mass":0.068}
+    },
+    "nominal":30,
+    "profile":"torx",
+    "places":{
+     "20":{"at":[-5.95,1.58,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "25":{"at":[-5.91,1.58,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "30":{"at":[-5.868,1.58,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "40":{"at":[-5.824,1.58,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"},
+     "45":{"at":[-5.777,1.58,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"}
+    }
+   },
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.024,0],"radius":0.0028},{"shape":"rod","from":[0,0.024,0],"to":[0,0.024,0.134],"radius":0.0028}]},
+   "home":{"at":[-5.868,1.58,-5.941],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"}
+  },
+  {
+   "id":"screwdriver_ph2",
+   "name":"Screwdriver, cross PH2",
+   "use":"Turns small screws with the wrist.",
+   "care":"Press it straight into the screw and turn. It is not a chisel and not a pry bar.",
+   "mass":0.085,
+   "grips":[{"at":[0,0.16,0],"axis":[0,1,0],"radius":0.0165,"length":0.09,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["cross"],"sizes":[2]},
+   "turn":{"as":"screwdriver","lever":0.032,"most":8,"bar":0.0165,"neck":0.16,"ratchet":false,"reads":false,"axial":true,"impact":false,"bits":false},
+   "moves":[],
+   "model":{"kind":"driver","length":0.215,"blade":0.006,"radius":0.0165,"tip":"cross"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.11,0],"radius":0.003},{"shape":"rod","from":[0,0.11,0],"to":[0,0.215,0],"radius":0.0165}]},
+   "home":{"at":[-3.505,2.235,-5.925],"turn":[1,0,0,0],"on":"wall"}
+  },
+  {
+   "id":"screwdriver_flat",
+   "name":"Screwdriver, flat 5.5 mm",
+   "use":"Turns small screws with the wrist.",
+   "care":"Press it straight into the screw and turn. It is not a chisel and not a pry bar.",
+   "mass":0.085,
+   "grips":[{"at":[0,0.17,0],"axis":[0,1,0],"radius":0.0155,"length":0.09,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["slot"],"sizes":[5.5]},
+   "turn":{"as":"screwdriver","lever":0.032,"most":8,"bar":0.0155,"neck":0.17,"ratchet":false,"reads":false,"axial":true,"impact":false,"bits":false},
+   "moves":[],
+   "model":{"kind":"driver","length":0.225,"blade":0.0055,"radius":0.0155,"tip":"flat"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.12000000000000001,0],"radius":0.00275},{"shape":"rod","from":[0,0.12000000000000001,0],"to":[0,0.225,0],"radius":0.0155}]},
+   "home":{"at":[-3.435,2.225,-5.925],"turn":[1,0,0,0],"on":"wall"}
+  },
+  {
+   "id":"pliers",
+   "name":"Combination pliers",
+   "use":"Grips, bends and cuts wire.",
+   "care":"Never on a hexagon head: the jaws round its corners.",
+   "mass":0.235,
+   "grips":[{"at":[0,0.122,0],"axis":[0,1,0],"radius":0.024,"length":0.09,"hold":"pliers","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["wire"]},
+   "turn":null,
+   "moves":[
+    {"name":"left","kind":"turn","at":[0,0.042,0],"axis":[0,0,1],"range":[0,16],"unit":"deg","does":"Opens with the hand"},
+    {"name":"right","kind":"turn","at":[0,0.042,0],"axis":[0,0,1],"range":[0,-16],"unit":"deg","does":"Opens with the hand"}
+   ],
+   "model":{"kind":"pliers","length":0.18,"pivot":0.042,"jaw":"flat"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.022,0.042,0.01],"at":[0,0.021,0]},{"shape":"plate","size":[0.046,0.138,0.012],"at":[0,0.111,0]}]},
+   "home":{"at":[-3.35,2.45,-5.939],"turn":[0,0,0,1],"on":"wall"}
+  },
+  {
+   "id":"pliers_circlip",
+   "name":"Circlip pliers",
+   "use":"Two pins fit the eyes of a spring ring and close or open it, to free a bearing or a shaft.",
+   "care":"Wear glasses. A ring that slips off flies far.",
+   "mass":0.16,
+   "grips":[{"at":[0,0.1225,0],"axis":[0,1,0],"radius":0.024,"length":0.09,"hold":"pliers","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["clip"]},
+   "turn":null,
+   "moves":[
+    {"name":"left","kind":"turn","at":[0,0.05,0],"axis":[0,0,1],"range":[0,16],"unit":"deg","does":"Opens with the hand"},
+    {"name":"right","kind":"turn","at":[0,0.05,0],"axis":[0,0,1],"range":[0,-16],"unit":"deg","does":"Opens with the hand"}
+   ],
+   "model":{"kind":"pliers","length":0.175,"pivot":0.05,"jaw":"pins"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.022,0.05,0.01],"at":[0,0.025,0]},{"shape":"plate","size":[0.046,0.125,0.012],"at":[0,0.1125,0]}]},
+   "home":{"at":[1.29,0.647,-4.1],"turn":[0.5,0.5,0.5,-0.5],"on":"drawer.3"}
+  },
+  {
+   "id":"pliers_wire",
+   "name":"Wire twisting pliers",
+   "use":"Hold both ends of safety wire and twist them evenly: pull the knob and the pliers spin.",
+   "care":"Safety wire must pull the screw tight, never loose. Cut and bend the end so that nobody is scratched.",
+   "mass":0.31,
+   "grips":[{"at":[0,0.1536,0],"axis":[0,1,0],"radius":0.024,"length":0.09,"hold":"pliers","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"heads":["wire"]},
+   "turn":null,
+   "moves":[
+    {"name":"left","kind":"turn","at":[0,0.055,0],"axis":[0,0,1],"range":[0,16],"unit":"deg","does":"Opens with the hand"},
+    {"name":"right","kind":"turn","at":[0,0.055,0],"axis":[0,0,1],"range":[0,-16],"unit":"deg","does":"Opens with the hand"},
+    {"name":"knob","kind":"screw","at":[0,0.225,0],"axis":[0,1,0],"range":[0,0.055],"unit":"m","pitch":0.03,"does":"Pull it to spin the pliers"}
+   ],
+   "model":{"kind":"pliers","length":0.225,"pivot":0.055,"jaw":"duck"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.022,0.055,0.01],"at":[0,0.0275,0]},{"shape":"plate","size":[0.046,0.17,0.012],"at":[0,0.14,0]}]},
+   "home":{"at":[-3.25,2.45,-5.939],"turn":[0,0,0,1],"on":"wall"}
+  },
+  {
+   "id":"hammer",
+   "name":"Ball hammer, 500 g",
+   "use":"Drives a drift or a punch. The ball end shapes rivets.",
+   "care":"Strike flat and look at the place you hit. Never strike hardened steel on hardened steel.",
+   "mass":0.7,
+   "grips":[{"at":[0,0.052,0.255],"axis":[0,0,1],"radius":0.0145,"length":0.12,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"hammer","length":0.32,"head":[0.014,0.104]},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.104,0],"radius":0.014},{"shape":"rod","from":[0,0.052,0],"to":[0,0.052,0.32],"radius":0.0125}]},
+   "home":{"at":[-3.987,2.42,-5.929],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"}
+  },
+  {
+   "id":"mallet",
+   "name":"Soft mallet",
+   "use":"Moves parts that must not be marked: a wheel on its hub, a cover on its dowels.",
+   "care":"Tap all round. A part that sits crooked jams harder with every blow.",
+   "mass":0.62,
+   "grips":[{"at":[0,0.056,0.24],"axis":[0,0,1],"radius":0.0145,"length":0.12,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"mallet","length":0.31,"head":[0.0225,0.112]},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.112,0],"radius":0.0225},{"shape":"rod","from":[0,0.056,0],"to":[0,0.056,0.31],"radius":0.0125}]},
+   "home":{"at":[-3.821,2.42,-5.929],"turn":[0.5,0.5,0.5,-0.5],"on":"wall"}
+  },
+  {
+   "id":"drift",
+   "name":"Brass drift",
+   "use":"Carries the blow of the hammer to a bearing ring or a pin. Brass is softer than steel and leaves no mark.",
+   "care":"Move round the ring with every blow, so that it goes in straight.",
+   "mass":0.21,
+   "grips":[{"at":[0,0.085,0],"axis":[0,1,0],"radius":0.0075,"length":0.06,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"drift","length":0.15,"radius":0.0075},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.15,0],"radius":0.0075}]},
+   "home":{"at":[-3.57,2.27,-5.925],"turn":[1,0,0,0],"on":"wall"}
+  },
+  {
+   "id":"pry_bar",
+   "name":"Pry bar",
+   "use":"A lever with a flat tip to lift, shift and line up heavy parts.",
+   "care":"Set it on metal that can bear it. Never on a sealing face.",
+   "mass":0.55,
+   "grips":[{"at":[0,0.33,0],"axis":[0,1,0],"radius":0.0165,"length":0.1,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"pry","length":0.4,"radius":0.0165},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.29,0],"radius":0.007},{"shape":"rod","from":[0,0.29,0],"to":[0,0.4,0],"radius":0.0165}]},
+   "home":{"at":[-3.64,2.05,-5.925],"turn":[1,0,0,0],"on":"wall"}
+  },
+  {
+   "id":"feeler_gauge",
+   "name":"Feeler gauge, 0.05 to 1 mm",
+   "use":"Thin steel leaves of known thickness measure a gap you cannot see into.",
+   "care":"The right leaf slides with a light drag. Force bends it and the reading lies.",
+   "mass":0.085,
+   "grips":[{"at":[0,0.135,0],"axis":[0,1,0],"radius":0.012,"length":0.06,"hold":"pinch","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"gap","unit":"mm","range":[0.05,1.0],"step":0.05},
+   "turn":null,
+   "moves":[{"name":"leaf","kind":"turn","at":[0,0.106,0],"axis":[0,0,1],"range":[0,180],"unit":"deg","does":"Each leaf swings out of the case"}],
+   "model":{"kind":"feeler","leaves":[0.05,0.1,0.15,0.2,0.25,0.3,0.35,0.4,0.45,0.5,0.6,0.7,0.8,0.9,1.0]},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.013,0.19,0.01],"at":[0,0.095,0]}]},
+   "home":{"at":[1.28,0.726,-3.98],"turn":[0.5,0.5,0.5,-0.5],"on":"drawer.2"}
+  },
+  {
+   "id":"caliper",
+   "name":"Vernier caliper, 150 mm",
+   "use":"Measures outside, inside and depth to a few hundredths of a millimetre.",
+   "care":"Close it on clean faces with the thumb only and read it straight from above.",
+   "mass":0.16,
+   "grips":[{"at":[0,0.047,0.095],"axis":[0,0,1],"radius":0.0075,"length":0.08,"hold":"bar","push":[0,0.0275,0.044],"out":[0,0.02],"flip":true,"hand":"main"}],
+   "end":{"at":[0,0.006,0],"axis":[0,0,1]},
+   "fits":{"measures":"length","unit":"mm","range":[0,150],"step":0.02},
+   "turn":null,
+   "moves":[{"name":"jaw","kind":"slide","at":[0,0.047,0],"axis":[0,0,1],"range":[0,0.15],"unit":"m","step":2e-05,"does":"Slides along the beam"}],
+   "model":{"kind":"caliper"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.0035,0.016,0.236],"at":[0,0.047,0.095]},{"shape":"plate","size":[0.0035,0.04,0.03],"at":[0,0.02,0]}]},
+   "home":{"at":[1.285,0.724,-4.1],"turn":[0.5,-0.5,0.5,-0.5],"on":"drawer.2"}
+  },
+  {
+   "id":"micrometer",
+   "name":"Micrometer, 0 to 25 mm",
+   "use":"A fine thread turns one round for half a millimetre, so a hundredth is easy to read. For journals and shims.",
+   "care":"Turn it closed with the small ratchet at the end. It always presses with the same force.",
+   "mass":0.21,
+   "grips":[{"at":[0,0,0.088],"axis":[0,0,1],"radius":0.009,"length":0.03,"hold":"pinch","hand":"main"},{"at":[0,0.03,0.012],"axis":[1,0,0],"radius":0.01,"length":0.03,"hold":"pinch","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,0,1]},
+   "fits":{"measures":"length","unit":"mm","range":[0,25],"step":0.01},
+   "turn":null,
+   "moves":[{"name":"spindle","kind":"screw","at":[0,0,0],"axis":[0,0,1],"range":[0,0.025],"unit":"m","pitch":0.0005,"step":1e-05,"does":"One turn of the thimble moves it by 0.5 mm"}],
+   "model":{"kind":"micrometer"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.01,0.034,0.045],"at":[0,0.02,0.012]},{"shape":"rod","from":[0,0,0.034],"to":[0,0,0.11],"radius":0.009}]},
+   "home":{"at":[1.63,0.728,-4.13],"turn":[0.5,-0.5,0.5,-0.5],"on":"drawer.2"}
+  },
+  {
+   "id":"dial_gauge",
+   "name":"Dial gauge with magnetic foot",
+   "use":"Shows how far a part moves or runs out, to a hundredth of a millimetre.",
+   "care":"Set the foot on clean steel, press the pin in a little, turn the dial to zero and then turn the part.",
+   "mass":1.35,
+   "grips":[{"at":[0,0.105,-0.012],"axis":[0,1,0],"radius":0.03,"length":0.03,"hold":"pinch","hand":"main"},{"at":[0.0,0.045,0.155],"axis":[0,1,0],"radius":0.03,"length":0.05,"hold":"bar","hand":"second"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"travel","unit":"mm","range":[0,10],"step":0.01},
+   "turn":null,
+   "moves":[
+    {"name":"pin","kind":"slide","at":[0,0,0],"axis":[0,1,0],"range":[0,0.01],"unit":"m","step":1e-05,"does":"Follows the part"},
+    {"name":"pointer","kind":"turn","at":[0,0.075,-0.012],"axis":[0,0,1],"unit":"deg","per_mm":360,"does":"One round is one millimetre"},
+    {"name":"magnet","kind":"turn","at":[0.026,0.0275,0.155],"axis":[1,0,0],"range":[0,90],"unit":"deg","does":"Switches the magnet of the foot"}
+   ],
+   "model":{"kind":"dial"},
+   "solid":{
+    "shape":"group",
+    "parts":[
+     {"shape":"rod","from":[0,0,0],"to":[0,0.045,0],"radius":0.004},
+     {"shape":"rod","from":[0,0.075,-0.012],"to":[0,0.075,0.012],"radius":0.029},
+     {"shape":"plate","size":[0.05,0.055,0.06],"at":[0,0.0275,0.155]},
+     {"shape":"rod","from":[0,0.05,0.155],"to":[0,0.25,0.155],"radius":0.006},
+     {"shape":"rod","from":[0,0.24,0.155],"to":[0,0.075,0.02],"radius":0.005}
+    ]
+   },
+   "home":{"at":[1.45,0.484,-4.05],"turn":[0.5,-0.5,0.5,-0.5],"on":"drawer.5"}
+  },
+  {
+   "id":"tread_gauge",
+   "name":"Tread depth gauge",
+   "use":"A thin pin measures how much rubber is left in a groove.",
+   "care":"Measure in several grooves round the tyre and press the foot flat.",
+   "mass":0.035,
+   "grips":[{"at":[0,0.055,0],"axis":[0,1,0],"radius":0.008,"length":0.03,"hold":"pinch","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"depth","unit":"mm","range":[0,25],"step":0.1},
+   "turn":null,
+   "moves":[{"name":"pin","kind":"slide","at":[0,0,0],"axis":[0,1,0],"range":[0,0.025],"unit":"m","step":0.0001,"does":"Goes down into the groove"}],
+   "model":{"kind":"tread"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.03,0.006,0.008],"at":[0,0.003,0]},{"shape":"rod","from":[0,0.006,0],"to":[0,0.085,0],"radius":0.0055}]},
+   "home":{"at":[1.52,0.726,-3.98],"turn":[0.5,0.5,0.5,-0.5],"on":"drawer.2"}
+  },
+  {
+   "id":"tyre_gauge",
+   "name":"Tyre pressure gauge",
+   "use":"Reads the air in a tyre. Pressure changes the grip and how the tyre wears.",
+   "care":"Press it straight on the valve until no air hisses. Read cold tyres; warm ones show more.",
+   "mass":0.34,
+   "grips":[{"at":[0,0.135,0],"axis":[0,1,0],"radius":0.034,"length":0.05,"hold":"palm","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"pressure","unit":"bar","range":[0,4],"step":0.02},
+   "turn":null,
+   "moves":[
+    {"name":"pointer","kind":"turn","at":[0,0.135,-0.018],"axis":[0,0,1],"range":[-135,135],"rest":-135,"unit":"deg","per_bar":67.5,"does":"Shows the pressure"},
+    {"name":"bleed","kind":"slide","at":[0,0.092,0.008],"axis":[0,0,1],"range":[0,0.003],"unit":"m","does":"Lets air out"}
+   ],
+   "model":{"kind":"pressure"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.1,0],"radius":0.007},{"shape":"rod","from":[0,0.135,-0.018],"to":[0,0.135,0.018],"radius":0.036}]},
+   "home":{"at":[-2.55,2.1,-5.895],"turn":[1,0,0,0],"on":"wall"}
+  },
+  {
+   "id":"multimeter",
+   "name":"Multimeter",
+   "use":"Measures volts, amperes and ohms: is the battery full, is a wire broken?",
+   "care":"Set the range before you touch anything with the tips.",
+   "mass":0.42,
+   "grips":[{"at":[0,0.021,0.085],"axis":[0,0,1],"radius":0.041,"length":0.1,"hold":"palm","hand":"main"}],
+   "end":{"at":[0,0.02,0],"axis":[0,0,-1]},
+   "fits":{"measures":"voltage","unit":"V","range":[0,60],"step":0.01},
+   "turn":null,
+   "moves":[{"name":"dial","kind":"turn","at":[0,0.042,0.103],"axis":[0,1,0],"range":[0,330],"unit":"deg","step":30,"does":"Chooses what is measured"}],
+   "model":{"kind":"meter"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.082,0.042,0.17],"at":[0,0.021,0.085]}]},
+   "home":{"at":[-1.4,0.951,-5.66],"turn":[1.0,0.0,0.0,0.0],"on":"bench"}
+  },
+  {
+   "id":"lamp",
+   "name":"Work lamp",
+   "use":"Light where you work. You find a leak or a crack only when you see it.",
+   "care":"Hang it so that it does not dazzle you or warm a fuel line.",
+   "mass":0.26,
+   "grips":[{"at":[0,0.07,0],"axis":[0,1,0],"radius":0.0165,"length":0.09,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0.2,-0.018],"axis":[0,0,-1]},
+   "fits":{"lights":450,"unit":"lm"},
+   "turn":null,
+   "moves":[{"name":"hook","kind":"turn","at":[0,0,0],"axis":[0,1,0],"range":[0,360],"unit":"deg","does":"Hangs it on an edge"}],
+   "model":{"kind":"lamp"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.3,0],"radius":0.018}]},
+   "home":{"at":[-3.13,2.1,-5.925],"turn":[1,0,0,0],"on":"wall"}
+  },
+  {
+   "id":"oil_can",
+   "name":"Oil can",
+   "use":"Puts a drop of oil where metal slides on metal, and on threads that ask for it.",
+   "care":"Oil makes a thread turn easily, so it takes less torque. Oil only the screws whose rule says so.",
+   "mass":0.55,
+   "grips":[{"at":[0,0.06,0.062],"axis":[0,1,0],"radius":0.012,"length":0.07,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0.215,-0.11],"axis":[0,0.55,-0.83]},
+   "fits":{},
+   "turn":null,
+   "moves":[{"name":"trigger","kind":"turn","at":[0,0.118,0.02],"axis":[1,0,0],"range":[0,18],"unit":"deg","does":"One pull, one drop"}],
+   "model":{"kind":"oilcan"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.095,0],"radius":0.045},{"shape":"rod","from":[0,0.095,0],"to":[0,0.215,-0.11],"radius":0.004}]},
+   "home":{"at":[-0.95,0.951,-5.72],"turn":[0,0.0,1.0,0.0],"on":"bench"}
+  },
+  {
+   "id":"spray",
+   "name":"Brake cleaner",
+   "use":"Washes grease off discs and sealing faces and dries without a trace.",
+   "care":"Spray away from faces and from anything hot. Open the gate while you use it.",
+   "mass":0.6,
+   "grips":[{"at":[0,0.11,0],"axis":[0,1,0],"radius":0.0325,"length":0.1,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0.231,-0.012],"axis":[0,0,-1]},
+   "fits":{},
+   "turn":null,
+   "moves":[{"name":"button","kind":"slide","at":[0,0.225,0],"axis":[0,1,0],"range":[-0.004,0],"unit":"m","does":"Press to spray"}],
+   "model":{"kind":"spray"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.235,0],"radius":0.0325}]},
+   "home":{"at":[-0.4,0.951,-5.78],"turn":[1,0,0,0],"on":"bench"}
+  },
+  {
+   "id":"bottle",
+   "name":"Engine oil, 1 litre",
+   "use":"Feeds the film that keeps metal from touching metal in the engine.",
+   "care":"Pour slowly, wait and read the dipstick before you add more.",
+   "mass":0.95,
+   "grips":[{"at":[0,0.15,0.042],"axis":[0,1,0],"radius":0.013,"length":0.08,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0.24,0],"axis":[0,1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[{"name":"cap","kind":"screw","at":[0,0.215,0],"axis":[0,1,0],"range":[0,0.012],"unit":"m","pitch":0.004,"does":"Two turns open it"}],
+   "model":{"kind":"bottle"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.105,0.2,0.066],"at":[0,0.1,0]},{"shape":"rod","from":[0,0.2,-0.0],"to":[0,0.24,-0.0],"radius":0.016}]},
+   "home":{"at":[-0.62,0.951,-5.8],"turn":[1,0,0,0],"on":"bench"}
+  },
+  {
+   "id":"threadlock",
+   "name":"Thread lock, medium",
+   "use":"A drop between the threads sets hard and keeps vibration from turning the screw.",
+   "care":"Clean threads, one drop, then torque at once. Medium can be undone with hand tools.",
+   "mass":0.075,
+   "grips":[{"at":[0,0.04,0],"axis":[0,1,0],"radius":0.017,"length":0.05,"hold":"pinch","hand":"main"}],
+   "end":{"at":[0,0.115,0],"axis":[0,1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"threadlock"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.115,0],"radius":0.017}]},
+   "home":{"at":[-0.78,0.951,-5.58],"turn":[1,0,0,0],"on":"bench"}
+  },
+  {
+   "id":"rag",
+   "name":"Rag",
+   "use":"Wipes hands, tools and sealing faces. A clean part shows its cracks.",
+   "care":"Oily rags can catch fire by themselves. They go into the steel bin with the lid.",
+   "mass":0.045,
+   "grips":[{"at":[0,0.01,0],"axis":[1,0,0],"radius":0.02,"length":0.1,"hold":"palm","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"rag"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.18,0.03,0.14],"at":[0,0.015,0]}]},
+   "home":{"at":[-3.75,0.951,-5.55],"turn":[1,0,0,0],"on":"bench"}
+  },
+  {
+   "id":"funnel",
+   "name":"Funnel",
+   "use":"Oil goes into the engine and not over it.",
+   "care":"Wipe it before you use it: dirt in the funnel ends in a bearing.",
+   "mass":0.085,
+   "grips":[{"at":[0,0.17,0],"axis":[0,1,0],"radius":0.064,"length":0.03,"hold":"palm","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"funnel"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.085,0],"radius":0.011},{"shape":"rod","from":[0,0.12,0],"to":[0,0.185,0],"radius":0.065}]},
+   "home":{"at":[-0.16,0.951,-5.7],"turn":[1,0,0,0],"on":"bench"}
+  },
+  {
+   "id":"magnet_tray",
+   "name":"Magnet tray",
+   "use":"Holds screws where you work, even on its side.",
+   "care":"Screws of one joint into one tray, in the order they came out.",
+   "mass":0.32,
+   "grips":[{"at":[0,0.012,0],"axis":[0,1,0],"radius":0.075,"length":0.02,"hold":"palm","hand":"main"}],
+   "end":{"at":[0,0.004,0],"axis":[0,1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"tray"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.03,0],"radius":0.075}]},
+   "home":{"at":[1.75,0.965,-3.94],"turn":[1,0,0,0],"on":"trolley"}
+  },
+  {
+   "id":"compression_tester",
+   "name":"Compression tester",
+   "use":"Screwed in where the spark plug was, it keeps the highest pressure of a turning engine.",
+   "care":"All plugs out, throttle open, the same number of strokes for each cylinder. One that reads much less than its neighbours leaks.",
+   "mass":0.42,
+   "grips":[{"at":[0,0.265,0],"axis":[0,1,0],"radius":0.036,"length":0.05,"hold":"palm","hand":"main"},{"at":[0,0.027,0],"axis":[0,1,0],"radius":0.0105,"length":0.012,"hold":"pinch","hand":"other"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"pressure","unit":"bar","range":[0,20],"step":0.4,"thread":"M12x1.25"},
+   "turn":null,
+   "moves":[{"name":"pointer","kind":"turn","at":[0,0.265,-0.0134],"axis":[0,0,1],"range":[-135,135],"rest":-135,"unit":"deg","per_bar":13.5,"does":"Stays at the highest pressure"},
+    {"name":"valve","kind":"slide","at":[0.017,0.219,0],"axis":[-1,0,0],"range":[0,0.003],"unit":"m","does":"Lets the pressure out"}],
+   "model":{"kind":"tester","dials":1,"gauge":[0,0.265],"top":20,"step":4,"unit":"bar"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.045,0],"radius":0.0095},{"shape":"rod","from":[0,0.265,-0.0135],"to":[0,0.265,0.013],"radius":0.037}]},
+   "home":{"at":[-1.86,0.9685,-5.42],"turn":[0,0,0.70711,-0.70711],"on":"bench"}
+  },
+  {
+   "id":"leak_tester",
+   "name":"Leak-down tester",
+   "use":"Presses air into a cylinder at rest and shows how much of it escapes past rings and valves.",
+   "care":"Piston at the top of its stroke, and hold the crankshaft: the air can turn it. Listen where it hisses: exhaust, intake or oil filler.",
+   "mass":0.78,
+   "grips":[{"at":[0,0.215,0],"axis":[1,0,0],"radius":0.017,"length":0.12,"hold":"bar","hand":"main"},{"at":[0,0.027,0],"axis":[0,1,0],"radius":0.0105,"length":0.012,"hold":"pinch","hand":"other"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"leak","unit":"%","range":[0,100],"step":2,"thread":"M12x1.25"},
+   "turn":null,
+   "moves":[{"name":"pointer","kind":"turn","at":[-0.04,0.265,-0.0134],"axis":[0,0,1],"range":[-135,135],"rest":-135,"unit":"deg","per_bar":27,"does":"Pressure of the air that goes in"},
+    {"name":"pointer2","kind":"turn","at":[0.04,0.265,-0.0134],"axis":[0,0,1],"range":[-135,135],"rest":-135,"unit":"deg","per_percent":2.7,"does":"Share of the air that is lost"},
+    {"name":"knob","kind":"turn","at":[0,0.215,0.03],"axis":[0,0,1],"range":[0,1080],"unit":"deg","does":"Sets the pressure of the test"}],
+   "model":{"kind":"tester","dials":2,"gauge":[0.04,0.265],"top":10,"step":2,"unit":"bar","other":{"top":100,"step":20,"unit":"% LOST"}},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.045,0],"radius":0.0095},{"shape":"plate","size":[0.15,0.1,0.03],"at":[0,0.25,0]}]},
+   "home":{"at":[-1.20,1.0025,-5.42],"turn":[0,0,0.70711,-0.70711],"on":"bench"}
+  },
+  {
+   "id":"belt_gauge",
+   "name":"Belt tension gauge",
+   "use":"Pressed on the middle of a free run of the belt until it clicks: the arm shows the tension.",
+   "care":"Press slowly and straight. Too loose slips and squeals, too tight wears out the bearings of pump and alternator.",
+   "mass":0.055,
+   "grips":[{"at":[0,0.105,0],"axis":[0,1,0],"radius":0.011,"length":0.09,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"tension","unit":"N","range":[0,400],"step":20},
+   "turn":null,
+   "moves":[{"name":"arm","kind":"slide","at":[0,0,0],"axis":[0,1,0],"range":[0,0.08],"unit":"m","per_newton":0.0002,"does":"Stays where the belt pushed it"}],
+   "model":{"kind":"beltgauge"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.021,0.16,0.013],"at":[0,0.08,0]}]},
+   "home":{"at":[-2.42,0.9585,-5.44],"turn":[0.70711,-0.70711,0,0],"on":"bench"}
+  },
+  {
+   "id":"brake_bleeder",
+   "name":"Brake bleeding bottle",
+   "use":"Catches old brake fluid; the end of the hose stays under fluid, so that no air goes back.",
+   "care":"Open the nipple, press the pedal, close, release. Never let the reservoir run dry. Brake fluid takes paint off and soaks up water: use it fresh.",
+   "mass":0.16,
+   "grips":[{"at":[0,0.07,0.15],"axis":[0,1,0],"radius":0.036,"length":0.08,"hold":"palm","hand":"main"},{"at":[0,0.012,0],"axis":[0,1,0],"radius":0.0062,"length":0.02,"hold":"pinch","hand":"other"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"holds":0.35,"unit":"l"},
+   "turn":null,
+   "moves":[{"name":"cap","kind":"turn","at":[0,0.155,0.15],"axis":[0,1,0],"range":[0,540],"unit":"deg","does":"Opens the bottle"}],
+   "model":{"kind":"bleeder"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0.002,0.15],"to":[0,0.164,0.15],"radius":0.036},{"shape":"rod","from":[0,0,0],"to":[0,0.022,0],"radius":0.0062}]},
+   "home":{"at":[-3.28,0.951,-5.72],"turn":[0.70711,0,0.70711,0],"on":"bench"}
+  },
+  {
+   "id":"drain_pan",
+   "name":"Oil drain pan, 10 l",
+   "use":"Stands under the sump when the plug comes out.",
+   "care":"Warm oil runs out better, but hot oil burns. Used oil and filters go back to the shop or the recycling yard, never into a drain.",
+   "mass":1.25,
+   "grips":[{"at":[0.264,0.112,0],"axis":[0,0,1],"radius":0.0085,"length":0.09,"hold":"bar","hand":"main"},{"at":[-0.264,0.112,0],"axis":[0,0,1],"radius":0.0085,"length":0.09,"hold":"bar","hand":"other"}],
+   "end":{"at":[0,0.11,0],"axis":[0,1,0]},
+   "fits":{"holds":10,"unit":"l"},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"pan"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.47,0.11,0.38],"at":[0,0.055,0]}]},
+   "home":{"at":[2.72,0.004,-3.98],"turn":[1,0,0,0],"on":"floor"}
+  },
+  {
+   "id":"depth_gauge",
+   "name":"Depth gauge, 150 mm",
+   "use":"Its foot stands on the edge and the rod goes down: the depth of a bore, a groove, or how far a valve lies below the face.",
+   "care":"Foot and edge clean, no burr. Press the foot flat with two fingers and let the rod touch only.",
+   "mass":0.13,
+   "grips":[{"at":[0,0.028,0],"axis":[0,1,0],"radius":0.01,"length":0.03,"hold":"pinch","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{"measures":"depth","unit":"mm","range":[0,150],"step":0.02},
+   "turn":null,
+   "moves":[{"name":"rod","kind":"slide","at":[0,0,0],"axis":[0,-1,0],"range":[0,0.15],"unit":"m","step":2e-05,"does":"Goes down until it touches"}],
+   "model":{"kind":"depth"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.1,0.01,0.012],"at":[0,0.005,0]},{"shape":"plate","size":[0.009,0.18,0.004],"at":[0,0.09,0]}]},
+   "home":{"at":[-2.24,0.958,-5.44],"turn":[0.70711,-0.70711,0,0],"on":"bench"}
+  },
+  {
+   "id":"grease",
+   "name":"Assembly grease",
+   "use":"A thin film on bearings, splines and seals keeps metal apart until the oil comes.",
+   "care":"Thin, and only where the part asks for it. None on brake discs, pads or the seats of the wheel nuts.",
+   "mass":0.29,
+   "grips":[{"at":[0,0.028,0],"axis":[0,1,0],"radius":0.0465,"length":0.05,"hold":"palm","hand":"main"}],
+   "end":{"at":[0,0.037,0],"axis":[0,1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[{"name":"lid","kind":"turn","at":[0,0.052,0],"axis":[0,1,0],"range":[0,540],"unit":"deg","does":"Unscrews"}],
+   "model":{"kind":"grease"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.0605,0],"radius":0.048}]},
+   "home":{"at":[-3.36,0.951,-5.46],"turn":[1,0,0,0],"on":"bench"}
+  },
+  {
+   "id":"safety_wire",
+   "name":"Safety wire, 0.8 mm",
+   "use":"Twisted through the heads of two screws so that neither can turn loose.",
+   "care":"Pull it so that it tightens the screws, six to eight twists in 10 mm, and bend the sharp end in.",
+   "mass":0.21,
+   "grips":[{"at":[0,0.013,0],"axis":[0,1,0],"radius":0.04,"length":0.02,"hold":"palm","hand":"main"}],
+   "end":{"at":[0.03,0.034,-0.115],"axis":[0,0.3,-0.954]},
+   "fits":{"wire":0.8,"unit":"mm"},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"wire"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0,0],"to":[0,0.026,0],"radius":0.04}]},
+   "home":{"at":[-3.56,0.951,-5.74],"turn":[1,0,0,0],"on":"bench"}
+  },
+  {
+   "id":"sealer",
+   "name":"Liquid gasket",
+   "use":"A thin bead between two machined faces that have no gasket of their own.",
+   "care":"Faces clean and dry, a bead of 2 mm round every hole, screws in within ten minutes. What is pressed inwards ends in the oil strainer.",
+   "mass":0.11,
+   "grips":[{"at":[0,0.085,0],"axis":[0,1,0],"radius":0.018,"length":0.06,"hold":"bar","hand":"main"}],
+   "end":{"at":[0,0.178,0],"axis":[0,1,0]},
+   "fits":{"bead":2,"unit":"mm"},
+   "turn":null,
+   "moves":[{"name":"cap","kind":"slide","at":[0,0.129,0],"axis":[0,1,0],"range":[0,0.06],"unit":"m","does":"Comes off"}],
+   "model":{"kind":"sealer"},
+   "solid":{"shape":"group","parts":[{"shape":"rod","from":[0,0.05,0],"to":[0,0.178,0],"radius":0.018},{"shape":"plate","size":[0.052,0.05,0.006],"at":[0,0.025,0]}]},
+   "home":{"at":[-0.96,0.9765,-5.56],"turn":[0.5,0.5,0.5,0.5],"on":"bench"}
+  },
+  {
+   "id":"glasses",
+   "name":"Safety glasses",
+   "use":"Keep springs, drops and grit out of your eyes.",
+   "care":"On before you lie down under a car, use the gun or press a spring.",
+   "mass":0.028,
+   "grips":[{"at":[0.066,0.02,0.07],"axis":[0,0,1],"radius":0.004,"length":0.06,"hold":"pinch","hand":"main"}],
+   "end":{"at":[0,0.02,0],"axis":[0,0,-1]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"glasses"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.14,0.045,0.02],"at":[0,0.022,0]},{"shape":"plate","size":[0.14,0.01,0.13],"at":[0,0.03,0.075]}]},
+   "home":{"at":[1.71,0.639,-4.12],"turn":[1,0,0,0],"on":"drawer.3"}
+  },
+  {
+   "id":"gloves",
+   "name":"Gloves",
+   "use":"Keep oil off the skin and your knuckles whole. You still feel a thread through the fingertips.",
+   "care":"Off near anything that turns: a glove that is caught takes the hand with it.",
+   "mass":0.07,
+   "grips":[{"at":[0,0.015,0.06],"axis":[1,0,0],"radius":0.018,"length":0.08,"hold":"pinch","hand":"main"}],
+   "end":{"at":[0,0,0],"axis":[0,-1,0]},
+   "fits":{},
+   "turn":null,
+   "moves":[],
+   "model":{"kind":"gloves"},
+   "solid":{"shape":"group","parts":[{"shape":"plate","size":[0.11,0.03,0.24],"at":[0,0.015,0]}]},
+   "home":{"at":[1.65,0.637,-3.94],"turn":[1,0,0,0],"on":"drawer.3"}
+  }
+ ],
+ "sets":{
+  "14":{
+   "name":"Sockets, 1/4 inch",
+   "drive":6.35,
+   "length":0.025,
+   "sockets":{"4":11.8,"5":11.8,"5.5":11.8,"6":11.8,"7":11.8,"8":12.1,"9":13.4,"10":14.8,"11":16.2,"12":17.5,"13":18.9},
+   "extensions":[0.05,0.1,0.15],
+   "joint":0.0292,
+   "bits":{"hex":[4,5,6],"torx":[20,25,30],"cross":[2]},
+   "places":{
+    "4":{"at":[1.2637,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "5":{"at":[1.281,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "5.5":{"at":[1.2982,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "6":{"at":[1.3155,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "7":{"at":[1.3329,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "8":{"at":[1.3503,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "9":{"at":[1.3685,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "10":{"at":[1.3881,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "11":{"at":[1.4091,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "12":{"at":[1.4315,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "13":{"at":[1.4552,0.797,-4.155],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"}
+   },
+   "extension_places":[
+    {"at":[1.265,0.805,-4.06],"turn":[0.5,-0.5,0.5,0.5],"on":"drawer.1"},
+    {"at":[1.265,0.805,-4.043],"turn":[0.5,-0.5,0.5,0.5],"on":"drawer.1"},
+    {"at":[1.265,0.805,-4.026],"turn":[0.5,-0.5,0.5,0.5],"on":"drawer.1"}
+   ]
+  },
+  "38":{
+   "name":"Sockets, 3/8 inch",
+   "drive":9.525,
+   "length":0.03,
+   "sockets":{"8":17,"10":17,"11":17,"12":17.3,"13":18.7,"14":20.0,"16":22.8,"17":24.1,"18":25.5,"19":26.8},
+   "extensions":[0.075,0.15,0.25],
+   "joint":0.0438,
+   "bits":{"hex":[5,6,8,10],"torx":[40,45],"cross":[]},
+   "places":{
+    "8":{"at":[1.2663,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "10":{"at":[1.2888,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "11":{"at":[1.3113,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "12":{"at":[1.3339,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "13":{"at":[1.3574,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "14":{"at":[1.3822,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "16":{"at":[1.4091,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "17":{"at":[1.4381,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "18":{"at":[1.4684,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"},
+    "19":{"at":[1.5001,0.797,-4.11],"turn":[0,0.0,0.0,1.0],"on":"drawer.1"}
+   },
+   "extension_places":[
+    {"at":[1.45,0.807,-4.06],"turn":[0.5,-0.5,0.5,0.5],"on":"drawer.1"},
+    {"at":[1.45,0.807,-4.039],"turn":[0.5,-0.5,0.5,0.5],"on":"drawer.1"},
+    {"at":[1.45,0.807,-4.018],"turn":[0.5,-0.5,0.5,0.5],"on":"drawer.1"}
+   ]
+  },
+  "12":{
+   "name":"Sockets, 1/2 inch",
+   "drive":12.7,
+   "length":0.04,
+   "sockets":{"10":22,"12":22,"13":22,"14":22,"16":22.7,"17":24.0,"18":25.3,"19":26.7,"21":29.3,"22":30.7,"24":33.3,"27":37.3,"30":41.3,"32":44.0},
+   "extensions":[0.075,0.125,0.25],
+   "joint":0.0584,
+   "bits":{"hex":[8,10,12,14,17],"torx":[],"cross":[]},
+   "places":{
+    "10":{"at":[-3.0055,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "12":{"at":[-2.9765,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "13":{"at":[-2.9475,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "14":{"at":[-2.9185,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "16":{"at":[-2.8892,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "17":{"at":[-2.8588,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "18":{"at":[-2.8272,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "19":{"at":[-2.7942,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "21":{"at":[-2.7592,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "22":{"at":[-2.7222,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "24":{"at":[-2.6832,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "27":{"at":[-2.6409,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "30":{"at":[-2.5946,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "32":{"at":[-2.5449,2.42,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"}
+   },
+   "extension_places":[{"at":[-2.98,2.2,-5.937],"turn":[1,0,0,0],"on":"wall"},{"at":[-2.935,2.2,-5.937],"turn":[1,0,0,0],"on":"wall"},{"at":[-2.89,2.2,-5.937],"turn":[1,0,0,0],"on":"wall"}]
+  },
+  "34":{
+   "name":"Sockets, 3/4 inch",
+   "drive":19.05,
+   "length":0.055,
+   "sockets":{"27":37.0,"30":40.8,"32":43.4,"36":48.5,"41":54.9,"46":61.3,"75":98.4},
+   "extensions":[0.1,0.2],
+   "joint":0.0876,
+   "bits":{"hex":[],"torx":[],"cross":[]},
+   "places":{
+    "27":{"at":[-2.9975,2.31,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "30":{"at":[-2.9506,2.31,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "32":{"at":[-2.9005,2.31,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "36":{"at":[-2.8466,2.31,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "41":{"at":[-2.7869,2.31,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "46":{"at":[-2.7208,2.31,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"},
+    "75":{"at":[-2.6329,2.31,-5.951],"turn":[0.70711,-0.70711,0.0,0.0],"on":"wall"}
+   },
+   "extension_places":[{"at":[-2.8,2.2,-5.933],"turn":[1,0,0,0],"on":"wall"},{"at":[-2.745,2.2,-5.933],"turn":[1,0,0,0],"on":"wall"}]
+  }
+ },
+ "room":{
+  "size":[15,4.6,12],
+  "boxes":[
+   {"id":"bench","lo":[-6.15,0,-6],"hi":[0.05,0.95,-5.31],"stands":true},
+   {"id":"tool_wall","lo":[-6.1,1.22,-6],"hi":[0,2.56,-5.955],"stands":true},
+   {"id":"shelf.1","lo":[0.55,0,-6],"hi":[2.55,2.15,-5.46],"stands":true},
+   {"id":"shelf.2","lo":[2.65,0,-6],"hi":[4.65,2.15,-5.46],"stands":true},
+   {"id":"tyre_rack","lo":[4.95,0,-6],"hi":[7.25,1.75,-5.3],"stands":true},
+   {"id":"trolley","lo":[1.18,0,-4.24],"hi":[1.92,0.965,-3.76],"stands":true},
+   {"id":"screw_trolley","lo":[3.29,0,-2.61],"hi":[4.5,0.92,-1.72],"stands":true},
+   {"id":"lift_post.l","lo":[1.47,0,-0.28],"hi":[1.77,3.3,0.08],"stands":true},
+   {"id":"lift_post.r","lo":[-1.77,0,-0.28],"hi":[-1.47,3.3,0.08],"stands":true},
+   {"id":"engine_crane","lo":[-7.3,0,-4.7],"hi":[-6.15,1.75,-3.05],"stands":true},
+   {"id":"transmission_jack","lo":[-7.1,0,-2.35],"hi":[-6.45,1.2,-1.7],"stands":true},
+   {"id":"trolley_jack","lo":[-7.2,0,-0.95],"hi":[-6.8,0.95,0.3],"stands":true},
+   {"id":"jack_stands","lo":[-7.15,0,0.75],"hi":[-6.7,0.42,1.75],"stands":true},
+   {"id":"wheel_trolley","lo":[-7.25,0,2.55],"hi":[-6.45,1.15,3.75],"stands":true},
+   {"id":"bins","lo":[6.75,0,-0.75],"hi":[7.45,0.95,1.25],"stands":true},
+   {"id":"eye_wash","lo":[7.05,0.8,2.35],"hi":[7.5,1.65,2.95],"stands":true},
+   {"id":"extinguisher","lo":[7.2,0,3.7],"hi":[7.5,1.2,4.0],"stands":true},
+   {"id":"sink","lo":[6.85,0,2.25],"hi":[7.5,0.8,3.05],"stands":true}
+  ],
+  "trolley":{
+   "at":[1.55,0,-4.0],
+   "size":[0.7,0.96,0.46],
+   "drawers":[
+    {"id":"drawer.1","y":0.785,"height":0.075,"axis":[0,0,1],"range":[0,0.36],"unit":"m"},
+    {"id":"drawer.2","y":0.706,"height":0.075,"axis":[0,0,1],"range":[0,0.36],"unit":"m"},
+    {"id":"drawer.3","y":0.627,"height":0.075,"axis":[0,0,1],"range":[0,0.36],"unit":"m"},
+    {"id":"drawer.4","y":0.548,"height":0.075,"axis":[0,0,1],"range":[0,0.36],"unit":"m"},
+    {"id":"drawer.5","y":0.444,"height":0.1,"axis":[0,0,1],"range":[0,0.36],"unit":"m"},
+    {"id":"drawer.6","y":0.34,"height":0.1,"axis":[0,0,1],"range":[0,0.36],"unit":"m"},
+    {"id":"drawer.7","y":0.136,"height":0.2,"axis":[0,0,1],"range":[0,0.36],"unit":"m"}
+   ]
+  },
+  "lift":{
+   "posts":[[1.62,0,-0.1],[-1.62,0,-0.1]],
+   "height":3.3,
+   "panel":[1.86,1.25,0.06],
+   "most":1.75,
+   "arms":[
+    {"id":"arm.fl","at":[1.44,-0.075,0.0],"axis":[0,1,0],"pad":[0.72,-0.02,0.52]},
+    {"id":"arm.fr","at":[-1.44,-0.075,0.0],"axis":[0,1,0],"pad":[-0.72,-0.02,0.52]},
+    {"id":"arm.rl","at":[1.44,-0.075,-0.2],"axis":[0,1,0],"pad":[0.72,-0.02,-0.72]},
+    {"id":"arm.rr","at":[-1.44,-0.075,-0.2],"axis":[0,1,0],"pad":[-0.72,-0.02,-0.72]}
+   ]
+  },
+  "mats":[{"x":1.95,"z":-1.75,"w":2.7,"d":4.9},{"x":-4.65,"z":-2.9,"w":2.7,"d":6}],
+  "screws":{"at":[3.35,0.92,-2.55],"cell":0.032,"across":34,"rows":24},
+  "bench":{"at":[0,1.14,0.2]},
+  "gate":{"x":[-2.1,2.1],"height":3.3,"z":6}
+ }
+}

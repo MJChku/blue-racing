@@ -104,9 +104,59 @@ function outline(points,depth,bevel=0,holes=[]){
  return crease(new T.ExtrudeGeometry(s,{depth:depth-2*bevel,bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel,bevelSegments:1,curveSegments:20}).translate(0,0,-depth/2+bevel),34)
 }
 const upY=g=>g.rotateX(-Math.PI/2)   // extruded along Z to standing on Y
+// A solid through rings of points, closed at both ends.
+function loft(rings,angle=34){
+ const p=[],n=rings[0].length,mid=r=>{const c=V(0,0,0);for(const q of r)c.add(q);return c.divideScalar(n)},tri=(...l)=>{for(const q of l)p.push(q.x,q.y,q.z)},a=mid(rings[0]),b=mid(rings.at(-1))
+ for(let i=0;i<rings.length-1;i++)for(let k=0;k<n;k++){const u=rings[i],v=rings[i+1],m=(k+1)%n;tri(u[k],u[m],v[k],v[k],u[m],v[m])}
+ for(let k=0;k<n;k++){const m=(k+1)%n;tri(a,rings[0][m],rings[0][k]);tri(b,rings.at(-1)[k],rings.at(-1)[m])}
+ let volume=0;for(let i=0;i<p.length;i+=9)volume+=p[i]*(p[i+4]*p[i+8]-p[i+5]*p[i+7])+p[i+1]*(p[i+5]*p[i+6]-p[i+3]*p[i+8])+p[i+2]*(p[i+3]*p[i+7]-p[i+4]*p[i+6])
+ if(volume<0)for(let i=0;i<p.length;i+=9)for(let k=0;k<3;k++)[p[i+3+k],p[i+6+k]]=[p[i+6+k],p[i+3+k]]
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));return crease(g,angle)
+}
+// Letters for the sidewalls, as strokes on a grid of 4 by 6.
+const LETTERS={A:[[0,0,2,6],[2,6,4,0],[1,2,3,2]],E:[[0,0,0,6],[0,6,4,6],[0,3,3,3],[0,0,4,0]],I:[[1,0,1,6]],L:[[0,0,0,6],[0,0,4,0]],M:[[0,0,0,6],[0,6,2,2],[2,2,4,6],[4,6,4,0]],P:[[0,0,0,6],[0,6,3,6],[3,6,4,4.7],[4,4.7,3,3],[3,3,0,3]],
+ R:[[0,0,0,6],[0,6,3,6],[3,6,4,4.7],[4,4.7,3,3],[0,3,3,3],[2,3,4,0]],S:[[4,5,3,6],[3,6,1,6],[1,6,0,4.6],[0,4.6,1,3.2],[1,3.2,3,2.8],[3,2.8,4,1.4],[4,1.4,3,0],[3,0,1,0],[1,0,0,1]],T:[[0,6,4,6],[2,0,2,6]]}
+// Text round a wheel at radius r and height y on the side s of the axle, `size` high.
+function ringText(text,r,y,s,size,from){
+ const p=[],k=size/6,w=size*.075,wide=c=>c===' '?3:c==='I'?3.4:5.6;let u=-[...text].reduce((a,c)=>a+wide(c),0)/2
+ const at=(a,b)=>{const q=from-s*a/(r+size/2);return [Math.cos(q)*(r+b),y,-Math.sin(q)*(r+b)*1]}
+ for(const c of text){for(const [x0,y0,x1,y1] of LETTERS[c]||[]){
+   const dx=x1-x0,dy=y1-y0,l=Math.hypot(dx,dy),ex=dx/l*w,ey=dy/l*w,nx=-ey,ny=ex,n=Math.abs(dx)>2?2:1
+   for(let i=0;i<n;i++){const P=(t,e,o)=>at((u+x0+dx*t)*k+ex*e+nx*o,(y0+dy*t)*k+ey*e+ny*o),a=P(i/n,i?0:-1,-1),b=P((i+1)/n,i<n-1?0:1,-1),c=P((i+1)/n,i<n-1?0:1,1),d=P(i/n,i?0:-1,1);p.push(...(s>0?[a,b,c,a,c,d]:[a,c,b,a,d,c]).flat())}
+  }u+=wide(c)}
+ const g=new T.BufferGeometry(),q=new Float32Array(p.length);for(let i=1;i<q.length;i+=3)q[i]=s;g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.BufferAttribute(q,3));return g
+}
 
 /* ---------- shapes: each returns [finish, geometry] pairs ---------- */
 const S={
+ // A plate with an outline of its own, lying (x and z) or standing along the car (z and y).
+ sheet({outline:o,thickness:t=.006,plane='xz'}){const g=outline(o,t,Math.min(.0016,t*.3));return [['carbon',plane==='xz'?g.rotateX(Math.PI/2):g.rotateY(-Math.PI/2)]]},
+ // The post of a wing: a web with a rim round it like a milled I-beam, and two holes where the web carries least.
+ post({outline:o,thickness:t=.012,rim=.026,holes=[]}){
+  const n=o.length,area=o.reduce((s,[x,y],i)=>{const [u,v]=o[(i+1)%n];return s+x*v-u*y},0),q=Math.sign(area)*.0065,inside=o.map(([x,y],i)=>{const [a,b]=o[(i+n-1)%n],[c,d]=o[(i+1)%n],l=Math.hypot(c-a,d-b);return [x-(d-b)/l*q,y+(c-a)/l*q]})
+  const s=new T.Shape(o.map(p=>new T.Vector2(...p)));s.holes.push(new T.Path(inside.map(p=>new T.Vector2(...p)).reverse()))
+  const edge=crease(new T.ExtrudeGeometry(s,{depth:rim-.004,bevelEnabled:true,bevelThickness:.002,bevelSize:.0012,bevelSegments:1}).translate(0,0,-rim/2+.002),34)
+  const ring=holes.map(([x,y,r])=>{const g=new T.Shape();g.absarc(x,y,r+.005,0,TAU,false);const h=new T.Path();h.absarc(x,y,r,0,TAU,true);g.holes.push(h);return crease(new T.ExtrudeGeometry(g,{depth:rim*.7,bevelEnabled:false,curveSegments:20}).translate(0,0,-rim*.35),34)})
+  return [['alloy',merge([outline(o,t,.001,holes),edge,...ring]).rotateY(-Math.PI/2)]]
+ },
+ // The diffuser: a floor that rises along `profile` ([y,z] from front to back). Its strakes start thin under the floor, bow outwards and end in a swept
+ // edge; the outer ones stand up beside it as far as the bodywork.
+ ramp({profile:q,width:w=1.4,thickness:t=.008,ribs=5}){
+  const g=[loft(q.map(([y,z],i)=>{const h=t/2,x=w/2;return [V(-x,y+h,z),V(x,y+h,z),V(x,y-h,z),V(-x,y-h,z)]}))]
+  const N=22,[z0,z1]=[q[0][1],q.at(-1)[1]],on=z=>{let i=1;while(i<q.length-1&&q[i][1]>z)i++;const [a,b]=[q[i-1],q[i]];return a[0]+(b[0]-a[0])*(z-a[1])/(b[1]-a[1])},ease=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)}
+  for(let k=0;k<ribs;k++){
+   const e=k/(ribs-1)*2-1,outer=Math.abs(e)>.99,x=e*(w/2-(outer?.004:.062)),deep=outer?.15:.125,rings=[]
+   for(let i=0;i<=N;i++){
+    const u=i/N,z=z0+(z1-z0)*(.05+.95*u)-(outer?0:.022*ease((u-.9)*10)),y=on(Math.max(z,z1)),low=Math.max(q[0][0]+.004,y-deep*(.25+.75*ease(u*1.6))+(outer?.055:.040)*ease((u-.72)/.28)**2),c=x+Math.sign(e)*(outer?0:.052*u*u),h=(outer?.004:.0032)*(.45+.55*Math.min(1,5*u,6*(1-u)+.2)),foot=(outer?1.3:2.1)*h,top=outer?y+.012+.105*ease((u-.10)/.62)*(1-.35*ease((u-.8)/.2)):y,b=Math.min(low,y-.005),lean=outer?Math.sign(e)*.10*(top-y):0
+    rings.push([V(c-h+lean,top,z),V(c+h+lean,top,z),V(c+h,y,z),V(c+h,b+.010,z),V(c+foot,b+.003,z),V(c+foot,b,z),V(c-foot,b,z),V(c-foot,b+.003,z),V(c-h,b+.010,z),V(c-h,y,z)])
+   }
+   g.push(loft(rings,40))
+  }
+  // The rear edge turns up into a wall that closes the space to the bodywork: higher in the middle, hollow like a scoop, with a small lip below it.
+  const y=on(z1),rows=[];for(let i=0;i<=28;i++){const e=i/14-1,x=e*(w/2-.001),h=.078-.026*ease((Math.abs(e)-.50)/.42),a=[],b=[];for(let j=0;j<=6;j++){const v=j/6;a.push(V(x,y+h*v,z1+.004+.052*v**1.7));b.unshift(V(x,y+h*v+.001,z1+.010+.052*v**1.7))}rows.push([V(x,y-t/2,z1-.001),V(x,y+.001,z1-.009),V(x,y+.007,z1-.009),...a.slice(1),...b])}
+  g.push(loft(rows,30))
+  return [['carbon',merge(g)]]
+ },
  box:({size:[w,h,d]=[.1,.1,.1],bevel=.12})=>[['black',rounded(w,h,d,bevel)]],
  plate({size=[.2,.006,.1],holes=0,ribs=0}){
   const thin=size.indexOf(Math.min(...size)),[a,b]=[0,1,2].filter(i=>i!==thin).map(i=>size[i]),t=size[thin],c=Math.min(a,b)*.12,x=a/2,y=b/2,cut=[]
@@ -241,29 +291,38 @@ const S={
   const side=tanks==='sides',a=side?w*.86:w,b=side?h:h*.86,g=[],f=[],n=clamp(Math.round(b/.011),6,60)
   for(let i=0;i<n;i++)f.push(new T.BoxGeometry(a,b/n*.32,d*.8).translate(0,((i+.5)/n-.5)*b,0))
   f.push(new T.BoxGeometry(a,b,d*.55))
-  for(const s of [-1,1]){g.push(side?box(w*.075,h,d,s*w*.46,0,0,.3):box(w,h*.075,d,0,s*h*.46,0,.3));g.push(side?box(w*.9,h*.02,d*.9,0,s*h*.49,0):box(w*.02,h*.9,d*.9,s*w*.49,0,0));g.push(place(barrel(Math.min(d*.38,.02),d*.9),V(s*w*.45,s*h*.36,d*.7),V(0,0,1)))}
+  for(const s of [-1,1]){g.push(side?box(w*.075,h,d,s*w*.46,0,0,.3):box(w,h*.075,d,0,s*h*.46,0,.3));g.push(side?box(w*.9,h*.02,d*.9,0,s*h*.49,0):box(w*.02,h*.9,d*.9,s*w*.49,0,0));{const l=Math.min(d*.9,.045);g.push(place(barrel(Math.min(d*.38,.02),l),V(s*w*.45,s*h*.36,-d*.5-l*.35),V(0,0,1)))}}
   return [['core',merge(f)],['alloy',merge(g)]]
  },
- wing({span=1.4,chord=.25,thickness=.03,camber=.02}){
-  const p=[],n=18,y=x=>5*thickness*(.2969*Math.sqrt(x)-.126*x-.3516*x*x+.2843*x**3-.1036*x**4),m=x=>-4*camber*x*(1-x)
-  for(let i=0;i<=n;i++){const x=1-Math.cos(i/n*Math.PI/2);p.push([(.5-x)*chord,m(x)+y(x)])}for(let i=n-1;i>0;i--){const x=1-Math.cos(i/n*Math.PI/2);p.push([(.5-x)*chord,m(x)-y(x)-.0006])}
-  return [['carbon',outline(p,span).rotateY(-Math.PI/2)]]
+ // Upside down, so that it pulls to the road. The chord shrinks towards the ends behind a straight trailing edge, which carries the gurney; pitch in radians.
+ wing({span=1.4,chord=.25,thickness=.03,camber=.02,pitch=0}){
+  const n=16,rows=[],half=span/2,p=[],y=x=>5*thickness*(.2969*Math.sqrt(x)-.126*x-.3516*x*x+.2843*x**3-.1015*x**4)+.0011,m=x=>-4*camber*x*(1-x),ease=t=>(t=clamp(t,0,1),t*t*(3-2*t))
+  for(let i=0;i<=n;i++){const x=(1-Math.cos(i/n*Math.PI))/2;p.push([x,m(x)+y(x)])}for(let i=n;i>=0;i--){const x=(1-Math.cos(i/n*Math.PI))/2;p.push([x,m(x)-y(x)])}
+  for(let i=0;i<=30;i++){const x=(i/15-1)*half,e=Math.abs(x)/half,c=chord*(1-.28*e**4),a=pitch*(.75+.25*Math.cos(e*Math.PI/2)),back=chord*.5-.75*c,drop=.010+(.75*chord*Math.sin(pitch)-.75*c*Math.sin(a))-.022*ease((e-.86)/.14)
+   rows.push(p.map(([u,v])=>{const z=(.25-u)*c,h=v*(.6+.4*c/chord);return V(x,drop+h*Math.cos(a)-z*Math.sin(a),-back+z*Math.cos(a)+h*Math.sin(a))}))}
+  return [['carbon',loft(rows,50)]]
  },
  tyre({radius:R=.343,inner:q=.24,width:w=.28,mark,wet}){
-  const h=w/2,p=[[q,-h*.80],[q+.008,-h*.93],[q+(R-q)*.45,-h*1.02],[R-(R-q)*.25,-h*.99],[R-.012,-h*.88],[R-.003,-h*.76]],o=[-.5,-.17,.17,.5]
-  for(const g of o)p.push([R,(g-.045)*h],[R-.007,(g-.04)*h],[R-.007,(g+.04)*h],[R,(g+.045)*h])
-  p.push([R-.003,h*.76],[R-.012,h*.88],[R-(R-q)*.25,h*.99],[q+(R-q)*.45,h*1.02],[q+.008,h*.93],[q,h*.80],[q-.004,0],[q,-h*.80])
-  const cut=[];for(let i=0;i<(wet?72:48);i++)for(const s of [-1,1])cut.push(new T.BoxGeometry(.004,h*(wet?.42:.26),wet?.010:.012).rotateX(.5*s).translate(R-.0012,s*h*.72,0).rotateY(i/48*TAU))
-  const out=[['rubber',lathe(p,72,30)],['plastic',merge(cut)]]
-  // The colour on the sidewall says which rubber it is: two arcs on each side.
-  if(mark)out.push([{hard:'white',medium:'yellow',soft:'red',wet:'blue'}[mark],merge([-1,1].flatMap(s=>[0,Math.PI].map(a=>new T.RingGeometry(q+(R-q)*.50,q+(R-q)*.62,22,1,a,2.2).rotateX(-s*Math.PI/2).translate(0,s*h*1.024,0))))])
+  const h=w/2,d=R-q,o=[-.56,-.19,.19,.56],side=[[q+.001,.80],[q+.004,.900],[q+.009,.935],[q+.014,.925],[q+.020,.950],[q+d*.36,.990],[q+d*.52,1.0],[q+d*.66,.990],[q+d*.70,1.0],[q+d*.74,.985],[R-d*.15,.935],[R-d*.075,.885],[R-d*.03,.825],[R-.0012,.76]]
+  const p=side.map(([r,x])=>[r,-x*h]);for(const g of o)p.push([R,(g-.050)*h],[R-.0065,(g-.040)*h],[R-.0065,(g+.040)*h],[R,(g+.050)*h])
+  p.push(...side.slice().reverse().map(([r,x])=>[r,x*h]),[q-.003,0],[q+.001,-h*.80])
+  // Short slanted grooves in the blocks, longer and closer on the wet tyre. They stand a hair above the tread, as dark as the grooves.
+  const cut=[],n=wet?64:40;for(let i=0;i<n;i++)for(const s of [-1,1]){cut.push(new T.BoxGeometry(.0012,h*(wet?.40:.24),wet?.009:.0045).rotateX(.55*s).translate(R-.0001,s*h*.375,0).rotateY(i/n*TAU));if(wet||i%2)cut.push(new T.BoxGeometry(.0012,h*.16,.005).rotateX(.3*s).translate(R-.0014,s*h*.69,0).rotateY((i+.5)/n*TAU))}
+  const out=[['rubber',lathe(p,88,30)],['plastic',merge(cut)]]
+  // The name of the game twice on each side. Its colour says which rubber it is.
+  if(mark)out.push([{hard:'white',medium:'yellow',soft:'red',wet:'blue'}[mark],merge([-1,1].flatMap(s=>[Math.PI/2,-Math.PI/2].map(a=>ringText('SLIPSTREAM',q+d*.375,s*(h+.0004),s,d*.27,a))))])
   return out
  },
+ // A forged wheel: every spoke parts in two on its way out, and rises from the hub to the lip.
  rim({radius:R=.24,width:w=.27,spokes=5}){
-  const h=w/2,g=[lathe([[R*1.0,-h],[R*1.045,-h],[R*1.045,-h*.95],[R*.97,-h*.86],[R*.9,-h*.5],[R*.9,h*.45],[R*.97,h*.84],[R*1.045,h*.95],[R*1.045,h],[R*1.0,h],[R*.94,h*.82],[R*.865,h*.42],[R*.865,-h*.48],[R*.94,-h*.84],[R*1.0,-h]],72,30)],f=[]
-  for(let i=0;i<spokes;i++)for(const s of [-1,1]){const a=[[R*.16,-R*.055],[R*.93,-R*.032],[R*.93,R*.032],[R*.16,R*.055]];f.push(upY(outline(a,w*.10,w*.02)).rotateZ(.10).translate(0,h*.50,0).rotateY(i/spokes*TAU+s*.17))}
-  f.push(barrel(R*.29,w*.16,.030,48).translate(0,h*.46,0))
-  return [['black',merge([...g,...f])]]
+  const h=w/2,g=[lathe([[R*.975,-h],[R*1.045,-h],[R*1.045,-h*.95],[R*.97,-h*.86],[R*.915,-h*.5],[R*.915,h*.45],[R*.97,h*.84],[R*1.045,h*.95],[R*1.045,h*.985],[R*1.035,h],[R*1.012,h*.985],[R*.985,h*.93],[R*.965,h*.88],[R*.945,h*.72],[R*.89,h*.42],[R*.885,-h*.48],[R*.93,-h*.84],[R*.975,-h]],88,26)],n=spokes,m=9
+  const spread=TAU/n*.245,ease=t=>t*t*(3-2*t),slim=clamp(7/n,.62,1.15)
+  for(let i=0;i<n;i++)for(const s of [-1,1]){
+   const rows=[];for(let k=0;k<=m;k++){const t=k/m,r=R*(.20+.755*t),a=i/n*TAU+s*spread*(.10+.90*ease(Math.min(1,t*1.05))),top=h*(.60+.285*t**2.1),half=R*slim*(.052-.014*t+.012*t**6),deep=h*(.26-.05*t),c=V(Math.cos(a),0,Math.sin(a)),e=V(-Math.sin(a),0,Math.cos(a)),at=(u,y)=>c.clone().multiplyScalar(r).addScaledVector(e,u*half).setY(y);rows.push([at(-1,top-deep),at(-1,top-deep*.22),at(-.62,top),at(.62,top),at(1,top-deep*.22),at(1,top-deep)])}
+   g.push(loft(rows,28))
+  }
+  g.push(lathe([[.030,h*.30],[R*.27,h*.30],[R*.30,h*.36],[R*.30,h*.575],[R*.285,h*.62],[R*.16,h*.62],[R*.15,h*.60],[.034,h*.60],[.030,h*.58],[.030,h*.30]],64,30))
+  return [['black',merge(g)]]
  },
  tank({size,radius:r=.05,length:l=.2}){
   if(size){const [w,h,d]=size;return [['plastic',box(w,h,d,0,0,0,.18)],['black',merge([barrel(Math.min(w,d)*.16,h*.1,0,32).translate(w*.2,h*.54,0)])]]}
@@ -324,6 +383,7 @@ const HEADS={
  socket:()=>socketed([[0,0],[.88,0],[.9,.03],[.9,1.02],[.84,1.08]],hexagon(.5*HEX*2*.98),.62,.84),
  button:()=>socketed([[0,0],[1,0],[1.02,.05],[.92,.28],[.62,.46]],hexagon(HEX*.98),.3,.62),
  torx:()=>socketed([[0,0],[.86,0],[.9,.04],[.88,.46],[.74,.56]],lobes(.45),.4,.74),
+ flush:()=>socketed([[0,-.10],[.86,-.02],[.88,.01],[.85,.035]],lobes(.45),.4,.85),      // countersunk, level with a panel
  cross:()=>socketed([[0,0],[.98,0],[1,.05],[.88,.3],[.62,.42]],cross(.42),.3,.62),
  slot:()=>socketed([[0,0],[.98,0],[1,.05],[.94,.3],[.8,.36]],[[-.72,-.09],[.72,-.09],[.72,.09],[-.72,.09]],.2,.8),
  grub:()=>socketed([[0,-.1],[.86,-.1],[.9,-.05],[.9,.06],[.86,.1]],hexagon(HEX*.98),.5,.86),

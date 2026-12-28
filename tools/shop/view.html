@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf8><style>body{margin:0;background:#000}</style><canvas id=c></canvas><script type=module>
+import * as T from '/race/assets/three.js';await import('/race/world.js')
+const R=window.R=new T.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true});R.toneMapping=T.CustomToneMapping;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap
+const W=await import('/race/workshop.js'),S=window.S=new T.Scene(),t0=performance.now(),room=window.room=await W.buildRoom(R,S);window.shop=room.shop;window.T=T;R.toneMappingExposure=W.EXPOSURE;window.built=performance.now()-t0
+const cam=window.cam=new T.PerspectiveCamera(50,1.6,.02,60)
+window.shot=(w,h,p,a,f)=>{R.setPixelRatio(1);R.setSize(w,h,false);cam.fov=f;cam.aspect=w/h;cam.position.set(...p);cam.lookAt(...a);cam.updateProjectionMatrix();room.work.position.set(p[0],p[1]+.25,p[2]);R.render(S,cam);return R.domElement.toDataURL('image/jpeg',.92)}
+window.A=await import('/race/shop/arms.js');window.H=await import('/race/shop/hand.js');window.arms=A.createArms(S,shop.skin.wear,{fine:true});await arms.ready;window.ready=true
+</script>

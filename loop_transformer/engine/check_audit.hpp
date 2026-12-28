@@ -40,7 +40,7 @@ static void audit_wake(const Spec& spec){
  w.air_field();reversed.air_field();
  near(w.cars[1].wake,reversed.cars[0].wake,0,"wake is independent of storage order");
  double down=20-build->hull.half.z,wy=.8*build->hull.half.x+.045*down,wz=build->hull.half.y+.035*down;
- double core=40*(1-std::sqrt(1-build->drag_area/(pi*wy*wz)));
+ double core=40*(1-std::sqrt(1-w.cars[0].drag_area()/(pi*wy*wz)));
  near(w.cars[1].wake,core*std::exp(-.5*.55*.55/(wz*wz)),1e-12,"simultaneous Gaussian momentum deficit");
 }
 static void audit_selector(const Spec& spec){

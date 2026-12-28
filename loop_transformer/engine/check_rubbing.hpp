@@ -67,7 +67,8 @@ static void rubbing_grid(const Spec& s,const double (&joints)[nj][6],bool list){
    // Compression below the tube's calculated column capacity leaves no set.
    auto rub=rub_trial(base,3,.30,.0005);check(rub.shoulder>0 && rub.shell>0,"flank and shoulder share the rub");
    check(rub.usage<1 && !rub.torn && rub.set==0,"subcritical staggered rub preserves straight tubes");
-   auto door=rub_trial(base,1,1.40,.0005);
+   // The shoulder stands 12 mm inside the widest line of the body, so the flanks have to give before it reaches the door.
+   auto door=rub_trial(base,3,1.40,.0005);
    check(door.door>0 && door.shoulder==0 && door.shell>0,"exposed shoulder rubs the opposite door");
    // Radial metal engagement needs overlapping barrels. At this stagger
    // it shares force with the casings without exhausting the end hardware.

@@ -67,10 +67,9 @@ struct RailSequence {
   if(front_hub<0 && c.joints[J_hub].broken)front_hub=t;
  }
  void check_end(const Car& c,const Spec& s)const{
-  // The hard front cheek on the supplied model supports at z=1.75..1.83 m;
-  // the old full-width box touched at z=2.33 m, ahead of the loaded corner.
-  check(first>=0 && std::abs(point.z-s.wheel_pos[2])<s.tyre_radius[0]+.02 &&
-        point.x>s.hull[3]-.04,"first rail contact at left front shoulder");
+  // A rail at 25 degrees meets the point of the outline that lies farthest out in its direction.
+  double far=-1e9;V corner{};for(int i=0;i<15;i++){const double x=s.outline[2*i],z=s.outline[2*i+1],d=x*std::cos(25*rad)+z*std::sin(25*rad);if(d>far){far=d;corner={x,0,z};}}
+  check(first>=0 && std::abs(point.z-corner.z)<.12 && std::abs(point.x-corner.x)<.06,"first rail contact at left front shoulder");
   check(skin>=first && metal>=first,"skin and rim both deform");
   check(front_hub<0 || front_hub>=metal,"rim yields before bearing separation");
   check(c.c[0].rim_set>.0001,"struck metal retains set");
@@ -124,7 +123,7 @@ static void rotating_contacts(const Spec& spec){
  std::printf("interlocked pair normal/up %.4f / %.4f Ns; exposed shoulder/rail %.4f Ns\n",n,lift,impulse);
 }
 static void sliding_shell(Spec s,double angle){
- s.aero_n[0]=0;
+ s.aero_n[0]=s.air_n[0]=0;
  // This fixture measures the steel shell's sliding coefficient. Its sill
  // must touch first, including when a pneumatic sidewall protrudes at 90°.
  for(int i=0;i<4;i++){

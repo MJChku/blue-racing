@@ -1,7 +1,7 @@
 /* What the wind tunnel reads, averaged over one call. SI units, body axes: x left, y up, z forward. Downforce is positive. */
-X(force,3) X(moment,3) /* air on the whole car, N and N m about the mass centre of the sprung body */
+X(force,3) X(moment,3) X(mass_centre,3) /* air on the whole car, N and N m about the mass centre of the sprung body */
 X(axle_downforce,2) /* split over the axles by where each surface stands, as in state.def */
-X(panel_force,48) X(panel_on,16) /* air on each surface, and whether it is still there */
+X(panel_force,48) X(panel_on,16) X(panel_front,16) /* air on each surface, whether it is still there, and how much of its downforce the front axle carries */
 X(strut_force,3) X(strut_moment,3) /* what holds the car: at the road below its mass centre, along the tunnel */
 X(wheel_load,4) X(stop_load,4) X(ride_height,2) X(pitch,1) X(roll,1) X(wheel_travel,4)
 X(floor_touch,1) /* share of the time in which the floor touches the belt */

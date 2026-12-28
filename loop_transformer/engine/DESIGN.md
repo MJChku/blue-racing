@@ -34,7 +34,8 @@ the car has become. The engine simulates that car. No setting feeds a performanc
 ## Axes
 
 Car space: +X left, +Y up, +Z forward, right-handed. Origin on the ground plane, midway between the axles, on the centre line.
-Design wheelbase 2.80 m, track 1.96 m (measured from `car.glb`), loaded wheel radius .343 m. So the front left wheel centre is (.98, .343, 1.40).
+Design wheelbase 2.80 m, tracks 1.70 m in front and 1.66 m behind, loaded wheel radius .343 m, body 2.00 m wide, 4.60 m long and 1.19 m high (`parts/geometry.py`).
+So the front left wheel centre is (.85, .343, 1.40).
 Model position = car position + (0, .041, .0865).
 Corner order everywhere: FL, FR, RL, RR. The car model's own origin differs in Z; the view applies the offset.
 World space: +X east, +Y up, +Z south. Track coordinates: `s` along the centre line, `y` to the right of it. `yaw` is right positive,
@@ -220,6 +221,8 @@ An owner can keep up to 20 builds of their own, stored beside the car in `<owner
 - `{op:'build', own:name}` rebuilds the car to an own build.
 
 `GET /parts` is sent with gzip and an ETag; the browser asks again on each visit and gets 304 while the program is the same.
+
+**Air.** `air` in spec.def holds up to 80 pieces of skin, wings, ducts and floor, each only with place, directions, size, thickness, roughness and the joint that holds it (`parts/air.py` writes them from the shapes). `Car::aero` sends them all through `physics/panel.hpp`, which knows no part names; `Car::panel_load` does the same for a piece that has moved, turned or has its own speed. [LAWS-panel.md](../physics/LAWS-panel.md) has the functions and the laws.
 
 **Wind tunnel.** Both operations work on a copy in a process of their own, two at a time at most, and change nothing on the car.
 - `{op:'tunnel', speed, yaw, height, sweep}` takes km/h, degrees and mm; without `height` the car stands on its springs. `sweep` is `speed`, `yaw`, `height`, `all` or a list. The answer has `tunnel`: forces in N, `yaw_moment` in N m about the middle of the wheelbase, `cda` and `cla` in m², `parts`, `ride`, `lost`, `loosened` and `sweeps`.

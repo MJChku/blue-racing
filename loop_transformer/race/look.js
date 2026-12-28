@@ -3,7 +3,7 @@
 import * as T from './assets/three.js'
 import {partMesh,finishes} from './partmesh.js'
 import {hazy} from './world.js'
-import {FITTED,assemble,longTail,replaced,stretched} from './shell.js'
+import {FITTED,assemble,longTail,stretched} from './shell.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),TAU=Math.PI*2,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),kind=id=>id.split('.')[0]
 export const STANDARD={off:[],lost:[],variant:{},set:{},harm:{},dents:[],mended:{},paint:{}}
 export const full=l=>({...STANDARD,...l})
@@ -12,7 +12,7 @@ const wide=new Map(),tread=new Map()   // width and depth of the wing versions, 
 /* ---------- versions and settings ---------- */
 const first=(m,edit)=>m.shape==='group'?{...m,parts:m.parts.map((p,i)=>i?p:edit(p))}:edit(m)   // bosses for the screws follow the main shape
 const RIMS={magnesium:{spokes:7,finish:'gold'},wide:{spokes:12,finish:'alloy',width:.267},cast:{spokes:5,finish:'cast'},broad:{spokes:9,finish:'alloy'}}
-const WING=V(0,1.199,-1.9465)
+const WING=V(0,.955,-2.150),SPAN=1.60/1.66,CHORD=.26/.28          // where the wing turns, and the drawn size over the size in the data of its versions
 // {mesh, move, turn, pivot, coat} of a part: its shape, a shift in metres, a pitch in radians about the pivot, and for parts of
 // the car model the material that takes the place of the usual one.
 export function version(def,look){
@@ -20,28 +20,25 @@ export function version(def,look){
  const out={mesh:def.mesh,move:V(),turn:0,pivot:null,coat:null},same=v===def.default
  if(k==='wing'||k==='endplate'||k==='gurney'){
   const w=wide.get(look.variant.wing)||{},span=(w.span??1.66)/1.66
-  out.turn=(set('wing_angle',8)-8)*Math.PI/180;out.pivot=WING;out.move.y=set('wing_height',0)/1000
-  if(k==='wing'&&!same)out.mesh=first(def.mesh,m=>({...m,span:d.span,chord:d.chord,thickness:m.thickness*d.chord/base.chord}))
-  if(k==='endplate'){out.move.x=def.pos[0]*(span-1);if(d.gain<1)out.mesh=first(def.mesh,m=>({...m,size:[m.size[0],m.size[1]*.6,m.size[2]*.8]}))}
-  if(k==='gurney'){out.move.z=-((w.chord??.28)-.28)/2;if(!same||span!==1)out.mesh=first(def.mesh,m=>({...m,size:[m.size[0]*span,d.height,m.size[2]]}))}
+  out.turn=(set('wing_angle',4)-8)*Math.PI/180;out.pivot=WING;out.move.y=set('wing_height',0)/1000
+  if(k==='wing'&&!same)out.mesh=first(def.mesh,m=>({...m,span:d.span*SPAN,chord:d.chord*CHORD}))
+  if(k==='endplate'){out.move.x=def.pos[0]*(span-1);if(d.gain<1)out.mesh=first(def.mesh,m=>({...m,outline:m.outline.map(([z,y])=>[z*.86,y*.62])}))}
+  if(k==='gurney'){out.move.z=-((w.chord??.28)-.28)*.75*CHORD;if(!same||span!==1)out.mesh=first(def.mesh,m=>({...m,size:[m.size[0]*span,d.height,m.size[2]]}))}
  }else if(k==='splitter'){
-  const deep={long:.38,short:.21}[v]||.3;out.move.z=(set('splitter_reach',2)-2)*.012+(deep-.3)/2;if(!same)out.mesh=first(def.mesh,m=>({...m,size:[m.size[0],m.size[1],deep]}))
+  const more={long:.045,short:-.022}[v]||0;out.move.z=(set('splitter_reach',4)-2)*.010;if(more)out.mesh=first(def.mesh,m=>({...m,outline:m.outline.map(([x,z])=>[x,z>-.2?z+more:z])}))
  }else if(k==='diffuser'){
-  out.turn=(set('diffuser_angle',9)-9)*Math.PI/180;out.pivot=V(0,def.pos[1],def.pos[2]+.21);if(!same)out.mesh=first(def.mesh,m=>({...m,ribs:{three:3,seven:7}[v]}))
+  const [y,z]=def.mesh.shape==='group'?def.mesh.parts[0].profile[0]:def.mesh.profile[0];out.turn=(set('diffuser_angle',9)-9)*Math.PI/180;out.pivot=V(0,def.pos[1]+y,def.pos[2]+z);if(!same)out.mesh=first(def.mesh,m=>({...m,ribs:{three:3,seven:7}[v]}))
  }else if(k==='rim'){
   const colour=look.paint?.rims;if(!same||colour)out.mesh=first(def.mesh,m=>({...m,...(same?{}:RIMS[v]),...(d.tyre?{width:d.width}:{}),...(colour?{finish:colour}:{})}))
  }else if(k==='tyre'){const w=tread.get('rim.'+id.slice(5)+look.variant['rim.'+id.slice(5)]);out.mesh=first(def.mesh,m=>({...m,mark:v,...(w?{width:w}:{}),...(v==='wet'?{wet:true}:{})}))}
- else if(k==='skirt'&&!same)out.mesh={shape:'group',parts:[...(def.mesh.parts||[def.mesh]),{shape:'plate',size:[.075,.006,1.62],at:[Math.sign(def.pos[0])*.034,-.036,0],finish:'carbon'}]}
- else if(/^canard/.test(k)&&!same)out.mesh=first(def.mesh,m=>({...m,size:[m.size[0]*1.22,m.size[1],m.size[2]*1.22]}))
+ else if(k==='skirt'&&!same)out.mesh={shape:'group',parts:[...(def.mesh.parts||[def.mesh]),first(def.mesh,m=>({...m,thickness:.005,outline:m.outline.map(([x,z],i)=>[x+Math.sign(def.pos[0])*(i<m.outline.length/2?.050:0),z]),at:[0,-.022,0]}))]}
+ else if(/^canard/.test(k)&&!same){const g=Math.sign(def.pos[0]);out.mesh=first(def.mesh,m=>({...m,outline:m.outline.map(([x,z],i)=>[x+(i>8?g*.022:0),z])}))}
  else if(k==='disc')out.mesh=first(def.mesh,m=>({...m,drilled:v!=='steel',...(v==='ceramic'?{radius:.198,finish:'ceramic'}:{})}))
  if(k==='rim'||k==='tyre')out.move.x=Math.sign(def.pos[0])*set('spacer.'+id.split('.')[1],0)/1000
  if(k==='caliper'&&same&&look.paint?.calipers)out.mesh=first(def.mesh,m=>({...m,finish:look.paint.calipers}))
  else if(k==='caliper'&&!same){const n=d.handed||{two:2,four:4,six:6,ten:10}[v];out.mesh=first(def.mesh,m=>({...m,pistons:n,size:[m.size[0],m.size[1],m.size[2]*clamp(1+(n-(base.handed||6))*.05,.8,1.25)],finish:look.paint?.calipers||(n>6?'blue':n<4?'steel':n<6?'red':'gold')}))}
  else if(k==='exhaust'&&!same)out.mesh={...def.mesh,parts:def.mesh.parts.map(m=>({...m,finish:v==='steel'?'steel':'black'}))}
- else if(k==='driver_seat'&&!same)out.mesh=first(def.mesh,m=>({...m,finish:'plastic'}))
- if(v==='closed'&&k==='vents')out.coat='Paint 1'
  if(k==='roof'&&v==='glass')out.coat='Glass'
- if(k==='seats'&&v==='shells')out.coat='Paint 2'
  const h=look.harm[id];if(h&&(k==='rim'||k==='tyre'))out.harm=h
  return out
 }
@@ -174,12 +171,11 @@ const MOTOR=/^(block|head|cam_cover|sump|intake_manifold|plenum|header|turbo)$/ 
 const BOLTED=/^(cam_sprocket|coil|injector|fuel_rail|timing|alternator|starter|oil_filter|turbo_oil|wastegate|throttle_body|blow_off)/
 const ROUND=/^(rim|tyre|disc|bell)$/,HELD=/^(caliper|pad_outer|pad_inner)$/,HUB=/^(upright|hub|bearing|brake_hose|wheel_sensor|brake_duct)$/
 const INNER=/^(piston|con_rod|crankshaft|main_cap|gear|input_shaft|output_shaft|shift_forks|diff|diff_plates|diff_carrier|crown_wheel|clutch|flywheel|valve|valve_seat|valve_seal|spring_seat|valve_spring|retainer|keeper|shim|tappet|cam_cap_intake|cam_cap_exhaust|head_bolts|cam_intake|cam_exhaust|head_gasket|plug|oil_pump|speaker|insulation|headliner|gear_oil_type|driver_seat|harness|infotainment|airbags|door_beam|window_lift|cam_cover_gasket|chain_guide|chain_tensioner|core_plug|crank_seal|drain_washer|engine_oil_type|head_dowel|header_gasket|intake_gasket|main_shell|oil_jet|oil_pickup|oil_plug|pin_clip|ring_oil|ring_second|ring_top|rod_cap|rod_shell|sump_gasket|thrust_washer|timing_cover_gasket|water_pump_gasket|wrist_pin)$/
-// Which part each node of the car model belongs to. Two of them only pretend to be machinery and make way for the real parts.
-export function owners(book){const o=new Map([['Engine','#dummy']]);for(const p of book?.parts||[])for(const n of p.mesh.glb||[])o.set(T.PropertyBinding.sanitizeNodeName(n),p.id);o.set('BodyHoodUnder','#dummy');o.set('BodyWindshieldWipers','#wipers');return o}
 export const CORNERS=['fl','fr','rl','rr']
 export class Showroom{
  constructor(book,kits){
-  this.kits=kits;this.parts=new Map((book?.parts||[]).map(p=>[p.id,p]));this.joined=book?.joined||{};this.cache=new Map();learnWings(book)
+  // The node #dummy only pretends to be machinery and makes way for the real parts.
+  this.kits=kits;this.drawn=new Set(kits[0]?[...kits[0].body.flatMap(p=>[...p.g.userData.ranges.keys()]),...kits[0].shells.keys()]:[]);this.parts=new Map((book?.parts||[]).map(p=>[p.id,p]));this.joined=book?.joined||{};this.cache=new Map();learnWings(book)
   this.users=new Map();for(const p of this.parts.values())for(const n of p.needs||[]){if(!this.users.has(n))this.users.set(n,[]);this.users.get(n).push(p.id)}
  }
  // Builds the shapes under the panels a little at a time while nothing else is going on, so that a panel can come off without a pause.
@@ -192,9 +188,10 @@ export class Showroom{
  // Has everything that a look needs ready, between frames.
  async prepare(look){
   const off=new Set(look.off);for(const s of ['front_clam','rear_clam'])if(off.has(s))await this.stock(s,look)
-  for(const p of this.parts.values()){const k=kind(p.id);if(off.has(p.id)||p.mesh.glb||!(OUTSIDE.test(k)||ROUND.test(k)||k==='caliper'))continue;const v=version(p,look);if(v.mesh!==p.mesh||v.harm){shapes(p,v);await pause()}}
+  for(const p of this.parts.values()){const k=kind(p.id);if(off.has(p.id)||this.drawn.has(p.id)||!(OUTSIDE.test(k)||ROUND.test(k)||k==='caliper'))continue;const v=version(p,look);if(v.mesh!==p.mesh||v.harm){shapes(p,v);await pause()}}
   for(const near of [true,false]){this.body(look,near);await pause();for(let i=0;i<4;i++){this.corner(look,i,near);await pause()}}
  }
+ stuff(kit,name){return (kit.body.find(p=>p.m.name===name)||[...kit.shells.values()].flat().find(p=>p.name===name))?.m}
  keep(key,make){let v=this.cache.get(key);if(!v)this.cache.set(key,v=make());return v}
  // All of `ids` that hang on `root`, itself included.
  hanging(root,ids){const out=new Set([root]),todo=[root];while(todo.length)for(const u of this.users.get(todo.pop())||[])if(ids.has(u)&&!out.has(u)){out.add(u);todo.push(u)}return [...out]}
@@ -206,15 +203,14 @@ export class Showroom{
  // [{g, m}] for the body of a car with this look: the panels of the model, then the shaped parts in one piece.
  body(look,near){
   const kit=this.kits[near?0:1],off=new Set(look.off);if(!this.parts.size)return kit.body
-  const long=longTail(look)&&!off.has('rear_clam'),made=[...this.parts.values()].filter(p=>!off.has(p.id)&&(FITTED.test(p.id)||look.variant[p.id])).map(p=>[p.id,look.variant[p.id]||p.default]),swapped=made.filter(([i,v])=>replaced(i,v)).map(x=>x[0])
+  const long=longTail(look)&&!off.has('rear_clam'),made=[...kit.shells.keys()].filter(i=>!off.has(i)&&this.parts.has(i)).map(i=>[i,look.variant[i]||this.parts.get(i).default])
   const plain=long?this.keep('tail'+near,()=>kit.body.map(p=>({m:p.m,g:stretched(p.g)}))):kit.body
   if(off.has('rear_clam')||off.has('front_clam'))off.add('#dummy')
   if(look.variant.roof==='glass')off.add('headliner')   // a glass roof has no lining
-  const coats=[...this.parts.values()].filter(p=>p.mesh.glb&&!off.has(p.id)&&!swapped.includes(p.id)).map(p=>[p.id,version(p,look).coat]).filter(x=>x[1]),marks=Object.entries(look.harm).filter(([i])=>this.parts.get(i)?.mesh.glb||FITTED.test(i))
-  for(const i of swapped)off.add(i)
-  const gone=[...off].filter(i=>i[0]==='#'||this.parts.get(i)?.mesh.glb||/^(headlight|exhaust|headliner)/.test(i)).sort()
+  const coats=[...this.parts.values()].filter(p=>p.mesh.glb&&!off.has(p.id)).map(p=>[p.id,version(p,look).coat]).filter(x=>x[1]),marks=Object.entries(look.harm).filter(([i])=>this.parts.get(i)?.mesh.glb||FITTED.test(i))
+  const gone=[...off].filter(i=>i[0]==='#'||this.drawn.has(i)).sort()
   const panels=!gone.length&&!coats.length&&!marks.length?plain:this.keep('body'+near+JSON.stringify([long,gone,coats,marks,marks.some(([i,h])=>/^(window|windscreen|rear_window|roof)/.test(i))?look.dents:0]),()=>{
-   const blows=dentsOf(look,kit),out=[],other=new Map(coats),by=n=>kit.body.find(p=>p.m.name.startsWith(n))?.m
+   const blows=dentsOf(look,kit),out=[],other=new Map(coats),by=n=>this.stuff(kit,n)
    for(const {g,m} of plain){
     const r=g.userData.ranges,stay=subset(g,r,id=>!off.has(id)&&!(other.has(id)&&/^Paint|^Interior/.test(m.name)));if(stay.index.count)out.push({g:this.hurt(stay,marks,/^Glass/.test(m.name),look,blows),m})
     for(const [id,name] of other)if(r.has(id)&&/^Paint|^Interior/.test(m.name)&&by(name)){const piece=subset(g,r,x=>x===id);out.push({g:name==='Glass'?this.hurt(piece,marks,true,look,blows):piece,m:by(name)})}
@@ -223,9 +219,8 @@ export class Showroom{
   })
   // Panels in other shapes. A look that differs only in what the server left out as standard uses the same ones.
   const extra=this.keep('shell'+near+JSON.stringify([long,made,marks.filter(([i])=>made.some(x=>x[0]===i)),marks.length?look.dents:0]),()=>{
-   const blows=dentsOf(look,kit);return assemble(kit,made,near).map(({name,g})=>({m:kit.body.find(p=>p.m.name.startsWith(name)&&(name||!p.m.name))?.m,g:this.hurt(long?stretched(g):g,marks,false,look,blows)})).filter(x=>x.m)
+   const blows=dentsOf(look,kit);return assemble(kit,made).map(({name,g})=>({m:this.stuff(kit,name),g:this.hurt(long?stretched(g):g,marks,false,look,blows)})).filter(x=>x.m)
   })
-  for(const i of swapped)if(!look.off.includes(i))off.delete(i)
   return [...panels,...extra,this.outside(look,near),...this.beneath(look,near)].filter(Boolean)
  }
  // Panels that come to the start already damaged show it: cracked glass, and scraped paint where no dent tells the place.
@@ -239,7 +234,7 @@ export class Showroom{
  outside(look,near){return this.shaped(look,near,k=>OUTSIDE.test(k))}
  // What an open car shows: everything in the nose once the front clamshell is off, and the engine bay without the rear one.
  inside(side,look){
-  const front=side==='front_clam',all=[...this.parts.values()].filter(p=>{const k=kind(p.id),z=p.pos[2];return !p.mesh.glb&&!OUTSIDE.test(k)&&!FITTED.test(k)&&!INNER.test(k)&&!HUB.test(k)&&!ROUND.test(k)&&!HELD.test(k)&&(front?z>1.15&&p.group!=='cabin'&&k!=='steering_column':z<-.5)}).map(p=>[p,version(p,look)])
+  const front=side==='front_clam',all=[...this.parts.values()].filter(p=>{const k=kind(p.id),z=p.pos[2];return !this.drawn.has(p.id)&&!OUTSIDE.test(k)&&!INNER.test(k)&&!HUB.test(k)&&!ROUND.test(k)&&!HELD.test(k)&&(front?z>1.15&&p.group!=='cabin'&&k!=='steering_column':z<-.5)}).map(p=>[p,version(p,look)])
   return {all,key:'inside'+side+JSON.stringify(all.filter(([p,v])=>v.mesh!==p.mesh).map(([p,v])=>[p.id,v.mesh]))}
  }
  beneath(look,near,sides=['front_clam','rear_clam']){
@@ -249,7 +244,7 @@ export class Showroom{
  engine(look){return this.shaped(look,true,k=>MOTOR.test(k))}
  get motor(){return this.motors??=[...this.parts.keys()].filter(i=>MOTOR.test(kind(i))||BOLTED.test(kind(i)))}
  shaped(look,near,want){
-  const off=new Set(look.off),all=[...this.parts.values()].filter(p=>{const k=kind(p.id);return !off.has(p.id)&&!p.mesh.glb&&!ROUND.test(k)&&!HELD.test(k)&&want(k,p)}).map(p=>[p,version(p,look)])
+  const off=new Set(look.off),all=[...this.parts.values()].filter(p=>{const k=kind(p.id);return !off.has(p.id)&&!this.drawn.has(p.id)&&!ROUND.test(k)&&!HELD.test(k)&&want(k,p)}).map(p=>[p,version(p,look)])
   if(!all.length)return null
   return {m:PARTS,g:this.keep('shaped'+near+JSON.stringify(all.map(([p,v])=>[p.id,v.mesh===p.mesh?0:v.mesh,v.move.toArray(),v.turn])),()=>weld(this.placed(all,near)))}
  }

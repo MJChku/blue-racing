@@ -180,8 +180,10 @@ void Car::tyres(int i,double h,bool plate,const Track* track){
  }
  // The catalogue friction is specified at nominal operating stress. The grid
  // separates pressure multiplicatively, so its stored reference cancels here.
+ // A wider tyre carries more before it loses grip: loads count against 3.8 kN on 265 mm of width.
+ const double rated=14340*width;
  const double pressure=a.rubber.grid->curve.reference_pressure*std::max(10000.,t.pressure)/250000.*
-                       std::max(.1,t.load/3800.);
+                       std::max(.1,t.load/rated);
  double off_line=road.course?std::abs(-dot(centre-road.p,road.left)-road.line):0;
  // Loose surface film covers less of the swept rubber line. Grass shears in the wet.
  double material=surface==2?.43-.23*clip(water/.001,0.,1.):surface==1?.87:1-.065*clip((off_line-1.55)/2.5,0.,1.);
@@ -192,7 +194,7 @@ void Car::tyres(int i,double h,bool plate,const Track* track){
  }
  material*=t.burst?.28:1.;
  const double sliding=std::sqrt(slip*slip+side*side);
- const double trial_x=s.tyre_long[i]*sx,trial_y=s.tyre_cornering[i]*sy;
+ const double trial_x=s.tyre_long[i]*sx,trial_y=s.tyre_cornering[i]*casing_twist(t.load,rated,39000.*width)*sy;
  const double demand=std::sqrt(trial_x*trial_x+trial_y*trial_y);
  const double inv_speed=sliding>1e-10?1/sliding:0;
  const double slip_x=slip*inv_speed,slip_y=side*inv_speed;

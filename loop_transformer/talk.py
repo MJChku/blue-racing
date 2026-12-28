@@ -62,7 +62,8 @@ class Talk:
     def driven(self,owner,report):
         """Keep the figures of a drive by the owner."""
         with self.lock:
-            self.write(owner,'drive',dict(report,when=round(time.time(),1)))
+            import compare                                # not needed to open a garage
+            compare.remember(self,owner,report);self.write(owner,'drive',dict(report,when=round(time.time(),1)))
             self.tell(owner,drive=True)
     # ---------- the conversation ----------
     def post(self,owner,who,text,**more):

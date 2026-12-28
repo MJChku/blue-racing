@@ -6,7 +6,8 @@ const at=name=>import(pathToFileURL(process.argv[2]+'/'+name)),still=new Proxy({
 globalThis.document={createElement:()=>({width:0,height:0,lettered:true,getContext:()=>still})}
 const T=await at('assets/three.js'),{Track}=await at('track.js'),{buildWorld}=await at('world.js')
 const b=fs.readFileSync(process.argv[2]+'/assets/terrain.bin'),track=new Track(JSON.parse(fs.readFileSync(0,'utf8')),b.buffer.slice(b.byteOffset,b.byteOffset+b.length)),world=new T.Group()
-buildWorld(track,new Proxy({},{get:(o,k)=>o[k]??=new T.Texture()}),world);world.updateMatrixWorld(true)
+const tex={plants:{leaves:new T.Texture(),leavesN:new T.Texture(),wood:{w:2,h:2,cover:new Uint8Array(4),pine:new Uint8Array(4)}}}   // no trees: only what carries writing counts
+buildWorld(still,track,new Proxy(tex,{get:(o,k)=>o[k]??=new T.Texture()}),world);world.updateMatrixWorld(true)
 const P=[0,1,2].map(()=>new T.Vector3()),n=new T.Vector3(),e=new T.Vector3(),mid=new T.Vector3(),here={},seen={road:0,signs:0,gantries:0,chevrons:0},wrong={}
 const fault=(what,s)=>{(wrong[what]??=[]).push(Math.round(s))}
 world.traverse(o=>{

@@ -5,6 +5,7 @@ python test_assembly.py
 import json, math, time, unittest
 import numpy as np
 import assembly as A
+import engine
 import statics,workshop
 from parts import BOOK,build,threads,materials
 from parts.placing import blocked,backwards,misses
@@ -92,7 +93,7 @@ class Parts(unittest.TestCase):
         for p in c['parts']:
             self.assertIn(p['group'],groups);self.assertTrue(p['mass']>0,p['id'])
         for x in c['fasteners']+c['adjusters']+[p for p in c['parts']]:                       # inside the bodywork of car.glb, plus the wing and mirrors
-            for v,lo,hi in zip(x['pos'],(-1.2,.02,-2.15),(1.2,1.3,2.4)):self.assertTrue(lo<=v<=hi,(x['id'],x['pos']))
+            for v,lo,hi in zip(x['pos'],(-1.1,.02,-2.35),(1.1,1.4,2.26)):self.assertTrue(lo<=v<=hi,(x['id'],x['pos']))
         for x in c['fasteners']+c['adjusters']:self.assertAlmostEqual(sum(v*v for v in x['axis']),1,places=3)
         self.assertEqual(len({tuple(s['pos']+s['axis']) for s in c['fasteners']}),len(c['fasteners']))         # no two screws in one hole
     def test_tool_room(self):
@@ -175,7 +176,7 @@ class Parts(unittest.TestCase):
         self.assertEqual(set(quiet),{f for p in car.inspect()['problems'] for f in p.get('screws',[])})             # but the inspection finds them all
     def test_missing_parts(self):
         full=A.Assembly();a,j=outcome(full)
-        car=A.Assembly();strip(car,'wing');s,_=outcome(car);self.assertEqual(s['aero_lift'][7],0);self.assertLess(s['mass'][0],a['mass'][0]-7)
+        car=A.Assembly();strip(car,'wing');s,_=outcome(car);down=lambda x:engine.air_areas(x)['panels'][7,1];self.assertEqual(down(s),0);self.assertGreater(down(a),.4);self.assertLess(s['mass'][0],a['mass'][0]-7)
         car=A.Assembly();strip(car,'plug.3');s,_=outcome(car);self.assertAlmostEqual(s['torque_nm'][8]/a['torque_nm'][8],7/8,delta=.01)
         car=A.Assembly();strip(car,'rim.rr');_,k=outcome(car);self.assertEqual(k['wheel.3'],[0.,0.,0.,0.]);r=car.inspect();self.assertFalse(r['ready']);self.assertIn('Rim, rear right is missing',[p['text'] for p in r['problems']])
         car=A.Assembly();strip(car,'crankshaft');self.assertEqual(car.spec()['engine_health'],[0.])
@@ -214,7 +215,7 @@ class Physics(unittest.TestCase):
         for n in ('link_in','link_out'):
             for a in (0,2):
                 l,r=s[n][a*15:a*15+15],s[n][a*15+15:a*15+30];self.assertEqual(l[0::3],[-x for x in r[0::3]]);self.assertEqual(l[1::3]+l[2::3],r[1::3]+r[2::3])
-        self.assertLess(abs(s['com'][0]),.01);self.assertEqual(s['aero_lift'][2],s['aero_lift'][3])
+        self.assertLess(abs(s['com'][0]),.01);p=engine.air_areas(s)['panels'];self.assertAlmostEqual(p[2,1],p[3,1],places=9)
     def test_link_tubes(self):
         """The engine gets each rod as a tube, in the order of link_len: outer radius, wall, Young's modulus, yield stress."""
         car=A.Assembly();s=car.spec();self.assertEqual((len(s['link_tube']),s['link_set']),(80,[0.]*20));self.assertEqual([s['link_tube'][4*i] for i in range(5)],[.014,.014,.011,.011,.010])
@@ -232,14 +233,14 @@ class Physics(unittest.TestCase):
         s['link_len']=[math.dist(s['link_in'][3*i:3*i+3],s['link_out'][3*i:3*i+3]) for i in range(20)];s['rack_offset']=[0.]
         for i in range(4):                                                             # default shims are the design position
             self.assertAlmostEqual(s['link_in'][15*i],geo.corner(i)[0][0][0])
-        c=statics.Corner(s,0);camber,toe,_,x=c.at(0.)[:4];self.assertAlmostEqual(camber,0,places=6);self.assertAlmostEqual(toe,0,places=6);self.assertAlmostEqual(x,.98,places=6)
+        c=statics.Corner(s,0);camber,toe,_,x=c.at(0.)[:4];self.assertAlmostEqual(camber,0,places=6);self.assertAlmostEqual(toe,0,places=6);T=geo.HALF_TRACK[0];self.assertAlmostEqual(x,T,places=6)
         inner,outer=geo.corner(0)[:2];mean=lambda p,i,j:sum(p[q][j] for q in i)/2
         # Front view at the outer joints' plane: where each arm's plane crosses x of the outer joint, by its pivot axis.
         def line(i):
             a,b=inner[i[0]],inner[i[1]];z=mean(outer,i,2);t=(z-a[2])/(b[2]-a[2]);y=a[1]+(b[1]-a[1])*t;m=(mean(outer,i,1)-y)/(mean(outer,i,0)-a[0]);return m,y-m*a[0]
         (m1,c1),(m2,c2)=line((0,1)),line((2,3));X=(c2-c1)/(m1-m2);Y=m1*X+c1
-        self.assertAlmostEqual(c.slope(0.)[0]*1e-3,-math.degrees(1e-3/(.98-X)),delta=.0008)                    # camber change per mm of bump
-        self.assertAlmostEqual(c.slope(0.)[3]*.98,.98*Y/(.98-X),delta=.003)                                    # roll centre height
+        self.assertAlmostEqual(c.slope(0.)[0]*1e-3,-math.degrees(1e-3/(T-X)),delta=.0008)                    # camber change per mm of bump
+        self.assertAlmostEqual(c.slope(0.)[3]*T,T*Y/(T-X),delta=.003)                                    # roll centre height
         # The two links of each arm point at one spot outside the upright; the wheel steers about the line through both spots.
         def meet(i,j):
             a,b=np.array(outer[i]),np.array(outer[j]);u,v=a-inner[i],b-inner[j];t=np.linalg.lstsq(np.column_stack([u,-v]),b-a,rcond=None)[0];return (a+u*t[0]+b+v*t[1])/2
@@ -250,12 +251,12 @@ class Physics(unittest.TestCase):
         def after(**k):
             car=A.Assembly();car.set.update({i.replace('__','.'):v for i,v in k.items()});return car.inspect()['sheet']
         x=after(length_tie__fl=A.ADJUST['length_tie.fl']['default']+1);self.assertAlmostEqual(x['toe'][0]-b['toe'][0],-math.degrees(.0025/.1185),delta=.12)  # one turn, 2.5 mm, on a 118 mm arm in front of the axle: toe out
-        x=after(length_upper_front__fl=-5.5,length_upper_rear__fl=-5.5);self.assertAlmostEqual(x['camber'][0]-b['camber'][0],-math.degrees(.0025/.314),delta=.06)
+        one=A.ADJUST['length_upper_front.fl']['default']-1;x=after(length_upper_front__fl=one,length_upper_rear__fl=one);self.assertAlmostEqual(x['camber'][0]-b['camber'][0],-math.degrees(.0025/.314),delta=.06)
         x=after(perch__fl=2,perch__fr=2);rise=3.0*1e-3/b['motion_ratio'][0];self.assertAlmostEqual(x['ride_front']-b['ride_front'],rise,delta=.0005)      # two turns of 1.5 mm, over the motion ratio
         x=after(perch__fl=3);self.assertGreater(x['corner_weight'][0]+x['corner_weight'][3],b['corner_weight'][0]+b['corner_weight'][3]+10)               # a raised corner takes diagonal weight
         x=after(balance_bar=2);self.assertGreater(x['brake_front'],b['brake_front']+.03)
         x=after(length_upper_front__fl=-5.5,length_upper_rear__fl=-3.5);self.assertGreater(abs(x['caster'][0]-b['caster'][0]),.05)
-        x=after(wing_angle=14);self.assertGreater(x['downforce_250'][1],b['downforce_250'][1]*1.05);self.assertGreater(x['drag_area'],b['drag_area'])
+        x=after(wing_angle=10);self.assertGreater(x['downforce_250'][1],b['downforce_250'][1]*1.05);self.assertLess(x['downforce_250'][0],b['downforce_250'][0]);self.assertGreater(x['drag_area'],b['drag_area'])
         self.assertTrue(385<b['power_kw']<395);self.assertTrue(310<b['gear_speed'][6]<335)
 class Loads(unittest.TestCase):
     """The load path: what holds the car together, what loosens and tires its screws, and what lighter parts cost."""

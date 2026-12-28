@@ -12,7 +12,7 @@ from assembly import Assembly,CLAMP,JOINED,PARTS
 AIR=1.2                                   # kg/m3, as in Car::aero
 FASTEST,MOST_YAW=350.,20.                 # km/h and degrees
 HEIGHTS=(15.,120.)                        # mm, the reach of the blocks
-TICK,RAMP,SETTLE,READ=.1,20.,1.5,.3       # s between two looks at the screws, m/s gained per second, s until the springs rest, s of reading
+TICK,RAMP,SETTLE,READ=.1,4.,1.5,.3       # s between two looks at the screws, m/s gained per second, s until the springs rest, s of reading
 SURFACES=[('Body',(0,)),('Splitter',(1,)),('Dive planes',(2,3)),('Front vents',(4,)),('Floor',(5,)),('Diffuser',(6,)),('Rear wing',(7,)),('Gurney flap',(8,)),('Side skirts',(9,10)),('Nose',(11,)),('Tail',(12,)),('Doors',(13,14)),('Mirrors',(15,))]
 SWEEPS=dict(speed=(80,120,160,200,240,280,320),yaw=(0,2.5,5,7.5,10,12.5,15),height=(20,30,40,50,60,70,80,90))
 SHAFT=JOINTS['shaft']
@@ -55,11 +55,11 @@ class Stand:
         if abs(speed-self.speed)>.01:self.blow(speed,max(.5,abs(speed-self.speed)/RAMP),yaw,heights)
         self.blow(speed,.3 if heights else SETTLE,yaw,heights);return self.report(self.blow(speed,READ,yaw,heights),speed,yaw,heights)
     def report(self,r,speed,yaw,heights):
-        q=.5*AIR*speed*speed;f=r['force'];front,rear=r['axle_downforce'];down=front+rear;panel=np.reshape(r['panel_force'],(16,3));n=lambda x,d=1:round(float(x),d)+0.;place=np.reshape(self.spec['aero_pos'],(16,3));z=place[:,2];middle=self.spec['wheel_pos'][8]+self.span/2;share=(z-middle)/self.span+.5;parts=[]
+        q=.5*AIR*speed*speed;f=r['force'];front,rear=r['axle_downforce'];down=front+rear;panel=np.reshape(r['panel_force'],(16,3));ahead=np.array(r['panel_front']);n=lambda x,d=1:round(float(x),d)+0.;c=r['mass_centre'];middle=self.spec['wheel_pos'][8]+self.span/2;parts=[]
         for name,l in SURFACES:
             l=[k for k in l if r['panel_on'][k]>.5 and np.abs(panel[k]).max()>.5]
-            if l:parts.append(dict(name=name,drag=n(-panel[l,2].sum()),front=n(-(panel[l,1]*share[l]).sum()),rear=n(-(panel[l,1]*(1-share[l])).sum()),side=n(panel[l,0].sum())))
-        out=dict(speed_kmh=n(speed*3.6),yaw_deg=n(yaw),blocks=bool(heights),drag=n(-f[2]),downforce=n(down),front=n(front),rear=n(rear),side=n(f[0]),yaw_moment=n((panel[:,0]*(z-middle)-panel[:,2]*place[:,0])@np.array(r['panel_on'])),
+            if l:parts.append(dict(name=name,drag=n(-panel[l,2].sum()),front=n(ahead[l].sum()),rear=n(-panel[l,1].sum()-ahead[l].sum()),side=n(panel[l,0].sum())))
+        out=dict(speed_kmh=n(speed*3.6),yaw_deg=n(yaw),blocks=bool(heights),drag=n(-f[2]),downforce=n(down),front=n(front),rear=n(rear),side=n(f[0]),yaw_moment=n(r['moment'][1]+(c[2]-middle)*f[0]-c[0]*f[2]),
             balance=n(front/down,4) if abs(down)>1 else None,cda=n(-f[2]/q,4) if q else None,cla=n(down/q,4) if q else None,ratio=n(-down/f[2],3) if f[2]<-1 else None,parts=parts,
             ride=[n(x*1e3) for x in r['ride_height']],standing=[n(x*1e3) for x in self.still['ride_height']],pitch_deg=n(math.degrees(r['pitch']),3),roll_deg=n(math.degrees(r['roll']),3),touches=r['floor_touch']>0)
         if not heights:out.update(wheel_load=[n(x,0) for x in r['wheel_load']],wheel_standing=[n(x,0) for x in self.still['wheel_load']],bump_stops=max(r['stop_load'])>50)

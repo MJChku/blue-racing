@@ -50,19 +50,21 @@ void main(){v=position.xy;s=seed.xy;int c=int(slot.x+.5);
  p+=(go*speed*(.22+.30*seed.z)+side*hand*(.4+2.2*seed.y)+vec3(0.,1.5+3.4*seed.z*seed.w*seed.w+.03*speed,0.))*slow+vec3(1.9,-.25*age,1.1)*age*.7;
  float size=.32+age*(1.5+1.1*seed.w)*(.55+.010*speed);p.y+=size*.42;
  vec4 q=viewMatrix*vec4(p,1.);float d=-q.z,mine=abs(slot.x-own)<.5?1.:0.;
- a=at.w*smoothstep(0.,.10,age)*pow(1.-age/${LIFE.toFixed(2)},1.35)*mix(.62,.20,mine)*smoothstep(mix(1.6,2.6,mine),mix(4.5,7.5,mine),d);
+ a=at.w*smoothstep(0.,.10,age)*pow(1.-age/${LIFE.toFixed(2)},1.35)*mix(.36,.12,mine)*smoothstep(mix(1.6,2.6,mine),mix(4.5,7.5,mine),d);
+ // It comes in gusts: every second or two the curtain tears, and the lamps and the body ahead show.
+ {float t=wet.w-age*.6,c_=slot.x*2.4;a*=mix(.22,1.,smoothstep(-.35,.55,sin(t*2.1+c_)*.6+sin(t*3.7+c_*1.9)*.4+(seed.y-.5)*.7));}
  fade=1.-exp(-d*thick);glow=vec3(1.,.05,.02)*brakes[c]*exp(-age*7.)*.8*smoothstep(.1,.6,dot(go,normalize(p-cameraPosition)));
  q.xy+=position.xy*size;gl_Position=a>.004?projectionMatrix*q:vec4(2.,2.,2.,1.);}`,
   fragmentShader:`uniform vec3 haze;varying vec2 v,s;varying float a,fade;varying vec3 glow;${HASH}
 void main(){float r=length(v);if(r>1.)discard;vec2 q=v*1.5+s*37.;float m=n1(q)*.6+n1(q*2.7)*.4,body=smoothstep(1.,.15,r+.95*(m-.5))*smoothstep(1.,.8,r);
- vec3 hue=haze*(.92+.34*m+.10*v.y)+glow;gl_FragColor=vec4(mix(hue,haze,fade),a*body*(1.-.35*fade));`+FINISH}))
+ vec3 hue=haze*(.72+.34*m+.16*v.y)+glow;gl_FragColor=vec4(mix(hue,haze,fade),a*body*(1.-.35*fade));`+FINISH}))
  m.frustumCulled=false;m.renderOrder=6;m.visible=false;return m
 }
 
 /* ---------- windscreen ---------- */
-// Two arms on the cowl. x is to the driver's side and z forward, in metres on the car; both arms park pointing right.
-const ARMS=[[.70,1.385],[.06,1.475]],REACH=[.09,.80],SWEEP=1.42,PARK=.13
-const ARM=`const vec2 A0=vec2(${ARMS[0]}),A1=vec2(${ARMS[1]});`
+// Two arms on the cowl. x is to the driver's side and z forward, in metres on the car, then the angle in which the arm parks, pointing right.
+const ARMS=[[.40,1.4215,.13],[.08,1.5565,.34]],REACH=[.07,.52],SWEEP=1.26
+const ARM=`const vec3 A0=vec3(${ARMS[0]}),A1=vec3(${ARMS[1]});`
 // Height of the glass as a polynomial of x and z, fitted to its vertices.
 function fit(P){
  const terms=(x,z)=>[1,z,z*z,z*z*z,x*x,x*x*z,x*x*x*x],n=7,M=Array.from({length:n},()=>new Array(n+1).fill(0))
@@ -77,7 +79,7 @@ function screen(shared,source){
   // wipe: angle along the stroke 0..1, seconds per stroke pair, seconds parked, strokes so far.
   fragmentShader:`uniform vec4 wipe,wet;uniform float soak,pace;uniform vec3 haze;varying vec3 at;${HASH}${ARM}
 float last,round_;
-void swept(vec2 c){vec2 d=at.xz-c;float r=length(d),a=(atan(-d.y,-d.x)-(${PARK.toFixed(2)}))/${SWEEP.toFixed(2)};
+void swept(vec3 c){vec2 d=at.xz-c.xy;float r=length(d),a=(atan(-d.y,-d.x)-c.z)/${SWEEP.toFixed(2)};
  if(r<${REACH[0]}||r>${REACH[1]}||a<0.||a>1.)return;
  float up=acos(1.-2.*a)/6.28319,p=wipe.x,t;float n;
  if(p>1.-up){t=(p-1.+up)*wipe.y;n=2.;}else if(p>up){t=(p-up)*wipe.y;n=1.;}else{t=(p+up)*wipe.y+wipe.z;n=0.;}
@@ -94,12 +96,12 @@ void main(){last=9.;round_=0.;float fine=length(fwidth(at.xz));if(wipe.y>0.){swe
  // A bead turns the scene upside down: sky in its lower half, road in the upper.
  float low=smoothstep(-.75,.8,b.y),rim=smoothstep(.55,1.,b.w);vec3 hue=mix(vec3(.05),haze*1.25,low)*(1.-.45*rim)+haze*.8*smoothstep(.30,.0,length(b.xy-vec2(.25,.42)));
  // The blade leaves a thin film that closes behind it.
- float trace=last<8.?exp(-last*7.)*.16*(.4+.6*n1(vec2(length(at.xz-A0)*260.,2.))):.05*grown;trace+=.16*grown*smoothstep(.2,.6,fine*78.);   // drops too small to draw blur the view instead
+ float trace=last<8.?exp(-last*7.)*.16*(.4+.6*n1(vec2(length(at.xz-A0.xy)*260.,2.))):.05*grown;trace+=.16*grown*smoothstep(.2,.6,fine*78.);   // drops too small to draw blur the view instead
  float alpha=max(b.z*.62,trace*soak);gl_FragColor=vec4(mix(haze,hue,step(.05,b.z)),alpha);`+FINISH}))
  glass.renderOrder=8
  // One strip for arm, blade and rubber of each wiper; the vertex shader lays it on the glass.
  const pos=[],idx=[],form=[]
- for(const w of [0,1])for(const [r0,r1,wide,up,side] of [[-.02,.50,.008,.010,.022],[REACH[0]-.02,REACH[1],.005,.010,0],[REACH[0]-.02,REACH[1],.002,.004,0]])for(let i=0;i<=16;i++){
+ for(const w of [0,1])for(const [r0,r1,wide,up,side] of [[-.02,.34,.008,.010,.022],[REACH[0]-.02,REACH[1],.005,.010,0],[REACH[0]-.02,REACH[1],.002,.004,0]])for(let i=0;i<=16;i++){
   const a=pos.length/3,r=r0+(r1-r0)*i/16,off=side*(1-i/16),thin=wide*(side?1.25-.6*i/16:1)
   for(const [e,h] of [[-1,0],[-1,1],[1,1],[1,0]]){pos.push(r,h*up+(side?.010:.0015),off+e*thin);form.push(w)}
   if(i<16)for(let k=0;k<3;k++)idx.push(a+k,a+k+1,a+k+4,a+k+1,a+k+5,a+k+4)}
@@ -108,7 +110,7 @@ void main(){last=9.;round_=0.;float fine=length(fwidth(at.xz));if(wipe.y>0.){swe
  const arms=new T.Mesh(g,new T.ShaderMaterial({side:T.DoubleSide,uniforms:u,
   vertexShader:`attribute float arm;uniform vec4 wipe;varying float lit;${ARM}
 float tall(vec2 p){float x=p.x*p.x,z=p.y;return ${k[0]}+z*(${k[1]}+z*(${k[2]}+z*(${k[3]})))+x*(${k[4]}+z*(${k[5]})+x*(${k[6]}));}
-void main(){float t=${PARK.toFixed(2)}+${SWEEP.toFixed(2)}*(.5-.5*cos(6.28319*wipe.x));vec2 c=arm<.5?A0:A1,d=vec2(-cos(t),-sin(t)),s=vec2(-d.y,d.x),p=c+d*position.x+s*position.z;
+void main(){vec3 c=arm<.5?A0:A1;float t=c.z+${SWEEP.toFixed(2)}*(.5-.5*cos(6.28319*wipe.x));vec2 d=vec2(-cos(t),-sin(t)),s=vec2(-d.y,d.x),p=c.xy+d*position.x+s*position.z;
  lit=position.y*22.;gl_Position=projectionMatrix*modelViewMatrix*vec4(p.x,tall(p)+position.y,p.y,1.);}`,
   fragmentShader:`uniform vec3 haze;varying float lit;void main(){gl_FragColor=vec4(haze*(.012+.10*lit*lit),1.);`+FINISH}))
  glass.frustumCulled=arms.frustumCulled=false
@@ -178,7 +180,7 @@ export function createRain(scene,track,model){
    if(c.id===hero.id&&mode!=='Trackside')u.own.value=i
    // What the wet road mirrors: the body and lamps of cars near the camera.
    const dx=p.x-camera.position.x,dz=p.z-camera.position.z
-   if(stage!=='Low'&&n<8&&dx*dx+dz*dz<110*110&&car.root.visible){at[n].set(p.x,p.y,p.z,Math.atan2(e[8],e[10]));hue[n].set(car.livery.color.r,car.livery.color.g,car.livery.color.b,c.brake>.04?1:.16);n++}
+   if(stage!=='Low'&&n<8&&dx*dx+dz*dz<110*110&&car.root.visible){at[n].set(p.x,p.y,p.z,Math.atan2(e[8],e[10]));hue[n].set(car.livery.color.r,car.livery.color.g,car.livery.color.b,c.brake>.04?1.8:1.);n++}
   }
   stamp=tick;placed=true;if(stage!=='Low')air.wetCars.value=n
  }

@@ -59,7 +59,7 @@ class Air{
 }
 const line=(n,a,b)=>Array.from({length:n},(_,i)=>n<2?(a+b)/2:a+(b-a)*i/(n-1))
 // Where the smoke is let in. Lines that start at the car are followed both ways.
-export const RAKES={car:()=>line(10,-1.02,1.02).flatMap(x=>line(9,.09,1.34).map(y=>V(x,y,AHEAD-.7))),middle:()=>line(26,.05,1.5).map(y=>V(.02,y,AHEAD-.7)),floor:()=>line(24,-.92,.92).map(x=>V(x,.035,.2)),wing:()=>line(12,-.86,.86).flatMap(x=>[.98,1.1,1.22].map(y=>V(x,y,-1.55)))}
+export const RAKES={car:()=>line(10,-.92,.92).flatMap(x=>line(9,.09,1.34).map(y=>V(x,y,AHEAD-.7))),middle:()=>line(26,.05,1.5).map(y=>V(.02,y,AHEAD-.7)),floor:()=>line(24,-.82,.82).map(x=>V(x,.035,.2)),wing:()=>line(12,-.82,.82).flatMap(x=>[.88,.96,1.06].map(y=>V(x,y,-1.75)))}
 
 /* ---------- the drawing ---------- */
 function hall(){

@@ -187,7 +187,7 @@ for _name, _result, _args in [
     ('car_joints',I,[V,I,P]), ('car_joint_loads',I,[V,I,P]), ('car_joint_feedback',I,[V,I,P]), ('car_joint_clamp',I,[V,I,I,D,D]), ('car_joint',None,[V,I,I,P]), ('car_measure',I,[P,P,P]), ('car_measure_installed',I,[P,P,P,P]),
     ('engine_cylinder',I,[P,P]), ('engine_shake',D,[D,D,D,D]),
     ('car_hands',I,[V,I,P]), ('car_feel',I,[V,I,P]), ('engine_blows',I,[D,D,D,P]), ('engine_lever',D,[P,I,P,D]),
-    ('car_tunnel',I,[V,I,P,D,P]), ('air_flow',I,[V,V,D,P,I,V,I,V,P]),
+    ('car_tunnel',I,[V,I,P,D,P]), ('car_air',I,[V,I,P,I]), ('air_flow',I,[V,V,D,P,I,V,I,V,P]),
     ('bolt_clamp',D,[P,D]), ('bolt_torque',D,[P,D]), ('bolt_loosen',D,[P,D,D,D])]:
     _fn = getattr(_lib,_name)
     _fn.restype, _fn.argtypes = _result, _args
@@ -527,6 +527,12 @@ class World:
         if _lib.car_tunnel(self._w,i,_ptr(given),float(dt),_ptr(a))<0:raise ValueError('no such car, or the world has a road')
         return unpack(a,TUNNEL)
 
+    def car_air(self,i):
+        """The air on every piece of car i: rows of kind, holder, force xyz N and moment xyz N m in body axes, pressure coefficient outside, share open."""
+        a=np.empty((80,10));n=_lib.car_air(self._w,i,_ptr(a),80)
+        if n<0:raise IndexError(i)
+        return a[:n]
+
     def car_joint_feedback(self,i):
         a = np.empty((size(JOINTS),6))
         if _lib.car_joint_feedback(self._w,i,_ptr(a)) < 0:
@@ -569,3 +575,17 @@ class World:
             raise IndexError(i)
         return a
 
+
+def air_areas(spec,speed=60.,side=0.,heights=None,springs=False):
+    """The air on a car held level over a moving ground, as areas in m2 (force over dynamic pressure): drag, down, front (share of `down` on the
+    front axle), side (against the wind), yaw (m3 about the middle between the axles) and `panels`, rows of drag, down and side for each surface.
+    With `springs` it stands on its wheels and sinks as far as the air presses it."""
+    s=unpack(spec,SPEC) if isinstance(spec,np.ndarray) else spec;low=float(np.ravel(s['hull'])[1]);w=World();i=w.car_add(spec,speed=speed if springs else 0.)
+    if springs:
+        for k in range(4):w.car_joint(i,('shaft',k),[0.]*4)          # the belt turns the wheels, not the engine
+        w.car_tunnel(i,speed,2.5,side=side);r=w.car_tunnel(i,speed,.3,side=side)
+    else:r=w.car_tunnel(i,speed,.002,side=side,heights=(low,low) if heights is None else tuple(heights))
+    q=.6*speed*speed;f=np.array(r['force'])/q;p=np.reshape(r['panel_force'],(16,3))/q
+    z=np.ravel(s['wheel_pos']);c=r['mass_centre'];down=-f[1]
+    return dict(drag=-f[2],down=down,front=r['axle_downforce'][0]/q/down if abs(down)>1e-9 else 0.,side=f[0],
+                yaw=r['moment'][1]/q+(c[2]-.5*(z[2]+z[8]))*f[0],panels=np.stack([-p[:,2],-p[:,1],p[:,0]],1))

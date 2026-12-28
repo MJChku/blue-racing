@@ -128,7 +128,7 @@ class Car(Look,Sensors):
         self.cool=-10;self.what='';self.worst=0.   # latest incident: time, kind, closing speed
         self.pause=False
         self.note=''
-        self.wrecked=self.gone=self.withdrawn=False;self.end='car failure';self.box_s=pit.station(slot);self.giving=-99.;self.last_wear=0.;self.recent=[];self.saved=None      # why a wrecked car is out, its place in the pits, when it last let another by
+        self.wrecked=self.gone=self.withdrawn=False;self.end='car failure';self.box_s=pit.station(slot);self.giving=-99.;self.last_wear=0.;self.recent=[];self.saved=self.version=None      # why a wrecked car is out, its place in the pits, when it last let another by
         self.still=0.                   # seconds at rest
         self.impact=0.                  # strongest closing speed so far, m/s
         self.knock=0.                   # recent change of speed from impacts
@@ -237,9 +237,11 @@ class Car(Look,Sensors):
         # Tread was consumed before a final impact could tear the part off.
         consumed={p:1-(1-self.assembly.worn[p])*(1-clip(w,0,1))
                   for p,w in zip(tyres,wear) if self.assembly.on[p]}
+        # The engine adds up what a bearing has lost since it was built, also over a pit stop. The shells take only what is new.
+        bearings=dict(bearing_worn=[1. if x>=1 else x-(y if x>=y else 0.) for x,y in zip(self.many('bearing_worn'),self.wear_base.get('bearing_worn',(0.,)*13))]) if 'bearing_worn' in STATE else {}
         out=self.assembly.damage(dict(self.peaks,impacts=self.impacts,dents=self.bumps.values(),wear=wear,burst=self.many('burst'),pad_wear=self.stint_wear('pad_wear'),disc_wear=self.stint_wear('disc_wear'),
                                       rim_crush=self.many('rim_crush_m'),link_shortening=self.many('link_shortening'),link_fractured=self.many('link_fractured'),engine_health=f('engine_health'),fuel=f('fuel') if fuel else None,
-                                      **{k:list(self.many(k)) for k in ('valve_bent','valve_burnt','ring_scored','rod_failed','bearing_worn') if k in STATE}))     # an engine without such parts does not report them
+                                      **{k:list(self.many(k)) for k in ('valve_bent','valve_burnt','ring_scored','rod_failed') if k in STATE},**bearings))     # an engine without such parts does not report them
         for p,amount in consumed.items():
             if not self.assembly.on[p]:self.assembly.worn[p]=amount
         self.assembly.env=None
@@ -248,7 +250,7 @@ class Car(Look,Sensors):
             for n,x in zip(names,gone):
                 if x>1e-3:self.assembly.stray(n,max(0.,round(self.assembly.set[n]-x*scale,3)))
         self.used=[self.assembly.worn[p] for p in tyres]
-        self.wear_base={k:self.many(k) for k in ('wear','pad_wear','disc_wear')}
+        self.wear_base={k:self.many(k) for k in ('wear','pad_wear','disc_wear','bearing_worn') if k in STATE}
         self.look_revision+=1
         self.peaks,self.impacts,self.bumps,self.crush_cells={},[],{},{};return out['damage']
     def feel(self):
@@ -277,6 +279,7 @@ class Car(Look,Sensors):
     def many(self,n):
         return tuple(self.raw[n])
     def one(self,n):return self.raw[n]
+    def towed(self):return self.raw['wake_speed']>.5          # in the disturbed air of another car
     def zones(self):
         """Damage at the four corners, for the small car diagram."""
         d=self.many('damage');return [max(d[i],d[i+4],self.scars[i]) for i in range(4)]
@@ -343,7 +346,7 @@ class Room:
         """Put a car on its grid slot, or put it back there after garage work."""
         a.box_s=pit.station(a.slot)
         if a.car is not None:self.world.car_remove(a.car)
-        s=LENGTH-OUT if self.alone else 170.-(a.slot-2)*self.space;a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,1.6-HALF[index(s)],HALF[index(s)]-1.6),ROLLING)      # rolling start
+        s=LENGTH-OUT if self.alone else 170.-(a.slot-2)*self.space;a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,1.5-HALF[index(s)],HALF[index(s)]-1.5),ROLLING)      # rolling start
         for j,x in a.joints.items():self.world.car_joint(a.car,j,x)
         a.refresh(self.world);a.slope=0.;a.swing=a.y-LINE[index(a.s)];a.aligned=sum(map(float,a.many('toe_deg')[:2]))/2;a.askew=0.
     def join(self,name,owner,external,assembly=None,car=None):
@@ -497,7 +500,7 @@ class Room:
                 if len(a.lost)<=4:
                     text='Lost the '+joint_name(j)+' · '+section(a.s);a.events.append(text);self.log(a,'incident',text)
             if a.owner and not a.settled:
-                a.feel();a.assembly.env=a.running()
+                a.feel();a.assembly.env=dict(a.running(),air=lambda a=a:(a.spec[SPEC['air']].reshape(-1,23),self.world.car_air(a.car)))
                 for k,x in (a.assembly.wear(loads,seconds) or {}).items():
                     j=spot(k);x=a.assembly.installed_joint(k,x)
                     if x!=a.joints.get(j):
@@ -693,7 +696,7 @@ class Room:
         dt=TICK*(2 if ghost else 1);fast=min(2.5,.3+.1*a.v)  # forecasts take double steps
         if a.coast<ROLLING*.8:want=math.copysign(half-1.5,a.y)-target;fast*=.4      # a car without a driver draws aside, on its own side
         if WETSTOP and me.film and not roadblock:fast=min(fast,WETMOVE[1])
-        edge=max(abs(target),half-clip(1.4+.014*a.v,1.6,2.1))     # keep further from the grass at speed
+        edge=max(abs(target),half-clip(1.3+.014*a.v,1.5,2.0))     # keep further from the grass at speed
         later=[]                                             # the line may lead towards the edge sooner than the driver can steer back
         for x in (.6,1.2,1.8):d=LINE[index(a.s+a.v*x)]-base;later.append(math.copysign(max(0.,abs(d)-.55*fast*(x-.5)),d))
         want=clip(want,-edge-target-min(0,*later),edge-target-max(0,*later))-a.swing
@@ -776,6 +779,9 @@ class Room:
             if a.s>=self.laps*LENGTH or self.t-a.finish>25:a.gone=True;self.world.car_remove(a.car)
             return
         a.driver.sense(a,dt)
+        if a.driver.compare(a,dt):
+            if self.live:self.live.jobs.append(_pool.submit(a.driver.replan))
+            else:a.driver.replan()
         if a.stop:self.service(a,dt)
         self.slide(a)
         if a.pilot and a.pilot.log:a.pilot.log.step(a,self.t)
@@ -990,7 +996,7 @@ _pool=ThreadPoolExecutor(6)
 _driver_gate=threading.Lock()
 # How far a driver may move off the line to the left and to the right, smooth along the road.
 def _room(side):
-    x=np.maximum(0,np.asarray(HALF)-1.6-side*np.asarray(LINE));x=np.min([np.roll(x,k) for k in range(-9,10)],0)
+    x=np.maximum(0,np.asarray(HALF)-1.5-side*np.asarray(LINE));x=np.min([np.roll(x,k) for k in range(-9,10)],0)
     for _ in range(3):x=(np.roll(x,2)+np.roll(x,1)+x+np.roll(x,-1)+np.roll(x,-2))/5
     return x.tolist()
 WIDE=(_room(-1),_room(1))
@@ -1018,6 +1024,10 @@ def wire(value):
     return json.dumps(value,separators=(',',':'),allow_nan=False).encode()
 
 
+class Gone(ValueError):
+    """This key opens no race any more: the car has left, or its page was silent for too long."""
+    status=410
+
 class ActionRate(ValueError):
     """The driver has submitted actions faster than the simulation samples them."""
 
@@ -1025,6 +1035,7 @@ class ActionRate(ValueError):
 class LiveRoom:
     """One writer for a hosted room. Reader-visible telemetry consists of immutable JSON bytes."""
     grace=60.
+    quiet=2.5            # a page speaks many times a second, so after this long without a word its drive was left
     catchup=4*TICK
 
     def __init__(self,arena,room):
@@ -1050,7 +1061,7 @@ class LiveRoom:
         # Bound work before the simulation queue. A burst accommodates jitter,
         # and each team earns one further action per physics control tick.
         with self.condition:
-            if a.id not in self.budgets:raise ValueError('Session unavailable')
+            if a.id not in self.budgets:raise Gone('Session unavailable')
             before,tokens=self.budgets[a.id];now=time.monotonic()
             tokens=min(4.,tokens+(now-before)/TICK)
             if tokens<1:raise ActionRate('Driver action limit is 40 per second. Observe again after 25 ms.')
@@ -1067,7 +1078,7 @@ class LiveRoom:
 
     def touch(self,a,manager):
         with self.condition:
-            if self.stopping or a.id not in self.presence:raise ValueError('Session unavailable')
+            if self.stopping or a.id not in self.presence:raise Gone('Session unavailable')
             self.presence[a.id]=time.monotonic()
             if manager:
                 self.pages[a.id]=self.presence[a.id]
@@ -1119,7 +1130,7 @@ class LiveRoom:
     def read(self,a,agent,encoded):
         now=time.monotonic()
         with self.condition:
-            if a.id not in self.presence or a.id not in self.frames:raise ValueError('Session unavailable')
+            if a.id not in self.presence or a.id not in self.frames:raise Gone('Session unavailable')
             base,info,deadline=self.frames[a.id]
             lag=self.published_lag+(max(0.,now-self.published_at-TICK) if self.advancing else 0.)
             if agent:tail=info
@@ -1247,7 +1258,29 @@ class Arena:
             t=self.trials[owner]=threading.Timer(1.2,build);t.daemon=True;t.start()
     def built(self,owner):
         """A private copy of the owner's garage car, so later garage work cannot touch a running race."""
-        with self.garage.lock:return self.garage.car(owner).save()
+        return self.take(owner)[0]
+    def take(self,owner):
+        """The same copy, with the version of the garage car that it is."""
+        with self.garage.lock:return self.garage.car(owner).save(),self.garage.version(owner)
+    def settle(self,owner):
+        """Before the owner's car is looked at, worked on or raced again: end the drives that nobody is at any more, so that their damage comes first.
+
+        A page that is still there says so within moments, and its drive goes on. An agent may think for longer than `quiet`, so its drive ends after `grace`."""
+        name=self.garage.file(owner).name;start=time.monotonic()
+        with self.lock:out=[(r,a) for r in self.rooms.values() if r.live and r.run=='racing' for a in r.cars if a.owner and not a.external and not a.settled and self.garage.file(a.owner).name==name]
+        for room,a in out:
+            live=room.live
+            def left():
+                with live.condition:heard=live.presence.get(a.id)
+                return None if heard is None or heard>start else time.monotonic()-heard
+            while (silent:=left()) is not None and silent<live.quiet:time.sleep(min(.05,live.quiet-silent))
+            if silent is None:continue
+            def end(stamp):
+                if left() is not None and not a.settled:live.withdraw(a)
+            try:live.submit(end)
+            except ValueError:
+                if not live.stopping:raise
+            if live.stopping:live.stop()                       # what it still had to write is written
     def request(self,d,*,encoded=False,hosted=False):
         op=d['op']
         if op in ('practice','host','join'):return self.enter(d,op,hosted)
@@ -1340,8 +1373,9 @@ class Arena:
                         self.rooms.pop(code)
                         self.access={k:v for k,v in self.access.items() if v[0] is not stale}
                 room=Room(op=='practice',self.journal,d.get('weather') or 'Dry',op=='practice' and d.get('alone') is True)
-        saved=self.built(owner)
-        car=Car(name,2,owner,bool(d.get('external')),Assembly(saved));car.saved=saved
+        self.settle(owner)
+        saved,version=self.take(owner)
+        car=Car(name,2,owner,bool(d.get('external')),Assembly(saved));car.saved,car.version=saved,version
         if d.get('person') is True and not car.external:car.pilot=Pilot()
         def add(stamp):
             with self.lock:
@@ -1364,13 +1398,13 @@ class Arena:
             if worker is None:return add(time.monotonic())
         return worker.submit(add)
     def keep(self,room):
-        """Put cars back in their owners' garages as the race left them, unless the owner has changed the build since."""
+        """Put cars back in their owners' garages as the race left them, unless somebody has worked on the car there since."""
         while room.ended:
             a=room.ended[-1]
             if a.report:self.garage.driven(a.owner,a.report);a.report=None
             with self.garage.lock:
                 car=self.garage.car(a.owner)
-                if car.save()==a.saved:
+                if car.save()==a.saved and a.version in (None,self.garage.version(a.owner)):
                     saved_parts={**a.saved['parts'],**a.stored_tyres}
                     parked=dry_shod(a.assembly.save(),{'parts':saved_parts})
                     for corner in CORNERS:
@@ -1393,9 +1427,9 @@ class Arena:
         self.keep(room)
         fresh=Room(room.solo,self.journal,room.weather.kind if room.weather else 'Dry',room.alone)
         for team in teams:
-            saved=self.built(team.owner)
+            saved,version=self.take(team.owner)
             car=fresh.join(team.name,team.owner,team.external,Assembly(saved))
-            car.id,car.key,car.action_seq,car.saved=team.id,team.key,team.action_seq,saved
+            car.id,car.key,car.action_seq,car.saved,car.version=team.id,team.key,team.action_seq,saved,version
             if team.pilot:car.pilot=Pilot()
         # Keep the objects referenced by the worker, API sessions and queued
         # readers. Nothing from the previous physical world goes on the grid.
@@ -1414,7 +1448,7 @@ class Arena:
     def update(self,room):
         """Fit the latest garage work of every team before the start."""
         for a in room.cars:
-            saved=self.built(a.owner)
+            saved,a.version=self.take(a.owner)
             if saved!=a.saved:
                 a.assembly,a.saved=Assembly(saved),saved
                 a.build();room.place(a)
@@ -1556,5 +1590,5 @@ class Arena:
         return None
     def session(self,d):
         with self.lock:
-            if d.get('key') not in self.access:raise ValueError('Session unavailable')
+            if d.get('key') not in self.access:raise Gone('Session unavailable')
             return self.access[d['key']]

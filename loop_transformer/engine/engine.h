@@ -75,6 +75,7 @@ int car_measure(const double *spec,const double joints[][4],double *out);
    and at the end of dt, side wind (positive from the left), all m/s; 1 to stand on blocks instead of the springs; ride height front, rear in m.
    Returns the number of doubles, or -1 for bad arguments or a world with a road, which the belt cannot replace. */
 int car_tunnel(World*,int car,const double in[6],double dt,double *out);
+int car_air(World*,int car,double *out,int most); /* rows of 10: kind, holder, force, moment, pressure coefficient, open */
 /* The air around a shape on a grid, for the smoke. size: cells along x, y, z, all even; solid: (y*x_cells+x)*z_cells+z, 0 air, 1 body, 2.. the
    wheels; yaw: rad, positive when the wind comes from the left; wheel: centre and radius in cells, one row of four each; steps on the coarse
    grid, before reading and while reading; threads: 0 lets the machine decide. out: 5 fields of all cells: velocity over the speed of the

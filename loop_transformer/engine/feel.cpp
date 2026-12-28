@@ -7,7 +7,7 @@ struct FeelOut {
 #undef X
 };
 void Car::sense(double h){
- constexpr V seat{.36,-.05,-.25};      // from the centre of mass to the driver's hips, m: left, up, ahead (estimate)
+ const V seat=vec(setup->s.driver_pos)+V{0,-.206,-.057}-cg;      // the driver's hips, m: they lie that far below and behind the mass centre of a person who sits like this (tools/body/positions.json)
  auto& f=feel;const V v=body.velocity(body.R*seat);
  if(f.seen){
   const V a=transpose(body.R)*((v-f.last)*(1/h));f.seat[0].add(a.x,4,80,h);f.seat[1].add(a.y,4,80,h);f.seat[2].add(a.z,4,80,h);

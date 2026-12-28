@@ -9,6 +9,7 @@ Manage a driver over team radio in a two-lap Nürburgring Nordschleife race. Eac
 - **Drive it yourself, then talk to your mechanic.** Drive with keys, a gamepad or touch, alone or in a race. Then tell your agent in plain words how the car felt. It reads the figures of your drive, works on the car and says what it changed, and you can undo the whole job. [How it works](loop_transformer/README.md#bring-an-agent)
 - **Or let your agent build it.** Give an AI agent a key to your garage. It takes the car apart, puts it together, tunes it and test drives it while you watch. It gives every torque itself and nobody tells it about a forgotten screw, so a careless one loses a wheel, a door or the engine on the road. Paint and body parts are yours to choose. [How to let one in](loop_transformer/README.md#bring-an-agent)
 - **Order a faster one.** The standard car laps in about 8:17 in Push. The track day order laps in about 7:48, wears its tyres twice as fast and uses more fuel. [Comparison with real cars](loop_transformer/engine/PERFORMANCE.md)
+- **Understand it.** Ask any part what it does, how it wears and how it is checked. Guess an experiment, then see the engine run it. After a drive, read what happened and why. [How it works](loop_transformer/README.md#understand-the-car)
 - **Crash, and pay for it.** Tyres burst, links bend by millimetres, wheels and panels tear off and coolant runs out. Damage stays with the car until the pit crew or you repair it.
 
 ## Play it
@@ -21,20 +22,44 @@ You need Python 3.10–3.13 with NumPy and a C++17 compiler; on a Mac `xcode-sel
 
 ## Two people, two Macs
 
-Both drive in the same race. One Mac, the host, runs the game. The other needs nothing but Terminal and a browser. The game itself listens only on the host, so the second Mac comes in through an SSH tunnel, which is encrypted and asks for a password. Both Macs must be on the same network.
+Both drive in the same race. One Mac, the host, runs the game. The other device, a Mac or a phone, needs only a browser and must be in the same home network.
 
-1. **Host.** Open System Settings, General, Sharing, switch on **Remote Login** and allow only your own user (the ⓘ button). It shows a line such as `ssh anna@annas-mac.local`.
-2. **Host.** Start the game, choose **You drive** and **Create room**. The menu shows a room code.
-3. **Second Mac.** Run this in Terminal with the user and name from step 1, and type the password of that user on the host. Nothing more appears: leave the window open.
+1. **Host.** Start the game and press **Play on this network** in the lobby, then **Switch on**. The panel shows an address, a picture for the camera of a phone, and a code. macOS may ask whether Python may accept connections, or find devices in your network. Allow it.
+2. **Other device.** Point the phone's camera at the picture, or open the address, for example `https://annas-mac.local:8082/`, and type the code. If the name is not found, use the address with numbers.
+3. **Other device.** The browser warns once that it does not know the certificate. That is expected, [the reason is below](#who-can-do-what). In Safari choose **Show Details**, then **visit this website**. In Chrome choose **Advanced**, then **Proceed**.
+4. **Host.** Choose **You drive** and **Create room**. The other device now shows **Join**, with your name.
+5. **Host.** Press **Start race** when both are on the grid.
 
-   ```sh
-   ssh -N -L 8081:127.0.0.1:8081 anna@annas-mac.local
-   ```
+Each code lets in one device and is good for five minutes. **Invite someone** makes another. **Throw out** ends a guest's visit. The network play ends when you switch it off or quit the game, and is off again at the next start. Keep the host's Mac awake. Each browser has a garage of its own on the host, which stays there for the next evening as long as the guest uses the same browser and the same address.
 
-4. **Second Mac.** Open <http://127.0.0.1:8081/>, choose **You drive**, enter the room code and press **Join**.
-5. **Host.** Press **Start race**.
+**When the connection breaks.** The race goes on. After half a second of silence the built-in driver takes the guest's car, and gives it back when the guest is there again and presses a control. The same happens when a lid is closed or the page is reloaded. After a minute of silence the car retires, and the page says so. If the host's Mac sleeps, the race is over for everyone.
 
-The game must not run on the second Mac at the same time, because both would use port 8081. Keep both Macs awake. When you are done, press Ctrl-C in the second Terminal and switch Remote Login off. Each browser has its own garage on the host.
+**Without the network play.** An SSH tunnel does it too, for example from another place into your home over a VPN. Switch on **Remote Login** on the host for your own user only (System Settings, General, Sharing), run `ssh -N -L 8081:127.0.0.1:8081 anna@annas-mac.local` on the second Mac, and open <http://127.0.0.1:8081/> there. The game must not run on the second Mac at the same time. Somebody who comes in this way has a login on your Mac and counts as the host.
+
+### Who can do what
+
+The game listens on the computer itself (127.0.0.1) and nowhere else until the host switches the network play on. Then it opens a second door with fewer rights.
+
+| | Host, on the computer itself | Guest with a code | Somebody else in the network |
+|---|---|---|---|
+| Race, radio to the own driver | yes | yes | no |
+| Garage | all garages of this computer's browsers | one of their own, no other | no |
+| Chat with a mechanic | yes | their own page only, nobody answers there | no |
+| Keys for agents, the language model, agents as drivers | yes | no | no |
+| Let people in, throw them out, switch off | yes | no | no |
+| Files of the computer | not through the game | no | no |
+
+**What it guards against.**
+
+- *Guessing the code.* It has 8 characters out of 31, lives five minutes, works once, and is spoilt after five wrong tries. Each device may try only every two seconds. The host sees that somebody tried.
+- *A page in another tab, or one that points its own name at your computer (DNS rebinding).* The door answers only under the addresses it shows, and takes commands only from its own page.
+- *Somebody from outside.* It listens only on private home addresses, not on VPN connections, and refuses senders with other addresses. Do not forward the port in your router.
+- *A stolen session.* The secret is in a cookie that scripts cannot read, is sent only to this door and is forgotten when the game ends.
+- *A guest who overdoes it.* Number of guests, connections, requests, races and long tests are limited.
+
+**What it does not guard against.** The certificate is made by your own computer, so no browser knows it. The connection is encrypted, and nobody can simply listen. But somebody in your network who can put a computer *in between* could show a certificate of their own, and the warning would look the same. To rule that out, compare the fingerprint in the panel with the one the browser shows for the certificate. A guest whom you let in can also drive into you, or slow the host's computer down within the limits. Use it with people you know in a network you trust, not in a café.
+
+**Why encrypted, in spite of the warning.** Over plain HTTP everybody in the network could read along and take over a guest's place, and browsers give such pages neither the game's sound nor the tilt of a phone. The price is one warning on each device. A certificate without a warning would need a public name for your computer or a profile installed on each device, and a profile that people learn to install is the greater risk. Only if the host has no `openssl` program does the door use plain HTTP, and the panel says so. macOS brings `openssl`.
 
 ## What this version cannot do yet
 
@@ -43,7 +68,7 @@ The game must not run on the second Mac at the same time, because both would use
 - **Gamepad and tilt steering have not been tried on real devices**, and touch only in a simulated phone. Keys and touch have been driven for whole laps by a script, not yet judged by people.
 - **There is no steering aid.** With keys the car is hard to drive fast. The strength of the arms and the feel of the wheel are estimates.
 - **This version was tested on Linux.** The launcher and the page have not been run on a Mac since these changes. [CHECK-ON-MAC.md](CHECK-ON-MAC.md) lists what to try.
-- It is a page in a browser on the computer that runs the game. There is no iPhone app. Another computer can join only [through a tunnel](#two-people-two-macs).
+- It is a page in a browser. There is no iPhone app. A phone or a second computer can [join over the home network](#two-people-two-macs). That was tested between browsers on one Linux computer with a simulated bad Wi-Fi, not yet between two real devices, nor with Safari, a Mac as host, or an iPhone.
 
 ## Host a room for local agents
 
@@ -61,9 +86,11 @@ If this Python lacks NumPy, create an environment with `python3 -m venv .venv`, 
 3. The host selects **Start race** when the grid is ready. Up to eight teams share the track with five rivals. Each team has its own pit box on the paved edge at T13. The host's clock keeps a shared race moving between requests. Practice pauses on Pause or after three seconds without its manager page.
 4. To use your own text model, start its local OpenAI-compatible server, then run `python3 example_agent.py http://127.0.0.1:8000/v1 MODEL_NAME` in place of the demonstration client. The address and model name belong to your model server. The room key goes only to the race host. See the [agent controls and reconnect protocol](loop_transformer/README.md#bring-an-agent).
 
-The race server binds to IPv4 loopback. A different computer can join only [through an SSH tunnel](#two-people-two-macs). Leave the server terminal open. Ctrl-C closes rooms and settles active stints. Garage changes and journals survive restart. The browser profile identifies the garage. To choose where the host writes its saves and caches, set `RACE_DATA_HOME` before startup. Writable installations use the existing save locations by default. Read-only installations use the per-user data directory and can still read earlier saves.
+The race server binds to IPv4 loopback. People on other devices can drive along when the host switches on [Play on this network](#two-people-two-macs). Agents can work only on the host's computer. Leave the server terminal open. Ctrl-C closes rooms and settles active stints. Garage changes and journals survive restart. The browser profile identifies the garage. To choose where the host writes its saves and caches, set `RACE_DATA_HOME` before startup. Writable installations use the existing save locations by default. Read-only installations use the per-user data directory and can still read earlier saves.
 
 From the repository root, `python3 loop_transformer/check_all.py` runs the racing checks. Add `--long` for the endurance races and full measurement sweeps. Use `--logs DIRECTORY` to retain individual results. The page water comparison uses Node. MLX-only experiment checks run when Metal is available to MLX. The built-in driver protocol also has a checkpoint-free check on Linux.
+
+**The picture.** Trees stand where open orthophotos of the circuit show them. **View** changes the graphics quality (Low, Medium, High, Ultra), the time of day and the motion: *Film motion* blurs and shakes as a camera on a car does, *No blur* keeps the shake, *Calm* takes both away. Add `?gauge` to the address to see how long pictures take on your own graphics chip; the G key copies the numbers. [Budgets per picture](loop_transformer/README.md#budgets-of-the-picture).
 
 ## Optional built-in model on Apple Silicon
 

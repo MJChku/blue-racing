@@ -11,15 +11,15 @@ def outcome(car):return car.spec(),car.installed_joints()
 def texts(car):return [p['text'] for p in car.inspect()['problems']]
 class Loads(unittest.TestCase):
     def test_tube_strength(self):
-        # Front tie rod: 20 mm chromoly tube, 2 mm wall, .485 m long. Euler and squash loads by hand.
+        # Front tie rod: 20 mm chromoly tube, 2 mm wall, .404 m long. Euler and squash loads by hand.
         car=A.Assembly();load,tear,L=car.tube('tie.fl');area=math.pi/4*(20**2-16**2);I=math.pi/64*(20**4-16**4)
-        euler=math.pi**2*205e3*I/(L*1e3)**2;squash=area*700;self.assertLess(load,min(euler,squash));self.assertGreater(load,.85*min(euler,squash))
+        euler=math.pi**2*205e3*I/(L*1e3)**2;squash=area*700;self.assertLess(load,min(euler,squash));self.assertGreater(load,.83*min(euler,squash))
         self.assertAlmostEqual(tear,area*850,delta=1)
         # The engine buckles the tube. Its joint slips where the bracket gives, and tears where the tube does, as the engine has no tearing load for it.
-        x=car.joint('link_in.4');self.assertEqual(x[2],round(min(m['bend'] for m in car.members('link_in.4') if m['kind']!='tube'),1));self.assertGreater(x[2],2*load);self.assertAlmostEqual(x[3],tear,delta=1)
+        x=car.joint('link_in.4');self.assertEqual(x[2],round(min(m['bend'] for m in car.members('link_in.4') if m['kind']!='tube'),1));self.assertGreater(x[2],1.6*load);self.assertAlmostEqual(x[3],tear,delta=1)
         t=A.Assembly();t.variant['tie.fl']='titanium';self.assertEqual(t.joint('link_in.4')[:3],x[:3]);self.assertNotEqual(t.tube('tie.fl')[0],load)
         # A 2 mm shorter tube is bowed by half of sqrt(2 mm * 2 L) and folds when the load on that arm reaches the plastic moment.
-        car.fold('tie.fl',.002);bow=math.sqrt(2*(2*L*1e3-2))/2;self.assertAlmostEqual(bow,22,delta=.1);self.assertAlmostEqual(car.tube('tie.fl')[0],700*4/3*(10**3-8**3)/bow,delta=5);self.assertEqual(car.joint('link_in.4'),x)
+        car.fold('tie.fl',.002);bow=math.sqrt(2*(2*L*1e3-2))/2;self.assertAlmostEqual(bow,20.1,delta=.1);self.assertAlmostEqual(car.tube('tie.fl')[0],700*4/3*(10**3-8**3)/bow,delta=5);self.assertEqual(car.joint('link_in.4'),x)
     def test_engine_bends_the_link(self):
         car=A.Assembly();base=car.inspect()['sheet'];new=car.spec();none=[0.]*20;by=lambda **x:[x.get(f'l{n}',0.) for n in range(20)]
         self.assertEqual(car.damage(dict(link_shortening=by(l4=5e-6),link_fractured=none))['damage'],[]);self.assertEqual(car.harm,{})

@@ -63,7 +63,7 @@ def nearest(point):
     return sorted((i for i in PARTS if kind_of(i) in EXPOSED),key=lambda i:(round(far(i),3),i))
 def zone_point(z):
     """The corner of the body where the engine's hull zone z lies: bit 0 right, bit 1 rear, bit 2 high."""
-    return (-1.10 if z&1 else 1.10,.95 if z&4 else .35,-2.02 if z&2 else 2.33)
+    return (-geo.HALF_BODY if z&1 else geo.HALF_BODY,.95 if z&4 else .35,geo.TAIL if z&2 else geo.NOSE)
 
 class Damage:
     # ---------- records ----------

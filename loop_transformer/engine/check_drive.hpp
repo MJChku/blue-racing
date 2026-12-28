@@ -90,11 +90,11 @@ static void parked_beside_rail(const Spec& spec){
  int id=car_add(w.get(),reinterpret_cast<const double*>(&spec),32,8.55,0);
  check(id>=0,"parked car geometry");
  world_step(w.get(),.025);
- check(w->impact_window==0 && w->posts.empty(),"stationary clear wheel leaves normal grid step");
+ check(w->cars[id].impact_window==0 && w->posts.empty(),"stationary clear wheel leaves normal grid step");
  auto& c=w->cars[id];
  for(auto& corner:c.c)corner.b.v=-c.road.left*12;
  w->contacts(c);
- check(w->impact_window>0,"moving wheel refines before rail contact");
+ check(c.impact_window>0,"moving wheel refines before rail contact");
 }
 static void pose_for_rail(Car& c,Q q,V offset={},V velocity={}){
  const V centre=c.body.p;M R=basis(q);
@@ -186,6 +186,33 @@ static void rail_bracket_balance(const Spec& s,const double joints[][6],double k
  if(kmh==100)check(lost==0,"100 km/h glance retains engine supports");
  std::printf("%.0f km/h rail: applied total %.1f kN, highest bracket %.1f kN, %d mount separations\n",
              kmh,net_peak/1000,individual/1000,lost);
+}
+// One car hits the rail and another drives on out of reach: each does to the last bit what it does with the track to itself.
+static void crash_alone(const Spec& spec){
+ double track[101*5]{};for(int i=0;i<101;i++)track[i*5+1]=4.*i;
+ auto drive=[&](bool crasher,bool other,int ticks){
+  auto w=std::make_unique<World>();w->track=std::make_shared<Track>(track,101);
+  auto add=[&](double at,double off,double turn){
+   w->cars.emplace_back(std::make_shared<Build>(spec));auto& c=w->cars.back();c.id=int(w->cars.size())-1;
+   check(c.fit(),"geometry");c.settle();c.place(w->track->at(at),off,30);
+   const V centre=c.body.p;Q q=rotation({0,1,0},turn);M R=basis(q);
+   auto move=[&](Body& b){b.p=centre+R*(b.p-centre);b.v=R*b.v;b.q=q*b.q;b.sync();};
+   move(c.body);move(c.motor);for(auto& t:c.c)move(t.b);c.input[1]=.3;};
+  w->cars.reserve(2);
+  if(crasher)add(40,6.5,-.26);
+  if(other)add(240,0,0);
+  for(int i=0;i<ticks;i++)world_step(w.get(),.025);
+  return w;};
+ constexpr int ticks=24;auto both=drive(true,true,ticks),first=drive(true,false,ticks),second=drive(false,true,ticks);
+ auto same=[&](const Car& a,const Car& b,const char* what){State x{},y{};a.state(x,0);b.state(y,0);check(std::memcmp(&x,&y,sizeof x)==0,what);};
+ double crushed=0;for(double x:first->cars[0].crush)crushed+=x;
+ check(crushed>1000,"the car hit the rail");
+ same(both->cars[0],first->cars[0],"a crash does not depend on a car out of reach");
+ same(both->cars[1],second->cars[0],"a car out of reach of a crash drives on unchanged");
+ // Cars side by side share their steps, and so does one in reach of a wheel that has come off another.
+ auto& a=both->cars[0];auto& b=both->cars[1];check(!World::near(a,b),"out of reach");
+ Car close=b;V gap=a.body.p+V{3,0,0}-close.body.p;close.body.p+=gap;check(World::near(a,close)&&World::near(close,a),"in reach");
+ a.loose_wheels|=2;a.c[1].loose.p=b.body.p+V{2,0,0};check(World::near(a,b)&&World::near(b,a),"a loose wheel reaches the other car");
 }
 static void reverse_drive(Spec spec){
  // Probe an arbitrary tooth-count ratio with an unloaded output shaft.

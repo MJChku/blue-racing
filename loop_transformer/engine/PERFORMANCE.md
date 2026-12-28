@@ -2,19 +2,35 @@
 
 ## Lap times on the real road
 
-The road used to be 12 m wide everywhere. Since the change to the measured width (8.9 m on average) and to a driver with human reactions, these lap times are valid. **All other lap times on this page were measured on the 12 m road with a driver who felt every slide at once.** Accelerations, braking distances and skid pads do not depend on the road.
+These are for the narrow car (tracks 1.71 and 1.67 m, 2.00 m wide) on the real road, 8.9 m wide on average, with a driver who has human reactions. **All other lap times on this page were measured on a 12 m road with a driver who felt every slide at once, and all other numbers on this page with the first car, whose tracks were 1.97 m.**
 
 | | Standard | Track order | Qualifying order |
 |---|---:|---:|---:|
-| Ideal flying lap | 7:58.1 | 7:30.0 | 7:26.5 |
-| Driven flying lap, Push | 8:14.7 | 7:45.7 | 7:44.7 |
-| Driven flying lap, Balanced | 8:23.3 | 7:54.8 | 7:52.7 |
-| First lap of two from the rolling start, Push / Balanced | 8:16.7 / 8:23.9 | 7:48.5 / 7:56.2 | 7:46.5 / 7:53.2 |
-| Hottest rotor in two laps, °C | 647 | 539 | 768 |
-| Fuel for two laps in Push, L | 22.3 | 26.0 | 26.1 |
-| Two-lap runs finished, Push and Balanced, four driver forms | see below | 8 of 8 | 7 of 8 |
+| Ideal flying lap | 7:47.4 | 7:12.1 | 7:12.0 |
+| Driven flying lap, Push | 8:04.2 | 7:36.4 | 7:47.8 |
+| Driven flying lap, Balanced | 8:13.9 | 7:45.4 | 7:45.4 |
+| First lap of two from the rolling start, Push / Balanced | 8:05.9 / 8:15.0 | 7:35.7 / 7:45.1 | 7:36.5 / 7:45.4 |
+| Hottest rotor in two laps, °C | 670 | 555 | 788 |
+| Fuel for two laps in Push, L | 22.5 | 25.5 | 25.6 |
+| Two-lap runs finished, Push and Balanced, four driver forms | 8 of 8 | 8 of 8 | 8 of 8 |
 
-The ideal laps come from `check_performance.py score`, the flying laps from [ideal.py](../../loop_benchmark/ideal.py) with one driver form each, the rotor and the fuel from two driver forms. The standard car finished 16 of 16 one-lap races in Push and 16 of 16 in Balanced as the player's car. The ideal lap became 12.8 s longer for the standard car, because the narrow road leaves less room to straighten the bends. Even the ideal lap of the qualifying order is 37 s behind the record of the GT3 RS.
+The ideal laps come from `check_performance.py score`, the rest from [mechanic.py](../../loop_benchmark/mechanic.py), means of driver forms 1 to 4; the flying lap is the second one. In one of the qualifying car's four Push runs it left the road at Brünnchen and lost 40 s; the other three did the second lap in 7:37 to 7:38.
+
+**What the new body and the new air changed.** Standard car, ideal lap: 7:50.3 before, 7:47.4 with the new body and the settings of today (wing 4°, splitter 4 cm, rear perches 10 turns up). The new body with its lower wing has 12% less drag (0.594 against 0.675 m²) and 45% more downforce at 250 km/h, 20% of it in front. Setting wing, perches and rear springs again for this body took the track order from 7:26.9 to 7:12.1 and the qualifying order from 7:24.5 to 7:12.0.
+
+**What the driver changed.** The plan for a dry road stopped its search too early and asked for about 1 m/s too much in slow bends. Cars ran wide at the same metre of Breidscheid lap after lap. In 24 two-lap runs in Push (both fast orders, the standard car and ten random builds) that cost 5 cars and 28 trips off the road. Now it finds its answer and uses .96 of the learned grip in place of .93: 6 trips, no car lost by driving, and laps 1 to 2 s quicker for most cars. One random build with the smallest radiator and the biggest turbos boils its engine in the second lap.
+
+**What the narrow car changed**, with the body and the air of that time. Standard car, six driver forms, means of both laps in s:
+
+| | Balanced | Push |
+|---|---:|---:|
+| First car, 1.97 m tracks | 505.5 | 497.5 |
+| Drag 4.5% lower (0.707 to 0.675 m²) | −2.5 | −1.6 |
+| 10 cm more room for the racing line on each side | −1.0 | −0.7 |
+| Rest: grip, load transfer, chance | −0.1 | −1.0 |
+| Narrow car | 501.9 | 494.2 |
+
+The two effects were measured by giving the narrow car the old drag or the old line; the standard deviation of a mean is about 0.4 s. The right clearance under the panels changed nothing here (0.2 s at most). Per m/s² the narrow car moves 18% more load across: 322 N instead of 272 N. Its centre of gravity is .391 m high, so the static roll-over margin, half the track over that height, is 2.16 instead of 2.54. No published height of the centre of gravity of such a car was found to compare it with. The grip learned on the pads is 10.31 and 10.62 m/s² at 120 and 250 km/h, before 10.24 and 10.65.
 
 **The qualifying order has changed.** The search had found an open differential, stiff rear springs, slight toe-out at the rear and more brake force there, for a driver without any delay. A driver who feels the tail 0.16 s late crashed it in 7 of 8 two-lap runs, mostly at Breidscheid. It now has the differential, the rear springs, the brake balance and the tyre pressures of the track order and slight toe-in. Measured again with that order: 0–100 / 0–200 km/h in 3.67 / 8.20 s, with 2 s on both pedals 3.58 / 8.11 s, 362 km/h top speed, 100–0 / 200–0 in 31.0 / 117.8 m, 1.08 g learned on the slow pad, 1.229 g in the plan at 200 km/h and 1.207 g in the steering pulse there, 239 kg of downforce with 34.9 % at the front. The columns for the qualifying order below describe the old one.
 
@@ -32,11 +48,11 @@ The comparison starts with a complete standard garage car, its installed screws,
 | Tyres, front / rear | 265 / 305 mm, 20-inch rims, Medium all-round | 275/35 ZR20 / 335/30 ZR21, Michelin Cup 2 R on record lap | 225/35 R19 / 285/35 R20, Pirelli P Zero Trofeo R | The McLaren runs narrower tyres. Width, compound, load sensitivity and axle balance all matter. Our compound parameters are estimates. |
 | Wheelbase | 2,800 mm | 2,457 mm | 2,670 mm | At equal acceleration and CG height the longer game chassis transfers less load onto its driven axle. |
 | Distribution | 42.0% front / 58.0% rear, settled CG height 388 mm | Rear engine | Mid engine | The game figures come from the garage's part positions and corner scales. Matched, driver-on-board axle weights for the comparators were unavailable. |
-| Downforce at 200 km/h | 195 kg equivalent, 26.4% front | 409 kg, active front and rear aero | About 64 kg from 100 kg at 250 km/h, assuming square-law scaling | Fixed panels give the standard car 214 kg less downforce than the Porsche. Its 0.707 m² drag area and tall seventh favour straight speed. |
+| Downforce at 200 km/h | 327 kg equivalent with the new body and air (first car 195 kg, 26.4% front) | 409 kg, active front and rear aero | About 64 kg from 100 kg at 250 km/h, assuming square-law scaling | The standard car has 82 kg less than the Porsche. Its 0.594 m² drag area and tall seventh favour straight speed. The air law is not fitted to a measured car. |
 | Brakes | 380 / 360 mm vented iron, six / four piston, 64.7% nominal front torque at 300 °C | 408 / 380 mm iron, optional carbon ceramics | Carbon ceramics, factory 100–0 in 31 m | The standard stop is 4.85 m longer than the McLaren's. Balance, ABS, pedal response and tyres limit the isolated stop. Ducts, lining and rotor heat capacity matter over a lap. |
 | 0–100 / 0–200 | 4.17 / 10.91 s staged | 3.2 / 10.9 s, owner's comparison | 2.9 / 8.2 s | The launch is rear-adhesion and shift limited. The staged standard takes 6.74 s from 100 to 200, against 7.7 s from the supplied Porsche figures. |
 | Top speed | 317 km/h | 296 km/h | 328 km/h | The actual high-rpm torque curve, ratio and drag set the ceiling. |
-| Full 20.832 km lap | 7:58.1 ideal, 8:14.7 driven, on the measured road width | 6:49.328 record | No comparable full-course factory time used | Even the standard ideal is 69 s behind the Porsche. The driver costs a further 17 s. |
+| Full 20.832 km lap | 7:47.4 ideal, 8:04.2 driven, on the measured road width | 6:49.328 record | No comparable full-course factory time used | Even the standard ideal is 58 s behind the Porsche. The driver costs a further 17 s. |
 
 The GT2 RS with Manthey Performance Kit recorded 6:43.300 on the full course. Mission X is an electric concept with no equivalent production-car acceleration and lap data here. The reference figures come from Porsche's 2022 GT3 RS introduction and record releases, McLaren's 600LT technical specification and the owner's comparisons. Individual factory gear ratios, complete torque maps and measured tyre force surfaces were unavailable offline. [Porsche 911 GT3 RS](https://www.porsche.com/international/models/911/911-gt3-rs/911-gt3-rs/) · [McLaren 600LT](https://cars.mclaren.com/en/legacy/mclaren-600lt) · [Nürburgring official records](https://nuerburgring.de/info/nuerburgring/records)
 
@@ -90,7 +106,7 @@ The track order uses the 45/60 plated differential, the soft rear springs, 15° 
 
 One catalogue addition uses the existing pad carriers. Ferodo publishes a mean coefficient of 0.54 over 200–850 °C on iron for its DS3.12 lining. Cold bite and wear remain estimates. On the qualifying hardware vented iron with the old race pad gave 7:01.74 ideal, the new lining gave 7:01.97, and drilled iron with the old pad gave 7:01.58. The new lining is useful for hot bite. [Ferodo Racing DS3.12](https://www.ferodoracing.com/products/car-racing/racing-brake-pads/ds3-12/)
 
-The outright build still has only 58% of the GT3 RS's 200 km/h downforce and lacks its active front/rear aero, rear-axle steering and preselecting dual clutch. The garage offers softer rubber but supplies estimated material curves, without measured Cup 2 R, Trofeo R or racing slick force, camber and temperature sweeps. The lower front pressure of the outright setup helps the simulated pad and leaves less inflation margin for a kerb. No tyre manufacturer data support treating this as a real fitment or pressure recommendation. Installed width, rear bias and wheelbase belong to the chassis. Neither vehicle's published performance supplies a unique inverse solution for those tyre properties.
+The outright build of the first car had only 58% of the GT3 RS's 200 km/h downforce and lacks its active front/rear aero, rear-axle steering and preselecting dual clutch. The garage offers softer rubber but supplies estimated material curves, without measured Cup 2 R, Trofeo R or racing slick force, camber and temperature sweeps. The lower front pressure of the outright setup helps the simulated pad and leaves less inflation margin for a kerb. No tyre manufacturer data support treating this as a real fitment or pressure recommendation. Installed width, rear bias and wheelbase belong to the chassis. Neither vehicle's published performance supplies a unique inverse solution for those tyre properties.
 
 | Two consecutive dry laps, 41.664 km | Original standard, Push | Corrected standard, Push | Track order, Push | Qualifying order, Balanced |
 |---|---:|---:|---:|---:|

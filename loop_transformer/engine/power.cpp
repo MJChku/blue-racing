@@ -233,40 +233,129 @@ void Car::drivetrain(double h){
  body.impulse({},reaction*h);
  crank.advance(h);output.advance(h);
 }
+// Velocity of the air against a point of the car, in the axes of the body. Every piece meets the same twist of the body and the wake of the car ahead.
+void Car::meet_air(){const M local=transpose(body.R);air_flow=local*(body.v-wind);air_spin=local*body.w;}
+// Air against a place on the body that moves by `relative` against it. meet_air() takes the motion of the body for it.
+V Car::air_at(V arm,V relative)const{
+ V u=-(air_flow+cross(air_spin,arm)+relative);
+ const double high=clip(.5+.5*arm.z/setup->hull.half.z,0.,1.);
+ u.z+=wake_rear+high*(wake_front-wake_rear)-side_stream;u.x+=buffet;return u;
+}
+Panel Car::stand(const Piece& p,const Stance& at)const{
+ const V centre=vec(setup->s.aero_pos+3*p.holder);Panel q=p.panel;
+ q.at=centre+at.turn*(q.at-centre)+at.shift;q.out=at.turn*q.out;q.ahead=at.turn*q.ahead;return q;
+}
+// How much of its place a part leaves open that has lifted out of it, from the mean width of the gap along its edges, and the side the gap looks to.
+double Car::open_share(const Piece& p,const Stance& at,V& gap)const{
+ const Panel q=stand(p,at);const V across=cross(p.panel.ahead,p.panel.out);double sum=0;gap={};
+ for(int k=0;k<4;k++){
+  const V dir=k<2?p.panel.ahead*(k?-1.:1.):across*(k==2?-1.:1.),turned=k<2?q.ahead*(k?-1.:1.):cross(q.ahead,q.out)*(k==2?-1.:1.);
+  const double reach=.5*(k<2?p.panel.chord:p.panel.span),off=std::abs(dot(q.at+turned*reach-p.panel.at-dir*reach,p.panel.out));
+  sum+=off/4;gap+=dir*off;}
+ return std::min(1.,2*(p.panel.span+p.panel.chord)*sum/p.panel.area());
+}
+// Air on one piece of the car. Everything that is fitted, loose, open or bent goes through here. `inner`: pressure behind the skin.
+AirLoad Car::panel_load(const Piece& p,const Stance& at,double inner,double* open,double beside)const{
+ V gap{};const bool moved=norm(at.shift)>0 || at.turn.x.x<1 || at.turn.y.y<1;const double share=moved && p.kind==Piece::skin?open_share(p,at,gap):0;
+ if(open)*open=share;
+ const Panel q=moved?stand(p,at):p.panel;const V centre=vec(setup->s.aero_pos+3*p.holder);
+ V u=air_at(q.at-cg,at.velocity+cross(at.spin,q.at-centre));
+ if(p.kind==Piece::free || p.kind==Piece::skirt)return free_panel(q,p.kind==Piece::free?p.stream*u*p.share:u,AIR);
+ const double speed=norm(u);if(speed<.1)return {};
+ return panel_air(q,u,AIR,inner,.5*AIR*speed*speed*(skin_pressure(setup->shape,q.out,u/speed,p.stream*u/speed)+beside),share);
+}
+// The gap under the car: pressure under every piece that faces the ground, by its clearance to the surface that lies under its two ends.
+void Car::under(double* pressure){
+ const auto& all=setup->pieces;Gap gap[Channel::most];double outer[Channel::most];int at[Channel::most],n=0;double q=0;
+ auto clear=[&](V arm){const V place=body.point(arm);return std::max(.004,(place.y-bed(road,place))*road.normal.y);};
+ bool before=false;                      // where a cover ends next to bare metal, its edge stands in the stream
+ for(int i=0;i<int(all.size()) && n<Channel::most;i++)if(all[i].kind==Piece::ground){
+  const auto& p=all[i].panel;const V half=p.ahead*(.5*p.chord);const double front=clear(p.at+half-cg),back=clear(p.at-half-cg);
+  // Without its smooth cover the car shows tubes and pans to the ground: they lie higher and rub ten times as much.
+  const bool bare=all[i].open>.5 || (all[i].holder && !alive(*this,J_aero+setup->panel_joint[all[i].holder]));
+  const double up=bare?.05:0,own=.5*(front+back)+up;double side=0,lip=0;
+  for(int s=-1;s<2;s+=2){double shut=0,left=own;
+   if(!bare)for(const auto& k:all)if(k.kind==Piece::skirt && k.panel.at.x*s>0 && alive(*this,J_aero+setup->panel_joint[k.holder])){
+    const double z=std::min(p.at.z+.5*p.chord,k.panel.at.z+.5*k.panel.chord)-std::max(p.at.z-.5*p.chord,k.panel.at.z-.5*k.panel.chord);
+    shut=clip(z/p.chord,0.,1.);left=std::min(own,clear(k.panel.at-V{0,.5*k.panel.span,0}-cg));lip+=.5*shut*k.extra;}
+   side+=.5*(own+shut*(left-own)+all[i].share);}
+  const V past=all[i].stream*V{0,0,-1};outer[n]=1-dot(past,past);
+  gap[n]={front+up,back+up,p.chord,p.span,side,lip,.008*(1+9*bare)*(1+3*p.rough),all[i].share>0?BASE_PRESSURE-outer[n]:0,std::max(1,int(all[i].extra)),!bare && n==0,bare!=before};before=bare;at[n++]=i;}
+ if(!n)return;
+ const V u=air_at(-cg+all[at[n/2]].panel.at,{});q=.5*AIR*u.z*u.z;
+ if(-u.z<2){for(int k=0;k<n;k++)pressure[at[k]]=q*BASE_PRESSURE;return;}
+ double p[Channel::most];channel.solve(gap,n,p);for(int k=0;k<n;k++)pressure[at[k]]=q*std::max(-4.,p[k]+outer[k]);
+}
 void Car::aero(double h){
- auto& s=setup->s;int count=int(clip(s.aero_n[0],0,16));
- for(int i=0;i<count;i++)if(!alive(*this,J_aero+setup->panel_joint[i]))detach_panel(i);
- // All panels see the same incident body twist. Sum their simultaneous forces about the current mass centre.
- surface_basis=body.R;M local=transpose(body.R);V vel=local*(body.v-wind),omega=local*body.w,total{},moment{};
- for(int i=0;i<count;i++){
-  if(!alive(*this,J_aero+setup->panel_joint[i]))continue;
-  V arm=vec(s.aero_pos+3*i)-cg,relative{};
-  if(joints[J_aero+setup->panel_joint[i]].play>0){
-   arm+=panel_seat[i].position;relative=panel_seat[i].velocity;
-  }
-  V air=vel+cross(omega,arm)+relative;
-  double incident=air.z+side_stream;
-  double q=dynamic_pressure(1.20,incident-wake),lift=s.aero_lift[i];
-  double q_lift=q;
-  if(wake>0){double fraction=clip(.5+.5*arm.z/setup->hull.half.z,0.,1.);
-   q_lift=dynamic_pressure(1.20,incident-(wake_rear+fraction*(wake_front-wake_rear)));}
-
-  if(s.aero_ground[i]!=0 && lift!=0){
-   double ground=road.p.y;
-   if(road.bank!=0){int material;ground=terrain(road,body.point(arm),material,false);}
-   double height=std::max(.015,body.p.y+dot(local.y,arm)-ground);
-   lift*=1+s.aero_ground[i]*(1-ground_effect_factor(height,1.5));
-  }
-  auto f=fluid_forces(q,1,s.aero_drag[i],lift);
-  V force={-std::copysign(dynamic_pressure(1.20,air.x)*s.aero_side[i],air.x),-q_lift*lift,-std::copysign(f.drag,incident-wake)};
-  // Small-yaw normal force from the lateral component of incident momentum.
-  if(buffet!=0)force.x+=.5*1.2*s.aero_side[i]*std::max(0.,incident-wake)*buffet;
-  surface_force[i]=force;
-  V transmitted=aero_reaction(i,force,h);total+=transmitted;moment+=cross(arm,transmitted);
+ const auto& s=setup->s;const auto& all=setup->pieces;const int count=int(clip(s.aero_n[0],0,16)),n=int(all.size());
+ bool held[16]{};for(int i=0;i<count;i++){held[i]=alive(*this,J_aero+setup->panel_joint[i]);if(!held[i])detach_panel(i);}
+ surface_basis=body.R;meet_air();Stance stance[16];
+ for(int i=0;i<count;i++){surface_force[i]=surface_pull[i]={};surface_lever[i]=0;
+  if(held[i] && joints[J_aero+setup->panel_joint[i]].play>0){stance[i].shift=panel_seat[i].position;stance[i].velocity=panel_seat[i].velocity;}}
+ double outside[80]{},open[80]{},hole[80]{};under(outside);
+ V moment[16]{};
+ // Openings let the outer pressure into the body. Closed, it only has its seams: a little at the nose, more at the back (estimates).
+ const V front=air_at({0,0,setup->hull.half.z},{});const double q=.5*AIR*dot(front,front);
+ Opening ways[84]{{.02,.5*q},{.06,BASE_PRESSURE*q}};int way=2;double inner=-.13*q;
+ for(int i=0;i<n;i++)if(all[i].kind==Piece::skin && all[i].share>0){
+  V gap{};const auto& p=all[i];const bool off=p.holder && !held[p.holder];
+  hole[i]=0;const double share=off?1:norm(stance[p.holder].shift)>0?open_share(p,stance[p.holder],gap):0;open[i]=share+(1-share)*p.open;
+  if(open[i]>0){const V u=air_at(p.panel.at-cg,{});const double speed=std::max(.1,norm(u)),wide=norm(gap);
+   // A gap looks to the side that has lifted; a missing panel leaves a hole that looks out.
+   hole[i]=.5*AIR*speed*speed*skin_pressure(setup->shape,wide>1e-9 && share<1?unit(gap+p.panel.out*(wide*share)):p.panel.out,u/speed,p.stream*u/speed,false);
+   ways[way++]={open[i]*p.panel.area(),hole[i]};}}
+ if(way>2)inner=inner_pressure(ways,way);
+ inner_air=inner;V body_force{},body_moment{};double lever=0;
+ auto onto=[&](V arm,const AirLoad& f){body_force+=f.force;body_moment+=cross(arm,f.force)+f.moment;lever-=f.force.y*(arm+cg).z;};
+ // First what stands free in the stream: its circulation changes the pressure on the skin near it.
+ AirLoad single[80];
+ for(int i=0;i<n;i++)if(all[i].kind==Piece::free || all[i].kind==Piece::skirt){
+  const auto& p=all[i];const int k=p.holder;bound[i]=0;if(k && !held[k])continue;
+  if(p.flap_holder>=0 && !held[p.flap_holder]){Piece bare=p;bare.panel.flap=0;single[i]=panel_load(bare,stance[k],0);}
+  else single[i]=panel_load(p,stance[k],0);
+  if(p.kind==Piece::free)bound[i]=circulation(p.panel,single[i].force,air_at(p.panel.at-cg,{}),AIR);
  }
- total.x+=side_force; aero_force=total;aero_moment=moment;body.impulse(body.R*(total*h),body.R*(moment*h));
+ double beside[80]{};for(const auto& r:setup->reach)beside[r.to]+=r.gain*bound[r.from];
+ for(int i=0;i<n;i++){
+  const auto& p=all[i];const int k=p.holder;const V arm=p.panel.at-cg;const bool off=k && !held[k];
+  if(p.kind==Piece::skin && open[i]>0){
+   // Where air flows out, the inner pressure is missing on the hole; where it flows in, it strikes what lies behind with the pressure from outside.
+   // The stream over the hole rolls into it.
+   const V u=air_at(arm,{}),flat=u-p.panel.out*dot(u,p.panel.out),f=(p.panel.out*(-std::max(inner,hole[i]))+flat*(.5*AIR*norm(u)*HOLLOW))*(open[i]*p.panel.area());
+   onto(arm,{f,{}});}
+  AirLoad load;V pull{};
+  if(p.kind==Piece::ground){
+   // Where the cover is missing the pressure reaches the pans and the tub behind it.
+   const auto f=skin_panel(p.panel,air_at(arm,{}),AIR,0,outside[i]);
+   if(off || p.open>.5){onto(arm,f);continue;}
+   load=f;pull=p.panel.out*(inner*p.panel.area());
+  }else if(p.kind==Piece::duct){
+   if(off)continue;
+   const V u=air_at(arm,{});const double here=.5*AIR*dot(u,u),speed=std::max(.1,norm(u));
+   load.force=passage(p.panel.area()*p.share,p.extra,p.panel.out,u,AIR,.8*here,here*skin_pressure(setup->shape,p.panel.out,u/speed,p.stream*u/speed));
+  }else{
+   if(off)continue;
+   load=p.kind==Piece::skin?panel_load(p,stance[k],inner,nullptr,beside[i]):single[i];
+   if(p.kind==Piece::skin){const double left=1-p.open;pull=p.panel.out*(inner*p.panel.area()*left*(1-(open[i]-p.open)/std::max(1e-9,1-p.open)));load.force=load.force*left-pull;load.moment=load.moment*left;}
+  }
+  const V at=arm+(k?stance[k].shift:V{});
+  if(!k){onto(at,load);continue;}
+  surface_force[k]+=load.force;surface_pull[k]+=pull;surface_lever[k]-=load.force.y*p.panel.at.z;moment[k]+=cross(at,load.force)+load.moment;
+ }
+ surface_force[0]=body_force;moment[0]=body_moment;
+ V total=body_force,turning=body_moment;surface_lever[0]=lever;
+ for(int k=1;k<count;k++)if(held[k]){
+  const V f=surface_force[k],passed=aero_reaction(k,f,surface_pull[k],h);
+  if(!alive(*this,J_aero+setup->panel_joint[k])){surface_lever[k]=0;continue;}
+  total+=passed;turning+=moment[k]+cross(vec(s.aero_pos+3*k)-cg,passed-f);
+ }
+ total.x+=side_force;aero_force=total;aero_moment=turning;body.impulse(body.R*(total*h),body.R*(turning*h));
 }
 
+// Drag over dynamic pressure, m2: what the air behind the car has lost.
+double Car::drag_area()const{
+ const double along=dot(body.v-wind,body.R.z),q=.5*AIR*along*along;return along>5 && aero_force.z!=0?std::max(0.,-aero_force.z/q):.6;
+}
 // Representative fastening direction of each assembly surface (outward from the support).
 static constexpr V panel_axes[]={{0,1,0},{0,-1,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,-1,0},{1,0,0},
  {0,0,-1},{1,0,0},{-1,0,0},{0,1,0},{0,1,0},{0,0,1},{0,0,1},{1,0,0}};
@@ -274,24 +363,24 @@ bool Car::panel_reaction(int i,V force){
  int j=setup->panel_joint[i];double axial=dot(force,panel_axes[j]);
  bool held=joints[J_aero+j].resultant(axial,dot(force,force));if(!held)aero_age=0;return held;
 }
-// The stream sucks at a loose cover and shakes it. The air inside the shell pushes back on the shell, so only the fastening feels this. Eddies as long
-// as the cover pass at a Strouhal number of .2; they carry three tenths of the suction, half of that sideways (estimates).
-V Car::flutter(int i,double h){
- const double speed=std::max(0.,dot(body.v,body.R.z)),pull=dynamic_pressure(1.20,speed)*setup->s.panel_pull[i];
+// The stream shakes a loose cover. Eddies as long as the cover pass at a Strouhal number of .2; they carry three tenths of the pressure, half of that
+// sideways (estimates). The air inside the shell pushes back on the shell, so only the fastening feels this.
+V Car::flutter(int i,V pull,double h){
+ const double speed=std::max(0.,dot(body.v,body.R.z));
  double& phase=panel_phase[i];phase=std::remainder(phase+2*pi*.2*speed/1.*h,2*pi);
- const V axis=panel_axes[setup->panel_joint[i]],side=std::abs(axis.x)>.5?V{0,0,1}:V{1,0,0};const double eddy=.3*std::sin(phase);
- return axis*(pull*(1+eddy))+side*(pull*.5*eddy);
+ const V axis=panel_axes[setup->panel_joint[i]],side=std::abs(axis.x)>.5?V{0,0,1}:V{1,0,0};const double eddy=.3*std::sin(phase),load=norm(pull);
+ return pull+axis*(load*eddy)+side*(load*.5*eddy);
 }
-V Car::aero_reaction(int i,V force,double h){
+V Car::aero_reaction(int i,V force,V pull,double h){
  const auto& s=setup->s;auto& joint=joints[J_aero+setup->panel_joint[i]];
  if(joint.play>0 && s.aero_mass[i]>0){
   auto& seat=panel_seat[i];V before=seat.velocity;
   V axis=panel_axes[setup->panel_joint[i]];
-  const V pull=s.panel_pull[i]>0?flutter(i,h):V{},felt=force+pull;
-  seat.advance(joint,felt-axis*dot(felt,axis),s.aero_mass[i],h);
+  const V all=flutter(i,force+pull,h),extra=all-force;
+  seat.advance(joint,all-axis*dot(all,axis),s.aero_mass[i],h);
   force=force-(seat.velocity-before)*(s.aero_mass[i]/h);
-  return panel_reaction(i,force+pull)?force:V{};}
- return panel_reaction(i,force)?force:V{};
+  return panel_reaction(i,force+extra)?force:V{};}
+ return panel_reaction(i,force+pull)?force:V{};
 }
 
 // A valve that has left its cam meets the piston and stays bent; one that is held off its seat burns away. Either way its cylinder no longer

@@ -137,6 +137,16 @@ double terrain(const Road& r,V p,int& surface,bool flat){
  if(surface==2)return height-.024+.006*roughness_sine(s*1.8+off);
  return height+.0009*roughness_sine(1.31*s+.3*off)+.00045*roughness_sine(3.64*s-.7*off);
 }
+// The surface under a panel: slope, vertical curvature, crown, crossfall and kerb. A panel is far larger than the fine texture, which averages out.
+double bed(const Road& r,V p){
+ V delta=p-r.p;const double u=dot(delta,r.ahead),right=-dot(delta,r.left);
+ double height=r.profile?profile_height(r,u):r.p.y+u*r.slope;
+ if(!r.course)return height;
+ height+=camber_height(r,u,right);
+ const double off=std::abs(right),half=r.half+u*r.half_grade,past=off-half;
+ if(r.kerb && past>=edges[0] && past<edges[4]){double k;return height+kerb_profile(past,k);}
+ return height+(past<=0?.035*(1-off*off/(half*half)):-.04);
+}
 double patch_height(const Road& r,V p,V dx,V dz,int& surface,bool plate){
  surface=0;if(plate)return 0;
  V offset=p-r.p;

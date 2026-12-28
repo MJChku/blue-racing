@@ -81,18 +81,23 @@ def checks(long, memory):
     yield 'crash', 2, 3+pool_helpers, ['check_all.py','--bench','2','crash']
     yield 'pitstop', 1, 1, ['check_all.py','--bench','1','pitstop']
     yield 'live driver protocol', 1, 1, ['test_agent_races.py',transport,'--session']
+    yield 'play on this network', 1, 1, ['test_lan.py']
+    yield 'a drive that was left', 1, 1, ['test_left.py']
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
     for file in ('test_assembly','test_internals','test_careless','test_shells','test_garage_agent','test_human','test_damage','test_private_weights','test_seams'):
         yield file, 1, 1, [file+'.py']
+    yield 'explanations and experiments', 1, 2, ['test_learn.py']
     yield 'wind tunnel', 1, 2, ['test_tunnel.py','Balance','Joints','Sweeps','Agent']
     yield 'air around the car', 2, 2, ['test_tunnel.py','Flow']
     yield 'air grid', 8, 6, ['test_tunnel.py','Grid']
     if shutil.which('node'):
         yield 'visible puddles', 1, 2, ['../loop_benchmark/puddles.py']
         yield 'lettering', 1, 2, ['../loop_benchmark/lettering.py']
+        yield 'forest', 1, 2, ['../loop_benchmark/forest.py']
         yield 'hands to wheels', 2, 3, ['../loop_benchmark/person.py']
+        yield 'workshop and hands', 1, 2, ['test_shop.py']
     else:
-        print('SKIP visible puddles, lettering and hands to wheels (optional Node.js unavailable)', flush=True)
+        print('SKIP visible puddles, lettering, forest, hands to wheels and the workshop (optional Node.js unavailable)', flush=True)
     for file in ('rail','dynamics','bump'):
         yield file, 1, 1, ['check_all.py','--bench','1',file]
     for name in ('chat','chat_weights','color_head','compose','definitions','direct','inheritance','layout','loop'):

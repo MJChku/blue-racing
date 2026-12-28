@@ -3,6 +3,7 @@
 X(mass,1) X(com,3) X(inertia,6) /* xx yy zz xy yz zx about com */
 X(fuel,1) X(tank_pos,3) X(driver_mass,1) X(driver_pos,3)
 X(hull,6) /* min xyz, max xyz of the body */
+X(outline,30) /* its left half seen from above at the height of a rail: 15 points x, z from nose to tail */
 X(torsion,1) /* chassis twist stiffness, N m/rad */
 /* corners: design hard points at ride height. links: lower front, lower rear, upper front, upper rear, tie rod */
 X(link_in,60) X(link_out,60) /* [corner][link][xyz]; out is on the upright */
@@ -24,8 +25,12 @@ X(rack_per_rad,1) X(rack_max,1) X(rack_offset,1) X(rack_rate,1) X(steer_stiffnes
 X(tyre_radius,4) X(tyre_width,4) X(tyre_mu,4) X(tyre_load_sens,4) X(tyre_cornering,4) X(tyre_long,4)
 X(tyre_pressure,4) /* gauge Pa at 293.15 K */ X(tyre_carcass_rate,4) X(tyre_temp_best,4) X(tyre_temp_width,4) X(tyre_temp,4) X(tyre_wear_rate,4) X(tyre_tread,4) /* m */
 X(tyre_gas_mass,4) /* kg */ X(tyre_balance,4) /* kg m */ X(tyre_burst,4)
-/* aero: up to 16 surfaces */
-X(aero_n,1) X(aero_pos,48) X(aero_lift,16) X(aero_drag,16) X(aero_side,16) X(aero_ground,16) X(aero_joint,16) X(aero_mass,16)
+/* What the wind can take away: up to 16 parts with their mass centre, their joint `aero.N` and their mass. */
+X(aero_n,1) X(aero_pos,48) X(aero_joint,16) X(aero_mass,16)
+/* Geometry that meets the air, up to 80 pieces of 23 numbers: kind (0 free, 1 skin, 2 facing the ground, 3 passage, 4 skirt), which of the 16 parts holds it,
+   centre xyz, direction out xyz, direction ahead xyz, span, chord, thickness m, camber, rough 0-1, round 0-1, height of end plates m,
+   height of the flap m, which part holds the flap (plus one), what the kind needs (2 fins, 3 loss, 4 depth of its lip m), share of the speed of the stream, share open 0-1 */
+X(air_n,1) X(air,1840)
 /* engine */
 X(torque_rpm,16) X(torque_nm,16) /* full throttle at reference boost */
 X(boost_ref,1) X(boost_max,1) X(boost_time,1) X(boost_rpm,1)
@@ -67,7 +72,6 @@ OPTIONAL(rod_open_rpm,8) OPTIONAL(rod_break_rpm,8) /* crank speed at which a rod
 OPTIONAL(bearing_wear,130) /* share of the overlay lost per second at full load: oil at 110 and 150 C, bearings main 1-5 and rod 1-8, 1000 to 9000 rpm by 2000 */
 OPTIONAL(bearing_dry,5) /* the same for any bearing once the oil is gone, by speed */
 OPTIONAL(seal_n,1) OPTIONAL(seals,168) /* up to 24 seals with slack screws: fluid (0 oil under pressure, 1 oil at rest, 2 coolant, 3 fuel, 4-7 brake FL FR RL RR, 8 gear oil), clamp N, area and contact m2, perimeter m, factor, gap m */
-OPTIONAL(panel_pull,16) /* m2: local suction times area that only the fastening of a surface feels */
 OPTIONAL(steer_ratio,1) OPTIONAL(steer_assist,1) /* turns of the steering wheel per unit of steering; what the motor adds to each N m of the column */
 #ifdef SPEC_LOCAL_OPTIONAL
 #undef SPEC_LOCAL_OPTIONAL
