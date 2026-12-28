@@ -1,0 +1,3 @@
+/* A thread that sets something and is held by the screw `lock`: the joint whose slides work on it, its size in m, the share of the joint's load on it, and the turns
+   after which it has left its thread (then what it belongs to falls out). */
+X(lock,1) X(joint,1) X(diameter,1) X(pitch,1) X(share,1) X(room,1)

@@ -77,8 +77,9 @@ def dock(room,a):
     curvature=bend[index(a.s+sight)]+2*((target-a.y)*math.cos(heading)-sight*math.sin(heading))/(sight*sight)
     wheel=max(-.65,min(.65,math.atan(2.8*curvature)))
     gas,brake=a.driver.pedals(a,speed,index(a.s))
-    if leaving and offset>15 and not any(b is not a and not b.gone and b.stop and
-            b.stop['state']!='called' and -5<(b.s-a.s+LENGTH/2)%LENGTH-LENGTH/2<55 for b in room.cars):
+    # Nobody races past the others while they come in, are worked on or pull out of their boxes.
+    if leaving and offset>15 and not any(b is not a and not b.gone and (b.stop and
+            b.stop['state']!='called' or b.exit_station is not None) and -5<(b.s-a.s+LENGTH/2)%LENGTH-LENGTH/2<55 for b in room.cars):
         a.exit_station=None;a.swing=a.y-line[index(a.s)]
     a.driver.gear=0
     return wheel,gas,brake

@@ -5,17 +5,16 @@ same laws. The belt is flat; what a real road does to the ground effect is in en
 `flow` computes the air around the drawn shape on a coarse grid (physics/lattice.cpp). It is for looking at, and no force is taken from it.
 Reads JSON and answers with JSON. garage.py runs it in a process of its own.
 """
-import base64,gzip,json,math,sys
+import base64,copy,gzip,json,math,sys
 import numpy as np
-from engine import World,JOINTS,air_flow
-from assembly import Assembly,CLAMP,JOINED,PARTS
+from engine import World,air_flow
+from assembly import Assembly,CLAMP,JOINED,PARTS,SCREWS
 AIR=1.2                                   # kg/m3, as in Car::aero
 FASTEST,MOST_YAW=350.,20.                 # km/h and degrees
 HEIGHTS=(15.,120.)                        # mm, the reach of the blocks
 TICK,RAMP,SETTLE,READ=.1,4.,1.5,.3       # s between two looks at the screws, m/s gained per second, s until the springs rest, s of reading
 SURFACES=[('Body',(0,)),('Splitter',(1,)),('Dive planes',(2,3)),('Front vents',(4,)),('Floor',(5,)),('Diffuser',(6,)),('Rear wing',(7,)),('Gurney flap',(8,)),('Side skirts',(9,10)),('Nose',(11,)),('Tail',(12,)),('Doors',(13,14)),('Mirrors',(15,))]
 SWEEPS=dict(speed=(80,120,160,200,240,280,320),yaw=(0,2.5,5,7.5,10,12.5,15),height=(20,30,40,50,60,70,80,90))
-SHAFT=JOINTS['shaft']
 
 class Stand:
     """A car on the balance."""
@@ -26,29 +25,26 @@ class Stand:
         self.world=World()
         try:self.i=self.world.car_add(self.spec)
         except ValueError as e:raise ValueError(f'The car cannot stand in the tunnel: {e}') from None
-        self.state={}
-        for j,x in joints.items():self.state[j]=x;self.world.car_joint(self.i,j,x)
+        for j,x in joints.items():self.world.car_joint(self.i,j,x)
         for k in range(4):self.world.car_joint(self.i,('shaft',k),[0.]*4)        # the belt turns the wheels, not the engine
+        self.car.board(self.world,self.i)
         self.world.car_joint_feedback(self.i)
-        self.speed=0.;self.gone=[];self.on=[any(self.car.on[p] for p,_ in JOINED.get(f'aero.{q}',())) for q in range(16)]      # what the owner fitted, held or not
+        self.speed=0.;self.gone=[];self.had=dict(self.car.on);self.on=[any(self.car.on[p] for p,_ in JOINED.get(f'aero.{q}',())) for q in range(16)]      # what the owner fitted, held or not
         self.still=self.blow(0.,1.)
     def copy(self):
-        o=object.__new__(Stand);o.__dict__.update(self.__dict__,world=self.world.world_copy(),car=Assembly(self.car.save()),state=dict(self.state),gone=list(self.gone));return o
+        o=object.__new__(Stand);o.__dict__.update(self.__dict__,world=self.world.world_copy(),car=copy.deepcopy(self.car),gone=list(self.gone));return o
     def blow(self,end,seconds,yaw=0.,heights=None):
         """Bring the air to `end` m/s in this time. The screws are looked after every TICK, as in a race. Returns the last reading."""
         n=max(1,round(seconds/TICK));start=self.speed;turn=math.radians(yaw)
         for k in range(n):
             a,b=(start+(end-start)*q/n for q in (k,k+1))
             r=self.world.car_tunnel(self.i,a*math.cos(turn),seconds/n,end=b*math.cos(turn),side=b*math.sin(turn),heights=heights)
-            loads=self.world.car_joint_feedback(self.i);loads[SHAFT]=0.
             on=[x>.5 for x in r['panel_on']]
             for name,l in SURFACES:
                 lost=[q for q in l if self.on[q] and not on[q]]
-                if lost:self.gone.append(dict(name=name,kmh=round(b*3.6),parts=sorted({p for q in lost for p,_ in JOINED[f'aero.{q}'] if self.car.on[p]})))
+                if lost:self.gone.append(dict(name=name,kmh=round(b*3.6),parts=sorted({p for q in lost for p,_ in JOINED[f'aero.{q}'] if self.had[p]})))
             self.on=[x and y for x,y in zip(self.on,on)]
-            for j,x in self.car.wear(loads,seconds/n).items():
-                x=self.car.installed_joint(j,x)
-                if x!=self.state.get(j):self.state[j]=x;self.world.car_joint(self.i,j,x)
+            self.car.take(self.world,self.i)
         self.speed=end;return r
     def measure(self,speed,yaw=0.,heights=None):
         """Bring the air to this speed, wait until the car rests, and read the balance."""

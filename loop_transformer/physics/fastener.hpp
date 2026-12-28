@@ -1,16 +1,15 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-// Clamped joints that have lost their clamp: how far the faces slide, and what a weakly pressed seal lets through. SI units.
+// What a weakly pressed seal lets through, and how a crank drive shakes. Screws are in fastening.hpp. SI units.
 namespace phys {
-// Force that still presses the faces together. The bolt feels `share` of an outside pull, the faces give up the rest.
-inline double face_load(double clamp,double pull,double share){return std::max(0.,clamp-(1-share)*std::max(0.,pull));}
-// Amplitude of a loose part whose support shakes with this acceleration: it stays behind, up to the room it has.
-inline double loose_reach(double acceleration,double frequency,double room){
- const double w=6.283185307179586*frequency;return w>0?std::min(room,acceleration/(w*w)):0.;
+// A force swings on a body of mass m1 that hangs on a spring k and a damper c on a second free body m2. `on` is the share of the force that goes
+// through them, `left` the share that still shakes the first body, both as amplitudes.
+struct Isolation {double on,left;};
+inline Isolation isolation(double k,double c,double m1,double m2,double w){
+ const double mu=m1*m2/(m1+m2),share=mu/m1,re=k-mu*w*w,im=c*w,size=std::max(1e-300,re*re+im*im);
+ const double a=share*(k*re+im*im)/size,b=share*im*(re-k)/size;return {std::hypot(a,b),std::hypot(1-a,b)};
 }
-// Metres slid per second by faces that shake to and fro.
-inline double slide_rate(double reach,double frequency){return 4*reach*frequency;}
 // Second harmonic of the force of a slide driven by a crank (mass m, throw r, rod l), N.
 inline double second_harmonic(double mass,double radius,double rod,double speed){return mass*radius*speed*speed*radius/rod;}
 // A flat seal under pressure. The fluid pushes the faces apart over `area`; what is left of the clamp has to press the seal with `factor` times

@@ -8,7 +8,7 @@ import {GROW} from './forest.js'
 import {plainShadows,shadowOf,bare,reach,few} from './slim.js'
 import {createSight} from './sight.js'
 import {Showroom,full,STANDARD} from './look.js'
-import {Sway} from './driver.js'
+import {Occupant} from './occupant.js'
 import {Head} from './head.js'
 import {createEffects} from './effects.js'
 import {createRain} from './rain.js'
@@ -134,7 +134,7 @@ export async function createView(canvas,course,progress=()=>{}){
  const world=new T.Group();scene.add(world)
  const circuit=buildWorld(renderer,track,tex,world),pits=buildPits(track,world),cover=createCover(renderer,track,circuit.crowns),sight=createSight(track,cover.relief)
  const rear=createRear(renderer,scene,track,sky)
- const dash=new Dash(),effects=createEffects(scene,track,circuit),loose=new Loose(scene,rooms,track),sway=new Sway(),rain=createRain(scene,track,near.scene)
+ const dash=new Dash(),effects=createEffects(scene,track,circuit),loose=new Loose(scene,rooms,track),sway=new Occupant(),rain=createRain(scene,track,near.scene)
  const camera=new T.PerspectiveCamera(55,16/9,.08,7000)
  const cars=new Map(),p={},q={},eye=new T.Vector3(),look=new T.Vector3(),tmp=new T.Vector3()
  const hazeHue=new T.Color(),pan=new T.Vector3()
@@ -254,12 +254,12 @@ export async function createView(canvas,course,progress=()=>{}){
   }else if(seat){
    // The passenger sits on the right and a little further back, turned toward the driver with the road still in view.
    // The head is a mass on a neck: braking throws it forward, a corner to the outside, and the eyes stay on the scene.
-   const h=sway.step(dt,felt.right,0,felt.ahead,still?.02:.16)
+   const h=sway.look(dt,felt.right,felt.ahead,still?.03:.35)
    const [e,to]=head.aim([.375+h.x,.880+h.y,.125+clamp(h.z,-.03,.09)],[-.20+h.x*.4,.785-h.z*.5,.96])
    gazeAt=e;inside(eye,...e);inside(look,...eyes(to));fov=68*head.now.zoom;snap=true
   }else{
    const fwd=cockpit?.262:.75,up=cockpit?.945:1.12,own=cockpit?-.35:0
-   const h=cockpit?sway.step(dt,felt.right,0,felt.ahead,still?.02:.12):zero
+   const h=cockpit?sway.look(dt,felt.right,felt.ahead,still?.03:.30):zero
    if(cockpit){const [e,to]=head.aim([own+h.x,up+h.y,fwd+clamp(h.z,-.03,.07)],[own,up-1.5,fwd+20]);gazeAt=e;inside(eye,...e);inside(look,...eyes(to))}
    else{inside(eye,h.x,up+h.y,fwd+clamp(h.z,-.03,.07));inside(look,0,up-1.2,fwd+20)}
    // Look into the corner while the car points down the road, when the built-in driver has the car.

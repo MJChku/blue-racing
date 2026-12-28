@@ -18,7 +18,7 @@ TICK=.025
 BEFORE,AFTER=6.,2.5                           # seconds kept on both sides of a moment
 SLOWER=10/3.6;EARLIER=.5
 CHANGES=('hands','slower','earlier','tyres','dry')      # what one can ask; `hands` changes nothing but who steers
-TOLD={'car_add','car_remove','car_respec','car_input','car_joint','car_joint_clamp','car_adjust','car_hands','car_mount_rates','world_step','car_feel','car_joint_feedback'}      # the last two empty a register in the engine
+TOLD={'car_add','car_remove','car_respec','car_input','car_joint','car_joint_clamp','car_adjust','car_hands','car_clutch','car_starter','car_mount_rates','car_seat','car_hold','world_air','world_step','car_feel','car_joint_feedback'}      # the last two empty a register in the engine
 
 BROKEN={'car_joint','car_joint_clamp','car_mount_rates','car_respec'}      # how the game tells the engine what came loose or bent
 
@@ -74,12 +74,12 @@ class Kept:
             start=brakes[-1]
             while start-1 in brakes or start-2 in brakes:start-=1
         if change=='tyres':self.renew(w,me)
-        w.car_hands(k,None);d.wheel,d.gas,d.brake=me.steering,*feet[0];d.past=d.hands=();d.extra=None;d.sliding=d.easing=d.spun=False;d.gear=0;d.aim=None;d.wide=0.
+        w.car_hands(k,None);w.car_clutch(k,0.);w.car_starter(k,False);d.wheel,d.gas,d.brake=me.steering,*feet[0];d.past=d.hands=();d.extra=None;d.sliding=d.easing=d.spun=False;d.gear=0;d.aim=None;d.wide=0.
         off=clip(me.y,1.5-HALF[index(me.s)],HALF[index(me.s)]-1.5)-LINE[index(me.s)];lost=0
         # What broke after the moment broke in the crash that these hands may avoid. It stays out; what came loose before it remains loose.
         for n in range(len(steps)+round(2/TICK)):
             if n>=len(steps) and me.s>mark+25:break
-            say([c for c in steps[n] if c[0]!='world_step' and not (ours(c) and (c[0] in('car_input','car_hands') or n>=self.at and c[0] in BROKEN))] if n<len(steps) else [])
+            say([c for c in steps[n] if c[0]!='world_step' and not (ours(c) and (c[0] in('car_input','car_hands','car_clutch','car_starter') or n>=self.at and c[0] in BROKEN))] if n<len(steps) else [])
             while i<len(S)-1 and S[i]<me.s:i+=1
             past=me.s>=mark;j=index(me.s+me.v*.1);off*=math.exp(-TICK/1.5);target=clip(LINE[j]+off,1.3-HALF[j],HALF[j]-1.3)
             goal=min(d.goal(me)*.9,me.v+.5) if past else V[i]-(SLOWER if change=='slower' else 0.)

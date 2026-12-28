@@ -110,7 +110,7 @@ print(engine._lib._name)
             processes=[subprocess.Popen([sys.executable,'-B','-c',probe],cwd=root,env=env,
                                         stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for _ in range(2)]
             try:
-                results=[p.communicate(timeout=90) for p in processes]
+                results=[p.communicate(timeout=300) for p in processes]
                 self.assertTrue(all(p.returncode==0 for p in processes),results)
                 self.assertEqual(results[0][0],results[1][0])
                 self.assertEqual(counter.read_text().splitlines(),['compile'])

@@ -68,6 +68,32 @@ For a calorically perfect gas let cv = R/(γ−1) and cp = γcv, in J/(kg K). A 
 | `wake_deficit` | Δu = u∞[1−√(1−CT)]/(1+2kx/D)², in m/s inside the expanded wake at downstream distance x. Zero upstream. Jensen top-hat model, uniform incident flow, 0 ≤ CT ≤ 1, constant positive expansion k, axisymmetric far wake. | Jensen, *A Note on Wind Generator Interaction*, Risø-M-2411 (1983). Doubling the wake diameter reduces a 10 m/s initial deficit to 2.5 m/s. |
 | `air_density` | p = 101325(1−0.0065h/288.15)^5.25588 for geopotential altitude h in m. Vapor partial pressure e = RH·610.94 exp[17.625t/(243.04+t)], t = T−273.15. ρ = (p−e)/(287.05T) + e/(461.5T). Approximate standard tropospheric pressure (0–11 km), measured local T, relative humidity 0–1, e < p. Magnus fit over liquid water, about −40 to 50 °C. | *U.S. Standard Atmosphere* (1976); Alduchov and Eskridge, *J. Appl. Meteor.* 35 (1996), 601–609. Standard pressure at 1 km gives 1.11165 kg/m³ at 281.65 K. At sea level, 293.15 K and 50% RH give 1.19888 kg/m³. |
 
+## Force through a liquid
+
+| Function | Law | Range and source |
+|---|---|---|
+| `LineDemand::volume` | V(p) = V_gap min(1, p/p_seal) + g p + V_gas p/(p₀+p) + V_vapour min(1, p/(p_sat−p₀)), gauge p. The gas follows Boyle's law; vapour keeps the pressure of its own temperature until it is all liquid | Slow against sound in the line. Tested against a hand calculation with 10 ml of air a side |
+| `master_pressure` | p = F/A as long as V₁(p)+V₂(p) ≤ A x_max, else the p at which they are equal | Rigid pump |
+| `pipe_resistance` | Δp/Q = 8 μ L/(π r⁴) | Laminar. Hagen and Poiseuille |
+| `BoilingLiquid` | Boiling point and vapour pressure by Clausius and Clapeyron, energy by `phase_heat`, vapour volume x m R_v T/p_sat | Vapour and liquid in equilibrium. Tested with steam tables: 120.2 °C at two atmospheres |
+| `wet_boiling`, `water_activity` | x a p_steam(T) + (1−x) p_liquid(T) = p₀ with x the share of water molecules. The activity a comes from one measured pair of dry and wet boiling points | Raoult's law with one constant activity. Data: [Motul RBF 600](https://azupim01.motul.com/media/motulData/DO/base/rbf_600_factory_line_en_za_motul_48100_20250911.pdf), 312 °C dry, 205 °C with 3 % water |
+| `nusselt_natural` | Nu = 0.54 Ra^¼ to 10⁷, 0.15 Ra^⅓ above | McAdams, hot plate facing up |
+| `nusselt_vaned_disc` | Nu = 0.8609 Re^0.5836 with the outer radius, both faces and pin vanes together per area of the faces | Measured by Yan et al. up to 1000 rpm, as given by [Zedi (2018)](https://hdl.handle.net/10539/26775). Above that it is an extrapolation |
+| `heat_share` with areas | Of rubbing bodies each takes heat as √(kρc) A, with the area over which it meets the other | Semi-infinite bodies, short contact |
+
+| `Limb::press` | F′ = min((F_w−F)/τ, v₀(1−F/F₀)/C) with C the way that the thing gives, m/N | Force falls on a straight line with the speed of a stretching leg ([leg press study](https://sportrxiv.org/index.php/server/preprint/download/38/72)); activation 20.8 Hz when fresh ([2018](https://link.springer.com/article/10.1007/s00421-018-3875-2)). F₀ 1.9 kN and v₀ 2 m/s are estimates |
+
+## Water under a pressed surface
+
+| Function | Law | Range and source |
+|---|---|---|
+| `water_wedge` | dh/dx = −k h (g/b + 1/W), k = 2·0.6·√0.644·min(1, v_f/v). The film h under ribs of width b leaves into grooves with room g and across the whole width W. The groove volume per area is depth times its share of the area. The part of the contact before h falls to what stays in the hollows of the ground still floats | Bernoulli flow through sharp edges, driven by the pressure of the oncoming water. That pressure ends at the gauge pressure, at the speed v_f of `solid_support`. No tuning to stops |
+| `solid_support` | 1 − w min(1, 0.644 ρv²/(2p)) | Horne and Dreher, NASA TN D-2056: full lift at 0.644 of the ram pressure |
+| `pressure_above`, `moist_density` | p = p₀ exp(−g h/(R T)); ρ = (p − 0.378 φ p_s)/(R T), p_s after Magnus | Halley, Dalton. 1.2041 kg/m³ dry and 1.1989 at half humidity, 20 °C |
+
+Check against stops, with a pattern of 30 % grooves and 1 mm of water from 50 mph: 1.12 to 1.32 times the way at 1.6 mm and 1.44 to 1.55 at 1 mm of depth, for hollows of 0.4 and 0.3 mm. [MIRA](https://european-rubber-journal.com/article/2088365/mira-reports-on-wet-braking-and-tread-depth) measured 1.16 at 3 mm and more than 1.6 at 1 mm in 0.5 to 1.5 mm.
+The film in the hollows also takes 20 to 30 % of the sliding resistance at low speed, because sealed liquid holds the soft body above them ([Persson and others 2005](https://arxiv.org/abs/cond-mat/0502495)).
+
 ## Combustion and rotating flow machines
 
 The following are lumped cycle and steady-flow calculations. The caller provides measured mixture, timing, ignition-delay, friction and heat-rejection parameters where applicable.
@@ -99,7 +125,9 @@ From this directory compile `rubber.cpp heat.cpp fluid.cpp combustion.cpp test_m
 | Flex hysteresis | Loss offset in metres equals the loss factor times the contact half-chord \(\sqrt{\delta(2R-\delta)}\). Dissipated power is normal load times offset times rolling speed divided by radius. For positive deflection small relative to radius. | Moment balance and viscoelastic rolling loss, see K. L. Johnson, *Contact Mechanics*, rolling contact. At 250 mm radius, 50 mm indentation and loss factor 0.04 the offset is 6 mm. |
 | Surface heat and wear | Apply work locally, partition it by effusivity, diffuse it into the next layer and convect to ambient. Each layer has \(C=\rho c A d\) J/K. Sliding shear samples the local surface temperature in the speed master curve. An empirical labile-bond factor \(1/(1+x^2)\) with \(x=\max(0,T-T_0)/\Delta T\) supplements the master curve for hot material. It halves the susceptible strength at one interval above onset. Abrasion uses local work divided by strip material volume. | Fourier conduction, Newton cooling and frictional heat partition as above. The extra strength envelope and short-dwell attenuation are engineering fits. Layer temperatures are circumferential averages. |
 | Fluid support | Above the groove storage volume per area, the flooded fraction increases from 0 to 1 over 2 mm excess. The liquid supports at most the applied load. Its pressure is flooded fraction times \(0.644\rho v^2/2\). The remainder can support elastic shear. | Horne and Dreher, NASA TN D-2056 (1963). The fully flooded scaling is about 9 knots times the square root of inflation in psi. At 128.8 kPa, 20 m/s gives full support and 10 m/s gives one quarter. The interpolation, surface texture and groove storage are estimates for smooth standing water. |
-| Centrifugal stage and heat exchanger | Specific work is \(H=\psi U^2\max(0,1-(\dot m/\dot m_c)^2)\) J/kg. Discharge is \(T+H/c_p\), pressure ratio is \((1+\eta H/(c_p T))^{\gamma/(\gamma-1)}\), and cooling removes fraction ε of temperature rise. Shaft kinetic energy integrates extracted expansion power less through-flow work and bearing loss. A bypass supplies minimum stable flow. A regulated turbine bypass limits requested head and shaft energy. | Euler work, isentropic efficiency and shaft balance, Dixon and Hall (2014). With 15 kJ/kg, 500 J/(kg K), 300 K inlet, γ=2 and η=0.8 the pressure ratio is 1.1664. A 70% exchanger delivers 309 K. The elliptical head curve and bypass lines approximate a component map. They do not resolve surge oscillations. |
+| `blow`, `head_left` | Closed head \(H_0=\psi U^2\) J/kg. At constant speed head and flow lie on an ellipse, \((H/H_0)^2+(\dot m/\dot m_c)^2=1\). The pipe behind fills with \(V\dot p=RT(\dot m-\dot m_{out})\), solved implicitly by Newton steps between two bounds. Shaft power is \(\dot m H\), discharge temperature \(T+H/c_p\), pressure ratio \((1+\eta H/(c_pT))^{\gamma/(\gamma-1)}\). No surge cycles. | Leufvén and Eriksson, *Control Engineering Practice* 21 (2013). A shut pipe behind an impeller with \(H_0=45\) kJ/kg, \(\eta=.8\), \(c_p=500\) rises to 1.5376 bar and stops; with .6 of the choke flow drawn it stands at 1.4205 bar |
+| `crossflow_effectiveness`, `core_exchange` | \(\varepsilon=1-\exp[(e^{-C N^{.78}}-1)N^{.22}/C]\) with \(N=UA/C_{min}\), both streams unmixed. \(1/UA=1/(a\,(G/10)^{.6})+1/(b\,\dot m^{.8})\), G in kg/(m² s) of the face | Kays and London, *Compact Heat Exchangers*: .476 at N = 1, C = 1 and .740 at N = 2, C = .5 within .01 |
+| `nusselt_tube`, `port_heat` | \(Nu=.023Re^{.8}Pr^{.4}\), and for a short port with pulses \(d\cdot Nu(\dot m/d)\,[1+(D/L)^{.7}]\) with d the share of time in which gas flows | Dittus and Boelter. 114.5 at Re = 5e4, Pr = .7 |
 
 ### Direction of combined shear
 

@@ -38,6 +38,12 @@ inline ParabolicTraction traction_at_fraction(double stat,double moving,double s
     return {3*stat*slide*stick*stick+moving*slide*slide*(1+2*stick),
             stick*stick*slide*(.5*stat*stick-1.5*(stat-moving)*slide),slide};
 }
+// Greatest force over load of such a contact: between full hold and full sliding, where d/dx [3 s x (1-x)^2 + m x^2 (3-2x)] = 0.
+inline double traction_peak(double stat,double moving){
+    if(stat<=0)return 0;
+    moving=std::clamp(moving,0.,stat);
+    return traction_at_fraction(stat,moving,stat/(3*stat-2*moving)).force;
+}
 inline ParabolicTraction parabolic_traction(double stat,double moving,double demand){
     if(stat<=0 || demand<=0)return {};
     return traction_at_fraction(stat,std::clamp(moving,0.,stat),demand/(3*stat));

@@ -19,43 +19,6 @@ struct Panel {
 struct AirLoad {V force{},moment{};double outside=0;};   // N, N m about the centre of the panel, Pa on its outer face against the still air
 inline double ease(double x){x=std::clamp(x,0.,1.);return x*x*(3-2*x);}
 
-// Potential flow about a closed shape near the ground, from its own panels: each is tiled with sources just strong enough that no air passes through
-// it (Hess and Smith), and the ground mirrors them. Panels that face back are left open: a wake as thick as the shape leaves there.
-// Tiles smaller than the steps between flat panels would follow those steps and not the shape, so they have a fixed size.
-struct Shape {
- static constexpr double TILE=.40;  // m
- struct Tile {V at,out;double area,strength[3];int panel;};
- std::vector<Tile> tiles;
- double slender=0;                  // height over length, for the load of a stream from the side
- double nose=0;                     // suction of the rounded edges between flat panels, for those that meet the stream squarely (see fit_nose)
- static V source(V place,V at,double area){const V d=place-at;const double r2=std::max(dot(d,d),area/3.14159265358979);return d*(area/(4*3.14159265358979*r2*std::sqrt(r2)));}
- static V mirrored(V a){return {a.x,-a.y,a.z};}
- V pull(V place,const Tile& t)const{return source(place,t.at,t.area)+source(place,mirrored(t.at),t.area);}
- void build(const std::vector<Panel>& panels,double height,double length){
-  slender=height/std::max(.1,length);tiles.clear();
-  for(std::size_t k=0;k<panels.size();k++){const Panel& p=panels[k];if(p.out.z<-.7 || p.area()<=0)continue;
-   const V ahead=unit(p.ahead-p.out*dot(p.ahead,p.out)),side=cross(p.out,ahead);const int n=std::clamp(int(std::lround(p.span/TILE)),1,12),m=std::clamp(int(std::lround(p.chord/TILE)),1,12);
-   for(int i=0;i<n;i++)for(int j=0;j<m;j++)tiles.push_back({p.at+side*(p.span*((i+.5)/n-.5))+ahead*(p.chord*((j+.5)/m-.5)),p.out,p.area()/(n*m),{0,0,0},int(k)});}
-  const int n=int(tiles.size());std::vector<double> A(n*(n+3));auto at=[&](int i,int j)->double&{return A[i*(n+3)+j];};
-  for(int i=0;i<n;i++){const V o=tiles[i].out;
-   for(int j=0;j<n;j++)at(i,j)=i==j?.5+dot(o,source(tiles[i].at,mirrored(tiles[i].at),tiles[i].area)):dot(o,pull(tiles[i].at,tiles[j]));
-   at(i,n)=-o.x;at(i,n+1)=-o.y;at(i,n+2)=-o.z;}
-  for(int c=0;c<n;c++){int best=c;for(int i=c+1;i<n;i++)if(std::abs(at(i,c))>std::abs(at(best,c)))best=i;
-   if(std::abs(at(best,c))<1e-9){tiles.clear();return;}
-   if(best!=c)for(int j=c;j<n+3;j++)std::swap(at(c,j),at(best,j));
-   for(int i=c+1;i<n;i++){const double f=at(i,c)/at(c,c);if(f!=0)for(int j=c+1;j<n+3;j++)at(i,j)-=f*at(c,j);}}
-  for(int k=0;k<3;k++)for(int i=n-1;i>=0;i--){double s=at(i,n+k);for(int j=i+1;j<n;j++)s-=at(i,j)*tiles[j].strength[k];tiles[i].strength[k]=s/at(i,i);}
- }
- // Velocity at a place for a stream of 1 m/s along each axis, as the columns of a matrix.
- M stream(V place)const{M m{};for(const auto& t:tiles){const V f=pull(place,t);m.x+=f*t.strength[0];m.y+=f*t.strength[1];m.z+=f*t.strength[2];}return m;}
- // The same on panel `k` itself, as the mean over its tiles; a panel without tiles has the stream at its centre.
- M on(int k,V place)const{
-  M sum{{0,0,0},{0,0,0},{0,0,0}};double area=0;
-  for(const auto& t:tiles)if(t.panel==k){
-   M m{};for(const auto& s:tiles){const V f=&s==&t?t.out*.5+source(t.at,mirrored(t.at),t.area):pull(t.at,s);m.x+=f*s.strength[0];m.y+=f*s.strength[1];m.z+=f*s.strength[2];}
-   sum.x+=m.x*t.area;sum.y+=m.y*t.area;sum.z+=m.z*t.area;area+=t.area;}
-  return area>0?M{sum.x/area,sum.y/area,sum.z/area}:stream(place);}
-};
 // A loaded panel is a vortex along its span, a quarter chord behind its leading edge (Kutta and Joukowski). This is the velocity it gives
 // a place, m/s per m2/s of its circulation (Biot and Savart); a wall at that place doubles what runs along it.
 inline V vortex(const Panel& p,V place){
@@ -68,25 +31,6 @@ inline double circulation(const Panel& p,V force,V air,double density){
  const double v=dot(air,air);return v<1?0:dot(cross(force,air),cross(p.out,p.ahead))/(density*v*std::sqrt(v)*p.span);
 }
 constexpr double BASE_PRESSURE=-.20;         // pressure coefficient of a wake behind a blunt end
-// Pressure coefficient on the skin where it faces `out`. `along`: direction of the undisturbed stream (unit vector), `local`: the velocity that the
-// shape makes at this place for that stream. The air runs along the skin with the tangential part of it. On the lee it leaves the skin where that
-// falls away by more than 20 degrees, and leaves the pressure of a wake.
-// `whole` is false over a hole: its sharp rim has no suction.
-inline double skin_pressure(const Shape& s,V out,V along,V local,bool whole=true){
- const double lee=dot(out,along);const V run=local-out*dot(local,out);double p=1-dot(run,run);
- if(lee>0){const double left=ease(lee/.35);p=std::min(p,BASE_PRESSURE*left+p*(1-left));}
- else if(whole){const double e=lee*lee;p-=s.nose*e*e*e;}
- // A stream from the side meets the whole shape as a low wing on its edge (Jones: half pi times height over length, per radian).
- const double side=out.x*along.x;p-=.5*3.14159265358979*s.slender*side*(side>0?1-ease(lee/.7):1);
- return std::clamp(p,-1.5,1.);
-}
-// The front half of a body in potential flow has no pressure drag. Flat facets cut off its rounded edges and their suction; this finds what they
-// have to take up for it, for the stream along -z. `list` gives a facet and its local velocity.
-template<class List> double fit_nose(const Shape& s,const List& list){
- double push=0,square=0;Shape plain=s;plain.nose=0;const V along{0,0,-1};
- for(const auto& [panel,local]:list)if(panel.out.z>0){const double z=panel.out.z,a=panel.area()*z;push+=skin_pressure(plain,panel.out,along,local)*a;square+=a*std::pow(z,6);}
- return square>0?std::max(0.,push/square):0;
-}
 
 // Both faces in the stream: a wing of any aspect ratio up to its stall, and a bluff plate beyond. `air` is the velocity of the air against the panel.
 inline AirLoad free_panel(const Panel& p,V air,double density){
@@ -135,6 +79,8 @@ inline double inner_pressure(const Opening* o,int n){
  return .5*(lo+hi);
 }
 // Air taken in, slowed by a resistance and blown out again: the change of its momentum. `loss` counts in dynamic pressures of the outlet.
+inline double passage_speed(double loss,double density,double inlet_pressure,double outlet_pressure){
+ const double drop=inlet_pressure-outlet_pressure;return drop>0?std::sqrt(2*drop/(density*(1+loss))):0;}
 inline V passage(double outlet,double loss,V out,V air,double density,double inlet_pressure,double outlet_pressure){
  const double drop=inlet_pressure-outlet_pressure;if(drop<=0 || outlet<=0)return {};
  const double speed=std::sqrt(2*drop/(density*(1+loss)));return (air-out*speed)*(density*outlet*speed);
@@ -142,51 +88,121 @@ inline V passage(double outlet,double loss,V out,V air,double density,double inl
 // The gap between a shape and the ground that moves with the air, in pieces from front to back. The pressure of the flow around the whole shape lies
 // on a thin gap as it lies on a boundary layer; the coefficients here are what narrow and wide places, losses and leaks add to it. The pressure of the wake rules at its outlet, so the
 // flow is worked out against the stream, and what it has lost on the way with the stream. Each call goes on from the losses of the last one.
-struct Gap {double front,back,length,width,side,lip;double wall,beside;int fins;bool sharp=false,edge=false;};  // clearances, length and width, m; open height at both sides and depth of its lip, m; friction factor; pressure coefficient beside it against that of the outer flow; fins; a sharp edge at the inlet
+struct Gap {
+ double front,back,length,width;    // clearances at its ends, m
+ double side,lip;                   // open height at both sides and depth of its lip, m
+ double wall;int fins;bool sharp=false,edge=false;      // friction factor; plates along the stream; a sharp lip at its front; an open edge there
+ double along[5]{1,1,1,1,1};        // speed over that of the stream at its ends and at three stations between them that the flow about the whole shape gives with a plain gap and free sides
+ double aside[5]{};                 // the same for the speed at which air comes in at both sides there
+ double even[2]{};                  // clearances at its ends of the plain gap which that flow belongs to; none: that at the front of the first piece
+};
 // Under a sharp lip the air that is drawn down from above it turns the edge and narrows, like under a gate, and spreads again over about three heights.
 // There it is as much faster, and the widening costs what a sudden one costs (Borda). How far it narrows depends on the gap over the depth of the air
 // that wants through it (von Mises 1917): a gap that takes just what flows towards it does not narrow the stream at all.
-inline double narrowed(double speed){
+inline double contraction(double open){        // by the share of the way that is open
  static constexpr double share[]={.611,.612,.616,.622,.633,.644,.662,.687,.722,.781,1};
- const double x=std::clamp(10/std::max(1.,speed),0.,10.);const int i=std::min(9,int(x));return share[i]+(share[i+1]-share[i])*(x-i);
+ const double x=std::clamp(10*open,0.,10.);const int i=std::min(9,int(x));return share[i]+(share[i+1]-share[i])*(x-i);
 }
+inline double narrowed(double speed){return contraction(1/std::max(1.,speed));}
 // A wall that rubs slows the air near it. Its boundary layer grows by 1.3 theta (momentum, both sides of the gap closed by one wall), until the profile
 // is full: with a power law of exponent sqrt(f) the slow air then takes sqrt(f)/(1+sqrt(f)) of the gap. A widening behind such air gives back less.
 // Measured on cones: 15 to 20 points of recovery less when the blockage goes from .03 to .12 (NASA CR, July 1973), 2.4 of its value per unit of
 // blockage. The recovery below is that behind a smooth wall, where the profile is full at .08.
 inline double thicken(double blocked,double wall,double run){const double n=std::sqrt(wall);return std::min(std::max(blocked,n/(1+n)),blocked+1.3*wall/8*run);}
 inline double spoilt(double blocked){return std::clamp(1-2.4*(blocked-.0821),0.,1.);}
-constexpr double GRAZE=1;   // pressure drop, in dynamic pressures of the stream, at which a slot along that stream still lets .7 of its flow through (estimate)
+// Air at the sides of the gap has to be set moving across it while the stream takes it along (Widnall and Barrows, 1970): its speed w grows linearly
+// from the middle to the edge, so the mean over the width b on each side of the middle needs (2/3) b u dw/dx of the pressure between beside and below. The
+// flow along the gap grows by what comes in, w h / b per length. The shape drives air through the gap as well, by its thickness: that flow is known for an even
+// gap with free sides, and the balance is written for what differs from it by losses, skirts, a widening and the pressure of the wake at the outlet. Together:
+// one equation of second order for the flow along the gap.
+constexpr double GROUND_RUB=.008;                 // twice the friction coefficient of a plain ground, as `wall` of a gap
+constexpr double REGAIN=.85;  // share of the ideal pressure rise of a plane diffuser behind thin slow air (Reneau, Johnston and Kline, 1967)
+constexpr double STILL=.02;      // speed of dead water over that of the stream, so that a share of it can still be worked out
+constexpr double SOLVED_GAP=.02;  // least clearance for which the flow about a whole shape is worked out (hull.hpp)
 struct Channel {
- static constexpr int most=6,parts=4;
- double total[most*parts+1]{};bool started=false;            // total pressure at the stations, as a coefficient
- // Mean pressure coefficient under every piece.
- void solve(const Gap* g,int n,double* p){
-  n=std::min(n,most);const int last=n*parts;double h[most*parts+1],u[most*parts+1],draw[most*parts]{};
-  if(!started)for(double& x:total)x=1;
-  for(int i=0;i<n;i++)for(int k=i?1:0;k<=parts;k++)h[i*parts+k]=std::max(.004,g[i].front+(g[i].back-g[i].front)*k/parts);
-  for(int pass=started?1:80;pass>0;pass--){
-   u[last]=std::sqrt(std::max(.0001,total[last]-BASE_PRESSURE));double flow=u[last]*h[last];
-   for(int j=last;j>0;j--){
-    const Gap& q=g[(j-1)/parts];const double mid=.5*(h[j]+h[j-1]),here=.5*(total[j]+total[j-1])-flow*flow/(mid*mid),d=q.beside-here;
-    // Air slips in past the sides where the pressure is lower, and out where it is higher: an orifice, longer with a lip. The
-    // stream runs along the slot, and the less it is turned into it the smaller the share of the slot that it fills.
-    draw[j-1]=d/std::sqrt(std::abs(d)+GRAZE)*1.2*q.side/std::sqrt(1+.5*q.lip/std::max(.004,q.side))/q.width*q.length/parts;
-    const double before=flow;flow=std::max(.02*before,flow-draw[j-1]);draw[j-1]=before-flow;u[j-1]=flow/h[j-1];}
-   double t=1-(g[0].sharp?std::pow(1/narrowed(u[0])-1,2):.05)*u[0]*u[0];auto keep=[&](int j){total[j]+=.3*(std::max(BASE_PRESSURE+.01,t)-total[j]);};keep(0);
-   double blocked=0;
-   for(int j=0;j<last;j++){
+ static constexpr int most=6,parts=4,stations=most*parts+1;
+ double total[stations]{},flow[stations]{};bool started=false;            // total pressure as a coefficient and flow per width, over the speed of the stream, at the stations
+ struct Line {int last;double h[stations],dz[stations],half[stations],enter[stations],leave[stations],along[stations],aside[stations],plain[stations];};
+ static Line line(const Gap* g,int n){
+  Line l{};l.last=n*parts;
+  for(int j=0;j<=l.last;j++){const int i=std::min(n-1,j/parts),k=j-i*parts;const Gap& q=g[i];const bool seam=j && j<l.last && j%parts==0;const Gap& was=g[seam?i-1:i];
+   auto mean=[&](double a,double b){return seam?.5*(a+b):a;};
+   l.h[j]=std::max(.004,seam?was.back:q.front+(q.back-q.front)*k/parts);l.dz[j]=q.length/parts;l.half[j]=.5*mean(q.width,was.width);l.along[j]=mean(q.along[k],was.along[parts]);l.aside[j]=mean(q.aside[k],was.aside[parts]);
+   l.plain[j]=q.even[0]>0 && q.even[1]>0?std::max(.004,q.even[0]+(q.even[1]-q.even[0])*k/parts):std::max(.004,g[0].front);
+   // The flow about the shape is solved down to an even gap of 2 cm. Where the line of that gap runs closer to the ground than this and the underside itself does not, as below a tail
+   // that rises, the flow of 2 cm goes with 2 cm.
+   l.plain[j]=std::max(l.plain[j],std::min(SOLVED_GAP,l.h[j]));
+   // What the slot costs beyond the free edge of the flow about the shape. Air that comes in narrows under the edge as under a gate; its speed goes into the
+   // vortex that rolls up behind the edge and does not come back as pressure.
+   // Air that leaves narrows by how much of the height is shut (von Mises), and what the faster jet holds is gone. A lip makes the way longer.
+   const double side=std::max(.004,mean(q.side,was.side)),lip=mean(q.lip,was.lip),r=std::min(1.,side/l.h[j]),in=1/(.611*r),out=1/(r*contraction(r)),longer=1+.5*lip/side;
+   l.enter[j]=(in*in-1)*longer;l.leave[j]=(out*out-1)*longer;}
+  return l;}
+ // The height that the stream fills. It follows a widening gap whole up to 20 degrees and not at all beyond 40; the rest is dead water, which has the pressure of the stream beside it.
+ // Those angles hold for a stretch 4.4 times as long as its throat is high (the bodies of LAWS-panel.md). A longer one stands less: the angle falls with the root of its length over its
+ // throat (Kline's line in Reneau, Johnston and Kline, 1967).
+ static void fill(Line& l,const Gap* g){
+  double was=l.h[0],throat=was;                      // height of the gap at the station before and at the front of the piece
+  for(int j=0;j<l.last;j++){const Gap& q=g[j/parts];const double raw=l.h[j+1];double live=l.h[j];
+   if(j%parts==0){if(q.edge && j)live=was=std::max(.004,q.front);throat=was;}
+   if(raw>was)live+=(raw-was)*(1-ease(((raw-was)/l.dz[j]/std::min(1.,std::sqrt(4.4*throat/q.length))-.36)/.48));
+   was=raw;l.h[j+1]=std::min(raw,live);}
+ }
+ // Mean pressure coefficient under every piece. `wake`: that of the air into which the gap opens at its end.
+ void solve(const Gap* g,int n,double* p,double wake=BASE_PRESSURE){
+  n=std::min(n,most);Line l=line(g,n);fill(l,g);const int last=l.last;const double *h=l.h,*dz=l.dz,*half=l.half,*along=l.along;double u[stations],ahead[stations]{},need[stations]{};      // `need`: the speed at which air has to come in for the flow about the shape
+  for(int j=0;j<last;j++)need[j]=half[j]*(along[j+1]*l.plain[j+1]-along[j]*l.plain[j])/(.5*(l.plain[j]+l.plain[j+1])*dz[j]),ahead[j]=need[j]-.5*(l.aside[j]+l.aside[j+1]);      // what comes in below a round front or past the end of the gap and not at the sides
+  if(!started)for(int j=0;j<=last;j++){total[j]=1;flow[j]=h[last];}
+  // Losses and flow hold each other: what the flow has lost on its way decides how much of it still gets out against the pressure of the wake. So one step of Newton takes both at
+  // once, (flow, total) at every station, with two equations each: the sides below, and the loss from the station before. At the outlet the pressure is that of the wake.
+  for(int pass=started?12:200;pass>0;pass--){
+   for(int j=0;j<=last;j++)u[j]=flow[j]/h[j];
+   double fall[stations],way[stations],down[stations],rest[stations];      // after elimination: d flow[j] = way - fall d flow[j+1], d total[j] = rest - down d flow[j+1]
+   const double lost=g[0].sharp?std::pow(1/narrowed(u[0])-1,2):.05;
+   double tf=2*lost*u[0]/h[0],tt=0,tp=0,tr=1-lost*u[0]*u[0]-total[0],blocked=0;      // the total at this station: d total + tf d flow = tt d total[j-1] + tp d flow[j-1] + tr
+   for(int j=0;j<=last;j++){
+    const double speed=u[j];double a=0,b,c=0,f,one=1;
+    if(j<last){
+     // Speeds w before and behind the station come from the change of the flow. Their difference from those of the flow about the shape is what the difference in pressure has to set moving.
+     const double in=j?half[j]/(.5*(h[j]+h[j-1])*dz[j-1]):0,out=half[j]/(.5*(h[j]+h[j+1])*dz[j]),w0=j?in*(flow[j]-flow[j-1]):0,w1=out*(flow[j+1]-flow[j]);
+     const double r0=j?need[j-1]:0,r1=need[j],side=w1-ahead[j],k=side>0?l.enter[j]:l.leave[j],bent=2*k*std::abs(side);
+     const double m=along[j]*half[j]*2/3/(j?.5*(dz[j]+dz[j-1]):.5*dz[j]);
+     f=m*(w1-w0-r1+r0)-(1-along[j]*along[j]-total[j]+speed*speed-k*side*std::abs(side));a=j?m*in:0;c=(m+bent)*out;b=-m*(in+out)-2*speed/h[j]-bent*out;
+    }else{f=total[j]-speed*speed-wake;b=-2*speed/h[j];}
+    // A flow that has lost too much stands still: dead water, which neither runs on nor back.
+    if(flow[j]<=STILL*h[j]*(1+1e-9) && f<0){a=c=one=f=0;b=-1;}
+    // Rows: a df[-1] + b df + dt + c df[+1] = -f, and that of the total. Put in what the station before gives.
+    const double bb=b-(j?a*fall[j-1]:0),ff=-f-(j?a*way[j-1]:0),tb=tf+(j?tp*fall[j-1]+tt*down[j-1]:0),tg=tr+(j?tp*way[j-1]+tt*rest[j-1]:0);      // dt = tg - tb df
+    const double d=bb-one*tb;fall[j]=c/d;way[j]=(ff-one*tg)/d;down[j]=-tb*fall[j];rest[j]=tg-tb*way[j];
+    if(j==last)break;
     const Gap& q=g[j/parts];const bool step=q.edge && j && j%parts==0;const double from=step?std::max(.004,q.front):h[j];
-    const double dz=q.length/parts,mid=.5*(from+h[j+1]),v=step?.5*(u[j]*h[j]+u[j+1]*h[j+1])/mid:.5*(u[j]+u[j+1]);
+    const double mid=.5*(from+h[j+1]),v=step?.5*(flow[j]+flow[j+1])/mid:.5*(u[j]+u[j+1]),v0=step?.5/mid:.5/h[j],v1=step?.5/mid:.5/h[j+1];      // v0, v1: change of v with the flow at both ends
+    double edge=0;
     if(step){          // past an open edge the gap changes at once: Borda's loss where it widens, half a dynamic pressure at most where it narrows
-     const double stream=u[j]*h[j],a=stream/h[j],b=stream/from;t-=from>h[j]?(a-b)*(a-b):.5*(1-from/h[j])*b*b;}
-    blocked=thicken(blocked,q.wall,dz/mid);
-    t-=q.wall*(1+2*q.fins*mid/q.width)*dz/(2*mid)*v*v;
-    // Air that slows down in a widening gap gets most of its pressure back, more so between fins, until the gap opens too fast.
-    if(h[j+1]>from){const double m=v*mid,a=m/from,b=m/h[j+1],back=(1-.75/std::max(1,q.fins))*spoilt(blocked)*(1-ease(((h[j+1]-from)/dz-.17)/.25));t-=(1-back)*(a*a-b*b);}
-    if(draw[j]>0)t-=std::min(1.,draw[j]/std::max(1e-6,u[j+1]*h[j+1]))*2*v*(v-1);          // what slipped in brings only the speed of the stream along; the rest of its momentum comes from the flow in the gap
-    keep(j+1);}
+     const double x=u[j],y=flow[j]/from;edge=from>h[j]?(x-y)*(x-y):.5*(1-from/h[j])*y*y;}
+    blocked=thicken(blocked,q.wall,dz[j]/mid);
+    // Friction on the skin and its fins, and on the ground, which moves with the stream: it drags slow air along.
+    const double rub=GROUND_RUB*dz[j]/(2*mid);double square=q.wall*(1+2*q.fins*mid/q.width)*dz[j]/(2*mid);
+    // Air that slows down in a widening gap gets most of its pressure back.
+    if(h[j+1]>from)square+=(1-REGAIN*spoilt(blocked))*(mid*mid/(from*from)-mid*mid/(h[j+1]*h[j+1]));
+    const double t=total[j]-edge-square*v*v-rub*(v-1)*std::abs(v-1),dv=2*square*v+2*rub*std::abs(v-1);
+    double next=t,keep=1,s0=0,s1=0;
+    // What came in still has the total pressure of the stream, but for what it lost at the edge; it mixes with the flow in the gap.
+    if(const double gain=flow[j+1]-flow[j];gain>0){
+     const double w=std::max(0.,gain*half[j]/(mid*dz[j])-ahead[j]),share=gain/flow[j+1],spent=l.enter[j]*w*w,here=.5*(total[j]+total[j+1])-v*v,beside=std::sqrt(std::max(0.,1-here-spent)),slip=(v-beside)*(v-beside),mix=share*(1-share);
+     next+=share*(1-spent-t)-mix*slip;keep=1-share;
+     // its change with the flow at both ends
+     const double rise=2*l.enter[j]*w*half[j]/(mid*dz[j]),bend=beside>1e-3?.5/beside:0,by=1-spent-t-(1-2*share)*slip;
+     s0=-by/flow[j+1]+share*rise-mix*2*(v-beside)*(v0-bend*(rise+2*v*v0));s1=by*flow[j]/(flow[j+1]*flow[j+1])-share*rise-mix*2*(v-beside)*(v1+bend*(rise-2*v*v1));}
+    tf=keep*dv*v1-s1;tp=-keep*(dv*v0+2*edge/flow[j])+s0;tt=keep;tr=next-total[j+1];}
+   double df[stations],dt[stations],largest=0;df[last]=way[last];dt[last]=rest[last];
+   for(int j=last-1;j>=0;j--)df[j]=way[j]-fall[j]*df[j+1],dt[j]=rest[j]-down[j]*df[j+1];
+   for(int j=0;j<=last;j++)largest=std::max(largest,std::abs(df[j])/std::max(flow[j],h[j]));
+   const double part=largest>.3?.3/largest:1;
+   for(int j=0;j<=last;j++)flow[j]=std::max(STILL*h[j],flow[j]+part*df[j]),total[j]+=part*dt[j];
+   if(largest<(started?1e-3:1e-7))break;
   }
+  for(int j=0;j<=last;j++)u[j]=flow[j]/h[j];
   started=true;const double bubble=g[0].sharp?std::min(1.,1.5*h[0]/g[0].length)*(std::pow(narrowed(u[0]),-2)-1)*u[0]*u[0]:0;
   for(int i=0;i<n;i++){p[i]=0;for(int k=0;k<parts;k++){const int j=i*parts+k;const double v=.5*(u[j]+u[j+1]);p[i]+=(.5*(total[j]+total[j+1])-v*v)/parts;}p[i]=std::clamp(p[i]-(i?0:bubble),-4.,1.);}
  }

@@ -62,30 +62,28 @@ ShaftBalance shaft_power_step(double speed, double inertia, double drive, double
     const double energy = inertia*speed*speed/2 + (drive-load-losses)*dt;
     return {std::sqrt(2*std::max(0.0,energy)/inertia),std::max(0.0,-energy)};
 }
-CompressorState centrifugal_stage(double speed,double flow,double coefficient,double p,
-                                  double t,double eta,GasProperties gas){
-    const double exponent=(gas.gamma-1)/gas.gamma, cp=gas.gas_constant/exponent;
-    const double head=coefficient*speed*speed*std::max(0.,1-flow*flow);
-    return {p*std::pow(1+eta*head/(cp*t),1/exponent),t+head/cp,head};
-}
-TurboPoint regulated_stage(const TurboMap& map,double speed,double flow,double drive,
-                           double target,double p,double t,GasProperties gas,double dt){
-    // Recirculate enough flow to stay on the stable side of the low-flow line.
-    const double through=std::max(flow,map.surge_flow_at_limit*speed/map.speed_limit);
-    const double fraction=through/map.choke_flow;
-    const auto before=centrifugal_stage(speed*map.radius,fraction,map.head_coefficient,
-                                        p,t,map.compressor_efficiency,gas);
-    const double demand=through*before.work_per_mass;
-    const double loss=map.bearing_loss_coefficient*speed*speed;
-    const double head=compressor_power(1,t,p,target,gas,map.compressor_efficiency);
-    const double coefficient=map.head_coefficient*map.radius*map.radius*std::max(0.,1-fraction*fraction);
-    const double limit2=map.speed_limit*map.speed_limit;
-    const double target2=coefficient>0?std::min(limit2,head/coefficient):(head>0?limit2:0);
+BlowerPoint blow(const Blower& map,double speed,double pipe,double warm,double volume,double out,double drive,
+                 double target,double p,double t,GasProperties gas,double dt){
+    const double exponent=(gas.gamma-1)/gas.gamma,cp=gas.gas_constant/exponent;
+    const double closed=map.head_coefficient*speed*speed*map.radius*map.radius;
+    auto head=[&](double q){return q>p?cp*t*(std::exp(exponent*std::log(q/p))-1)/map.efficiency:0;};
+    auto flow=[&](double q){const double h=head(q);return h>=closed?(h>0?0.:map.choke_flow):map.choke_flow*std::sqrt(1-(h/closed)*(h/closed));};
+    // Implicit: the pressure at the end of the step decides what has come in.
+    const double gain=dt*gas.gas_constant*warm/volume;double low=std::max(.05*p,pipe-gain*out),high=std::min(pipe+gain*map.choke_flow,std::max(pipe,p*std::pow(1+map.efficiency*closed/(cp*t),1/exponent)));
+    // Newton from the last pressure, kept between the two bounds: the flow falls ever more steeply towards the closed head.
+    double q=std::clamp(pipe,low,high);
+    for(int k=0;k<30;k++){
+        const double h=head(q),left=closed>0?1-(h/closed)*(h/closed):0,f=flow(q),miss=q-pipe-gain*(f-out);(miss>0?high:low)=q;
+        const double steep=f>0 && h>0 && left>1e-12?f*h/(closed*closed*left)*(cp*t+map.efficiency*h)*exponent/(map.efficiency*q):0;
+        const double next=q-miss/(1+gain*steep);const double before=q;q=next>low && next<high?next:.5*(low+high);
+        if(std::abs(q-before)<.01)break;}
+    const double in=std::clamp(out+(q-pipe)/gain,0.,map.choke_flow),work=head(q);
+    const double loss=map.bearing_loss_coefficient*speed*speed,demand=in*work;
+    const double coefficient=map.head_coefficient*map.radius*map.radius*head_left(out/map.choke_flow),limit2=map.speed_limit*map.speed_limit;
+    const double wanted=head(target),target2=coefficient>0?std::min(limit2,wanted/coefficient):(wanted>0?limit2:0);
     const double correction=.5*map.inertia*(target2-speed*speed)/std::max(dt,map.gate_time);
     const double extracted=std::clamp(demand+loss+correction,0.,std::max(0.,drive));
-    const double next=shaft_power_step(speed,map.inertia,extracted,demand,loss,dt).angular_speed;
-    return {next,centrifugal_stage(next*map.radius,fraction,map.head_coefficient,p,t,
-                                   map.compressor_efficiency,gas),extracted};
+    return {shaft_power_step(speed,map.inertia,extracted,demand,loss,dt).angular_speed,q,t+work/cp,in,extracted};
 }
 double cooled_charge(double discharge,double sink,double effectiveness){
     return discharge-std::clamp(effectiveness,0.,1.)*(discharge-sink);

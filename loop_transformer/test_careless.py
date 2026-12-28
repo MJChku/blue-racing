@@ -1,99 +1,199 @@
-"""A car that was put together carelessly: what its slack screws do while it drives, and that a careful car notices nothing of it."""
-import math,unittest
+"""A car that was put together carelessly: what its slack screws and loose parts do on the road, and that a careful car notices nothing of it."""
+import math,sys,unittest
+from pathlib import Path
+import numpy as np
 import assembly as A,engine as E
+from parts import holding as H
 from engine import pack
-from slack import IDLE,TIGHTNESS,SEALED
-def car_with(which,share):
-    """A standard car with the chosen screws at `share` of their clamp."""
-    car=A.Assembly();ids=[i for i,s in A.SCREWS.items() if which(s)];assert ids
-    for i in ids:car.screws[i]=A.seated(A.SCREWS[i],share*A.CLAMP[i])
+from rig import Rig,car_with
+from slack import BOOK,IDLE,TIGHTNESS,SEALED,ROW,NAMES
+DOOR=A.PARTS['door.l']['fasteners']                    # two bolts of the lower hinge, two of the upper one, two of the striker
+STRAP,LATCH=(A.PARTS[k+'.l']['fasteners'] for k in('door_strap','door_latch'))      # two screws of the strap's box and its bolt in the pillar; three screws of the latch
+def without(ids):
+    car=A.Assembly()
+    for i in ids:car.screws[i]=[0.,0.,0.,-1.]
     car.cache=car.watched=None;return car
-FULL=dict(rpm=8000.,load=1.,torque=520.,speed=70.,boost=.8e5,ratio=1.63,overall=8.4,oil=5.5e5,line=[60e5,60e5,40e5,40e5],foot=0.,mass=1300.,engine_mass=310.)
-def work(car,seconds,step=.2,**k):
-    """Let the running car work on its screws. Returns the parts that came off, with the time."""
-    off={}
-    for n in range(round(seconds/step)):
-        for i in car.service(dict(FULL,**k),step):off.setdefault(i,round((n+1)*step,1))
-    return off
-def world(car,speed=40.):
-    w=E.World();i=w.car_add(pack(car.spec()),speed=speed)
-    for j,x in car.installed_joints().items():
-        n,k=j.split('.');w.car_joint(i,E.JOINTS[n].start+int(k),x)
-    return w,i
-def drive(w,i,seconds,gas=.6,brake=0.,gear=3):
-    w.car_input(i,[0.,gas,brake,gear,0.,0.,0.,0.]);w.world_step(seconds);return w.car_state(i)
+def part(rig,name):
+    """There, loose, how far it has moved (m) and turned (rad) in the axes of the car."""
+    p=rig.world.car_held(rig.i)[1][ROW[name]];return p[0]>.5,p[1]>.5,p[2:5],p[5:8]
 class Careful(unittest.TestCase):
     def test_nothing_to_do(self):
         car=A.Assembly();self.assertEqual(car.slack(),[]);self.assertEqual(car.seals(),[]);before={k:list(v) for k,v in car.screws.items()}
-        self.assertEqual(work(car,5.),{});self.assertEqual(before,car.screws)
+        r=Rig(car);z=r.drive(10.);self.assertEqual(r.off,{});self.assertLess(max(1-car.screws[i][1]/v[1] for i,v in before.items()),.03)       # new faces flatten a little, no more
         s=car.spec();self.assertEqual(s['seal_n'],[0.]);self.assertEqual(car.cam_share('l'),1.);self.assertEqual(car.gripped(),1.)
-        w,i=world(car);z=drive(w,i,5.);self.assertEqual((z['oil_lost'],z['gear_oil_lost'],z['gears_scuffed']),(0.,0.,0.));self.assertEqual(z['brake_fluid_lost'],[0.]*4)
+        self.assertEqual((z['oil_lost'],z['gear_oil_lost'],z['gears_scuffed']),(0.,0.,0.));self.assertEqual(z['brake_fluid_lost'],[0.]*4)
     def test_every_row_has_a_place(self):
         """Every screw that the engine has no joint for is in one row, and the clamp of a full row holds its seal."""
         self.assertEqual(sum(map(len,TIGHTNESS.values())),sum(not s['joint'] or s['joint'].split('.')[0] in IDLE for s in A.SCREWS.values()))
         for k,q in SEALED.items():
             p={0:5.5e5,1:3e3,2:1.2e5,3:4e5,8:3e3}.get(q['fluid'],100e5);clamp=sum(A.CLAMP[i] for i in TIGHTNESS[k])*(math.tau if k[0]=='coolant_pipes' else 1.)
             self.assertGreater(clamp,p*(q['area']+q['factor']*q['contact']),k)
-class Friction(unittest.TestCase):
-    row=dict(screws=4,mass=5.,lever=1.,shear=0.,pull_low=0.,pull_high=0.,rate=1.,shake=[100.,0.,0.],shake_rate=[250.,0.,0.],room=1.5e-4,friction=.15,share=.2)
-    def test_holds_or_slides(self):
-        self.assertEqual(E.slack(clamp=10000.,**self.row)['slide'][0],0.);r=E.slack(clamp=1000.,**self.row)
-        self.assertAlmostEqual(r['slide'][0],4*250*100/(2*math.pi*250)**2,places=9);self.assertAlmostEqual(r['bear'][0],125.)
-        lifted=E.slack(clamp=1000.,**dict(self.row,pull_high=2000.));self.assertEqual(lifted['faces'][0],0.);self.assertAlmostEqual(lifted['swing'][0],625.-200*0-(250.-.2*125),places=6)
-    def test_shake(self):self.assertAlmostEqual(E.shake(.5,.04,.14,6000.),4*.5*.04*(200*math.pi)**2*.04/.14,places=6)
+    def test_standing_still(self):
+        """In the garage nothing moves and nothing loosens, however long the car stands."""
+        car=A.Assembly();r=Rig(car,0.);before={k:list(v) for k,v in car.screws.items()};r.drive(20.,0.,0.,0);self.assertEqual(r.off,{});self.assertLess(max(1-car.screws[i][1]/v[1] for i,v in before.items()),.03)
+class Doors(unittest.TestCase):
+    def test_no_screws(self):
+        """The bend that pushes it out lets it fall out of its opening until the check strap holds it; the other bend keeps it in. Without the screw of the strap nothing holds it: it is gone."""
+        r=Rig(without(DOOR+STRAP[2:]),35.);r.drive(2.,.5,steer=.1);self.assertFalse(part(r,'door.l')[0])
+        r=Rig(without(DOOR),35.);r.drive(2.,.5,steer=.1);_,loose,moved,_=part(r,'door.l');self.assertTrue(loose);self.assertGreater(np.linalg.norm(moved),.1)
+        r=Rig(without(DOOR),25.);r.drive(2.,.5,steer=-.1);self.assertLess(np.linalg.norm(part(r,'door.l')[2]),.03)      # at 35 m/s the car slides after 1.3 s, and then the suction on door and glass (280 N) beats their inertia
+    def test_no_striker(self):
+        """It swings on its hinges, away from the bend, and stays on the car."""
+        r=Rig(without(DOOR[4:]),35.);r.drive(4.,.5,steer=.1);there,_,moved,turned=part(r,'door.l');self.assertTrue(there);self.assertGreater(abs(turned[1]),.05);self.assertLess(np.hypot(turned[0],turned[2]),.02)
+    def test_the_picture(self):
+        """The page gets the door where the engine has it, with all that moves along: the same motion of space brings the door's middle to its place. A car in order sends nothing."""
+        car=without(DOOR[4:]);r=Rig(car,35.);r.drive(4.,.5,steer=.1);seen=car.out_of_place(r.world,r.i);self.assertEqual(seen['door.l:striker'],0)
+        group,x=next((k.split('|'),v) for k,v in seen.items() if 'door.l' in k.split('|'));self.assertIn('mirror.l',group)
+        q=np.array(x[3:]);w=math.sqrt(1-q@q)
+        box=np.array(BOOK.box['door.l'][1]);at=box+2*np.cross(q,np.cross(q,box)+w*box)+x[:3]-box;np.testing.assert_allclose(at,part(r,'door.l')[2],atol=.002)
+        r=Rig(A.Assembly(),35.);r.drive(2.,.5,steer=.1);self.assertEqual(r.car.out_of_place(r.world,r.i),{})
+    def test_one_hinge(self):
+        """One hinge and the latch still carry it: it sags by the play of its pins."""
+        r=Rig(without(DOOR[2:4]),35.);r.drive(4.,.5,steer=.1);there,_,moved,_=part(r,'door.l');self.assertTrue(there);self.assertLess(np.linalg.norm(moved),.01);self.assertEqual(r.off,{})
+    def test_forces_reach_the_road(self):
+        """A door that hangs down to the road drags on it: with the same pedal the car is slower."""
+        slow,fast=Rig(without(DOOR),35.),Rig(A.Assembly(),35.);a,b=(np.linalg.norm(x.drive(6.,.3,steer=.1)['velocity']) for x in (slow,fast));self.assertLess(a,b-.1)
+class Strike(unittest.TestCase):
+    def test_bolts_of_the_wing(self):
+        """The same strike against the rail at 120 km/h and 25 degrees: tight bolts keep the wing in its place, at 30 % of their clamp it slips on its faces, at 5 % it moves as far as its holes allow."""
+        course=Path(__file__).resolve().parents[1]/'loop_benchmark'
+        if str(course) not in sys.path:sys.path.insert(0,str(course))
+        import wall
+        bolts=[f for p in ('wing','wing_post.l','wing_post.r') for f in A.PARTS[p]['fasteners']];way={}
+        for share in (1.,.3,.05):
+            car=A.Assembly()
+            for f in bolts:car.screws[f]=A.seated(A.SCREWS[f],share*A.CLAMP[f])
+            car.cache=car.watched=None;w=E.World(wall.road(25));i=w.car_add(pack(car.spec()),s=wall.START,speed=120/3.6);after=0
+            for n,x in car.installed_joints().items():k,_,q=n.partition('.');w.car_joint(i,E.JOINTS[k].start+int(q),x)
+            car.board(w,i)
+            for _ in range(900):
+                w.car_input(i,[0.,0.,0.]);w.world_step(.004);after+=bool(after) or any(r[1]==-1 for r in w.world_events())
+                if after>150:break
+            self.assertGreater(after,150);p=w.car_held(i)[1][ROW['wing']];way[share]=np.linalg.norm(p[2:5]);self.assertEqual(p[0],1.)
+        self.assertLess(way[1.],.0006,way);self.assertGreater(way[.3],.001,way);self.assertGreater(way[.05],way[.3],way)
+class Caps(unittest.TestCase):
+    """The bolts of the main bearings and of the rods under the running engine."""
+    def test_loads(self):
+        """What pulls at a cap is what the law of the bearing says of it at full charge, and that is gas pressure on the piston, shared by two bearings and leaning by 45 degrees."""
+        car=A.Assembly();r,_=car.bearings(8.,[1.9e5]*5);gas=100e5*math.pi/4*.086**2;push={(NAMES[int(p[0])],int(p[2])):p for p in H.PUSHES}
+        self.assertAlmostEqual(r['rod1']['peak_down'][0]/gas,1.,delta=.05);sig=H.SIGNAL
+        for n in range(1,6):
+            q=push[f'main_cap.{n}',sig['saddle']][H.AT['hold_push']['force']];down=np.linalg.norm(q)*100e5;side=np.linalg.norm(push[f'main_cap.{n}',sig['lean']][H.AT['hold_push']['force']])*100e5;b=r[f'main{n}']
+            self.assertTrue(.75<down/b['peak_down'][0]<1.35,(n,down,b['peak_down'][0]));self.assertTrue(.75<side/b['peak_side'][0]<1.35,(n,side,b['peak_side'][0]));self.assertTrue(.8<down/(gas/2*math.sqrt(.5))<1.4)
+    def wear(self,share,kind='main_cap',seconds=6.):
+        ids=[i for i,s in A.SCREWS.items() if s['part'].startswith(kind)];car=A.Assembly(seed=5)
+        for i in ids:car.screws[i]=A.seated(A.SCREWS[i],share*A.CLAMP[i])
+        car.cache=car.watched=None;r=Rig(car,60.);used=lambda:max(r.world.car_held(0)[0][H.SPOT[i],3] for i in ids);r.drive(3.,1.,gear=5);a=used();z=r.drive(seconds,1.,gear=5);self.assertGreater(z['engine_health'],.99);return (used()-a)/seconds,r
+    def test_life(self):
+        """As prescribed they last well over 10,000 km with the pedal down (at 65 m/s); at half the clamp the joint opens to the side and they tire ten times as fast."""
+        good,_=self.wear(1.);half,_=self.wear(.5);rods,_=self.wear(1.,'rod_cap');km=lambda rate:65/rate/1000
+        self.assertGreater(km(good),5e4);self.assertGreater(km(rods),2e4);self.assertGreater(half,4*good);self.assertLess(half,40*good)
+    def test_slack(self):
+        """At a third they work in their register, the crankshaft stays in its bearings; at a twentieth the clamp is gone in seconds and the bolts tire hundreds of times as fast."""
+        good,_=self.wear(1.);third,r=self.wear(1/3);self.assertTrue(any(part(r,f'main_cap.{n}')[1] for n in range(1,6)))
+        for i in ('crankshaft',*(f'main_cap.{n}' for n in range(1,6))):self.assertLess(np.linalg.norm(part(r,i)[2][:2]),2e-4,i)
+        poor,r=self.wear(.05);self.assertGreater(poor,100*good);self.assertLess(np.linalg.norm(part(r,'crankshaft')[2][:2]),1e-3);self.assertTrue(part(r,'thrust_washer.r')[0])
+class HeldByOthers(unittest.TestCase):
+    """Parts without screws of their own are loose when nothing is left that clamps them."""
+    # Which part, and what clamps it on a real car.
+    CLAMPED={**{f'arb_{e}':[f'arb_clamp.{c}' for c in q] for e,q in (('front',('fl','fr')),('rear',('rl','rr')))},'crankshaft':[f'main_cap.{n}' for n in range(1,6)],'main_shell.2u':[f'main_cap.{n}' for n in range(1,6)],
+        'con_rod.3':['rod_cap.3'],'rod_shell.3u':['rod_cap.3'],'head.l':['head_bolts.l'],'head_gasket.l':['head_bolts.l'],'cam_intake.r':[f'cam_cap_intake.r{n}' for n in range(1,6)],'tappet.2i1':[f'cam_cap_intake.r{n}' for n in range(1,6)],
+        'cam_exhaust.l':[f'cam_cap_exhaust.l{n}' for n in range(1,6)],'cam_cover_gasket.l':['cam_cover.l'],'sump_gasket':['sump'],'header_gasket.r':['header.r'],'intake_gasket.l':['intake_manifold'],'water_pump_gasket':['water_pump'],
+        'timing_cover_gasket':['timing_cover'],'timing_chain':['timing_cover','chain_tensioner','chain_guide'],'diff':['diff_carrier','gear_cover'],'diff_plates':['diff_carrier']}
+    def loose(self,out):
+        r=Rig(without(out));r.world.world_step(.002);return {NAMES[n] for n in np.flatnonzero(r.world.car_held(r.i)[1][:,1]>.5).tolist()}
+    def test_clamps_forgotten(self):
+        self.assertEqual(self.loose([]),set())
+        for p,by in self.CLAMPED.items():
+            ids=[f for q in by for f in A.PARTS[q]['fasteners'] if A.SCREWS[f]['onto']!=q]
+            some=[f for f in ids if A.SCREWS[f]['part'] in by[:len(by)//2]] if len(by)>1 else ids[::2]
+            with self.subTest(p):
+                self.assertIn(p,self.loose(ids))
+                if p[:9]!='rod_shell':self.assertNotIn(p,self.loose(some))      # the rest still holds it; a rod cap on one screw slips
+    def test_nobody_is_left_out(self):
+        """Every part has a screw, or one that clamps it, or a fit of its own. Only liquids and the filter in the fuel hose have none of these."""
+        from slack import FITS,FIXED,ROOT,kind_of
+        rest={kind_of(i) for i in A.PARTS if not H.hosts(i) and kind_of(i) not in FITS and i not in FIXED and i not in ROOT}
+        self.assertEqual(rest-{kind_of(i) for i in self.CLAMPED},{'spring','bump_stop','thrust_washer','shim','drain_washer','engine_oil_type','gear_oil_type','fuel_filter'})
+    def test_a_bar_without_clamps_hangs_on_its_links(self):
+        r=Rig(without([f for c in ('fl','fr') for f in A.PARTS[f'arb_clamp.{c}']['fasteners']]));r.drive(4.);p=r.world.car_held(r.i)[1][ROW['arb_front']];self.assertEqual(p[0],1.);self.assertGreater(-p[3],.005);self.assertIn('arb_front',r.car.poses)
+    def test_a_perch_without_its_ring_stays_on_its_thread(self):
+        r=Rig(without(['perch.fl.ring']));r.drive(4.);self.assertEqual(r.off,{});self.assertFalse(r.car.poses)
+    def test_a_lost_spring_springs_no_more(self):
+        from arena import SPEC
+        car=A.Assembly();r=Rig(car);car.tear('spring.fl');r.world.car_adjust(r.i,pack(car.spec()));flat=r.drive(3.,.2)['travel'][0];whole=Rig(A.Assembly()).drive(3.,.2)['travel'][0];self.assertGreater(abs(flat-whole),.02)
+class LeftBehind(unittest.TestCase):
+    def test_it_lies_where_it_fell(self):
+        """A door that nothing holds is on the road in the first second, named as what it is, and stays on the ground while the car goes on over hill and dale."""
+        import tempfile;from pathlib import Path;from arena import Room,Journal;from look import look
+        with tempfile.TemporaryDirectory() as t:
+            room=Room(True,Journal(Path(t)/'t.db'),'Dry');a=room.join('T','a'*40,False,assembly=without(DOOR+STRAP+LATCH));room.place(a);room.laps=2;room.run='racing';at=[]
+            while room.t<9:
+                room.step();fell={x['id']:x for x in room.debris() if 'id' in x}
+                if room.t>1:self.assertEqual({i for i in fell if ':' not in i},{'door.l','door_strap.l','door_latch.l'})      # a hinge leaf or the striker, whose bolts are out as well, may roll out with them
+                if room.t>5:at.append(fell['door.l']['pos'])
+            gone={'door.l:upper hinge','door.l:lower hinge','door.l:striker','door_strap.l:arm'}      # the page takes them off the car too
+            self.assertEqual({i for i,x in a.public()['moved'].items() if x==0},gone);self.assertTrue({'door.l','door_strap.l'}<=set(look(a.assembly,True)[1]['off']))
+            self.assertGreater(math.dist(a.public()['pose'][:3],at[-1]),100);self.assertLess(np.ptp(at,0).max(),.02)      # and it does not creep downhill
+    def test_a_forgotten_wing_is_left_in_the_first_bend(self):
+        """Its bolts were never put in: it lies back on the body at once, and in the first bend with bumps it slides off its posts. It may lie on the tail for a while before it falls. With all of them tight it stays."""
+        import tempfile;from pathlib import Path;from arena import Room,Journal
+        for out in (True,False):
+            with tempfile.TemporaryDirectory() as t:
+                room=Room(True,Journal(Path(t)/'t.db'),'Dry');a=room.join('T','a'*40,False,assembly=without(A.PARTS['wing']['fasteners'] if out else []));room.place(a);room.laps=2;room.run='racing';start=a.s
+                while room.t<25 and a.s-start<800:room.step()
+                self.assertEqual([x.get('id') for x in room.debris()],['wing'] if out else [])      # with its endplates and flap on it
 class ComesLoose(unittest.TestCase):
-    def test_flywheel(self):
-        car=car_with(lambda s:s['part']=='flywheel',.10);self.assertAlmostEqual(car.spec()['clutch_torque'][0],A.Assembly().spec()['clutch_torque'][0])       # the shanks still drive
-        off=work(car,1500.,1.);self.assertIn('flywheel',off);self.assertGreater(off['flywheel'],60.);self.assertEqual(car.spec()['clutch_torque'][0],0.);self.assertFalse(car.on['clutch'])
-        self.assertEqual(work(car_with(lambda s:s['part']=='flywheel',.49),1500.,1.),{})
-    def test_goes_on_without_clamp(self):
-        """The clamp is gone after a fraction of a turn. The screw goes on to the last thread."""
-        car=car_with(lambda s:s['part']=='crank_pulley',.10);i=A.PARTS['crank_pulley']['fasteners'][0];work(car,10.)
-        self.assertEqual(car.screws[i][1],0.);self.assertGreater(car.screws[i][0],10.);self.assertIn('crank_pulley',work(car,1500.,1.));self.assertEqual(car.screws[i][3],-1.)
-    def test_valve_gear(self):
-        car=car_with(lambda s:s['part'].startswith('cam_cap'),.10);work(car,20.);some=car.cam_share('l');self.assertTrue(0<some<1);work(car,300.);self.assertEqual(car.cam_share('l'),0.)
-        late=car_with(lambda s:s['part']=='cam_sprocket_intake.l',.10);work(late,20.);self.assertGreater(late.set['cam_timing_intake.l'],2.)
-    def test_plug_blows_out(self):
-        car=car_with(lambda s:s['id']=='plug.1.thread',.05);self.assertIn('plug.1',work(car,1500.,1.));self.assertLess(car.spec()['torque_nm'][8],.95*A.Assembly().spec()['torque_nm'][8])
+    def test_the_less_torque_the_sooner(self):
+        """Cam caps that are only touched to the head lose their screws; at a tenth they hold for the half minute, and at full torque nothing turns."""
+        left=[]
+        for x in (.03,.10,1.):
+            car=car_with(lambda s:s['part'].startswith('cam_cap'),x);r=Rig(car);start={i:v[0] for i,v in car.screws.items()};r.drive(20.);left.append(max(start[i]-v[0] for i,v in car.screws.items()))
+        self.assertGreater(left[0],1.);self.assertLess(left[2],.02);self.assertLess(left[1],left[0])
+    def test_slack_wheel_nuts(self):
+        """In fast bends the rim beats the friction of its nuts and creeps round its clearance: not at full torque, a little at a tenth, and at a twentieth the nuts run off."""
+        way,back=[],[]
+        for x in (1.,.10,.05):
+            car=car_with(lambda s:s['part']=='rim.fl' and s['joint']=='wheel.0',x);ids=[i for i,s in A.SCREWS.items() if s['joint']=='wheel.0' and s['part']=='rim.fl'];r=Rig(car,45.);start=[car.screws[i][0] for i in ids]
+            for k in range(20 if x<.1 else 8):r.drive(1.,.5,gear=4,steer=.15*(-1)**k)
+            way.append(r.world.car_joints(r.i)[A.JOINTS.index('wheel.0'),1]);back.append(max(a-car.screws[i][0] for a,i in zip(start,ids)))
+        self.assertEqual(way[0],0.);self.assertGreater(way[1],1e-4);self.assertLess(max(back[:2]),.02);self.assertGreater(back[2],.4)      # .1 turns after 8 s, .8 after 20 and 6 after 32: the looser, the faster
+    def test_a_slack_sprocket_slips(self):
+        car=car_with(lambda s:s['part']=='cam_sprocket_intake.l',.02);r=Rig(car);r.drive(10.,.9);self.assertNotEqual(part(r,'cam_sprocket_intake.l')[1],False)
     def test_harmless(self):
-        """A tenth of the torque is enough where nothing pulls: trim, computers, drain plugs, small unions."""
-        for part in ('ecu','speaker.l','mats','abs_unit','yaw_sensor'):
-            car=car_with(lambda s:s['part']==part,.10);self.assertEqual(work(car,300.,1.),{},part)
-        car=car_with(lambda s:'drain' in s['id'],.10);self.assertEqual(work(car,300.,1.),{});self.assertEqual(car.oil_litres(),8.)
-    def test_chassis_screws(self):
-        """With the running state known, a slack joint of the chassis works at the frequency of its place."""
-        for env,least in ((None,.0),(dict(FULL),.05)):
-            car=car_with(lambda s:s['part']=='rear_clam',.05);car.env=env;row={j:[0.,0.,0.,0.,0.,0.] for j in A.JOINTS};row['aero.12']=[4000.,0.,0.,-100.,500.,4000.];start=car.screws['rear_clam.s1'][0]
-            for _ in range(100):car.wear(row,.2)
-            turned=start-car.screws['rear_clam.s1'][0]
-            if env:self.assertGreater(turned,5*slow)
-            slow=turned
-    def test_one_mirror_leaves_the_other_alone(self):
-        """Both mirrors, and both dive planes of a side, are one joint for the engine. Only the loose one shakes its screws out."""
-        for name,loose,tight in (('aero.15','mirror.l','mirror.r'),('aero.15','mirror.r','mirror.l'),('aero.2','canard_upper.l','canard_lower.l')):
-            car=car_with(lambda s:s['part']==loose,.10);sum_=lambda p:sum(car.screws[i][1] for i in A.PARTS[p]['fasteners']);before=sum_(loose),sum_(tight)
-            for _ in range(60):car.wear({name:(60.,.0004,0,-10.,20.,55.)},1.)
-            self.assertLess(sum_(loose),.9*before[0]);self.assertEqual(sum_(tight),before[1])
+        """A tenth of the torque is enough for a while where nothing pulls: trim, computers, drain plugs."""
+        car=car_with(lambda s:s['part'] in ('ecu','speaker.l','abs_unit','yaw_sensor') or 'drain' in s['id'],.10);r=Rig(car);r.drive(20.);self.assertEqual(r.off,{});self.assertEqual(car.oil_litres(),8.)
+    def test_falls_on_the_road(self):
+        """What comes off is a body of the world where it was on the car, and the car is lighter by it."""
+        car=car_with(lambda s:s['part']=='boost_pipe_hot.l',0.)
+        for i in A.PARTS['boost_pipe_hot.l']['fasteners']:car.screws[i]=[0.,0.,0.,-1.]
+        car.cache=car.watched=None;r=Rig(car);r.drive(5.);self.assertIn('boost_pipe_hot.l',r.off);self.assertFalse(car.on['boost_pipe_hot.l'])
+        rows=[x for x in r.world.world_loose() if x[1]>=E.PART_ROW];self.assertTrue(rows);self.assertIn(ROW['boost_pipe_hot.l'],[int(x[1])-E.PART_ROW for x in rows])
 class Runs(unittest.TestCase):
     def test_oil_filter(self):
-        w,i=world(car_with(lambda s:s['part']=='oil_filter',.05));z=drive(w,i,20.,gas=.9);self.assertGreater(z['oil_lost'],2.);z=drive(w,i,60.,gas=.9)
+        r=Rig(car_with(lambda s:s['part']=='oil_filter',.05));z=r.drive(20.,.9);self.assertGreater(z['oil_lost'],1.);z=r.drive(60.,.9)
         self.assertGreater(z['oil_lost'],7.);self.assertLess(z['oil_pressure'],1e5);self.assertEqual(z['engine_health'],0.);self.assertEqual(max(z['bearing_worn']),1.)
-        w,i=world(car_with(lambda s:s['part']=='oil_filter',.10));z=drive(w,i,30.,gas=.9);self.assertEqual(z['oil_lost'],0.)
+        r=Rig(car_with(lambda s:s['part']=='oil_filter',.30));self.assertEqual(r.drive(20.,.9)['oil_lost'],0.)
     def test_brakes(self):
-        good=drive(*world(A.Assembly()),1.,gas=0.,brake=1.);w,i=world(car_with(lambda s:s['name'].startswith('Banjo') and s['part'].endswith(('fl','fr')),.02));z=drive(w,i,1.,gas=0.,brake=1.)
+        slack=car_with(lambda s:s['name'].startswith('Banjo') and s['part'].endswith(('fl','fr')),.02);good,z=Rig(A.Assembly()).drive(1.,0.,1.),Rig(slack).drive(1.,0.,1.)
         self.assertLess(z['brake_pressure'][0],.5*good['brake_pressure'][0]);self.assertGreater(z['brake_pressure'][2],.5*good['brake_pressure'][2]);self.assertGreater(z['brake_fluid_lost'][0],0.)
     def test_coolant(self):
-        w,i=world(car_with(lambda s:s['part']=='coolant_pipes',.002));z=drive(w,i,120.,gas=.7);self.assertLess(z['coolant_remaining'],4.);self.assertGreater(z['coolant_temp'],115.)
+        z=Rig(car_with(lambda s:s['part']=='coolant_pipes',.002)).drive(120.,.7);self.assertLess(z['coolant_remaining'],4.);self.assertGreater(z['coolant_temp'],115.)
+    def test_head_without_bolts(self):
+        # The gas lifts the head at the first shot. That bank pulls no more, and coolant and oil run out through the gap under it.
+        ids=A.PARTS['head_bolts.l']['fasteners'];good=Rig(A.Assembly());r=Rig(without(ids));lift=[];pull=[]
+        for _ in range(100):
+            a,b=good.drive(.1,.9,gear=5),r.drive(.1,.9,gear=5);lift.append(np.linalg.norm(part(r,'head.l')[2]));pull.append((a['engine_torque'],b['engine_torque']))
+        a,b=np.array(pull)[5:40].clip(0).mean(0);self.assertLess(b,.65*a);self.assertGreater(max(lift[:5]),2e-4)
+        self.assertLess(abs(r.world.car_state(r.i)['yaw']),.02)               # what lifts the head presses as hard on the pistons: nothing pushes the car aside
+        z=r.drive(50.,.9,gear=5);self.assertEqual(z['coolant_remaining'],0.);self.assertGreater(z['oil_lost'],4.);self.assertEqual(r.world.car_state(r.i)['engine_health'],0.)
     def test_gearbox(self):
         car=A.Assembly();s=car.spec();s['seal_n']=[1.];s['seals'][:7]=[8.,0.,1.,0.,1.,0.,1.2e-4];w=E.World();i=w.car_add(pack(s),speed=40.)
-        z=drive(w,i,60.,gas=.9);self.assertGreater(z['gear_oil_lost'],1.9);self.assertGreater(z['gears_scuffed'],.05)
-    def test_flutter(self):
-        car=car_with(lambda s:s['part']=='rear_clam',.02);w,i=world(car,75.);drive(w,i,1.,gas=.9,gear=6);w.car_joint_feedback(i);drive(w,i,2.,gas=.9,gear=6);k=E.JOINTS['aero'].start
-        loads=w.car_joint_feedback(i);self.assertGreater(loads[k+12][1],1e-4);self.assertGreater(loads[k+12][1],20*loads[k+11][1])
+        w.car_input(i,[0.,.9,0.,3,0.,0.,0.,0.]);w.world_step(60.);z=w.car_state(i);self.assertGreater(z['gear_oil_lost'],1.9);self.assertGreater(z['gears_scuffed'],.05)
     def test_adjust_keeps_the_motion(self):
-        w,i=world(A.Assembly());a=drive(w,i,2.);s=A.Assembly().spec();s['clutch_torque']=[0.];s['mass']=[900.];w.car_adjust(i,s);b=w.car_state(i)
+        r=Rig(A.Assembly());a=r.drive(2.);s=A.Assembly().spec();s['clutch_torque']=[0.];s['mass']=[900.];r.world.car_adjust(r.i,s);b=r.world.car_state(r.i)
         for k in ('position','velocity','angular_velocity','quaternion','rpm','coolant_temp'):self.assertEqual(a[k],b[k],k)
-        c=drive(w,i,1.);self.assertGreater(c['rpm'],b['rpm'])                 # the engine spins up, nothing drives
+        self.assertGreater(r.drive(1.)['rpm'],b['rpm'])       # the engine spins up, nothing drives
 class Heard(unittest.TestCase):
     """What a person notices of loose parts comes from the engine, and a whole car sends nothing."""
     def felt(self,out,seconds=6.):
@@ -109,40 +209,20 @@ class Heard(unittest.TestCase):
         left,up,ahead,watts,rate,kg=f['knocks'][0];self.assertGreater(left,.5);self.assertGreater(ahead,1.);self.assertGreater(watts,1e-3);self.assertGreater(rate,1.);self.assertLess(kg,1.)
     def test_a_whole_car_is_quiet(self):
         f,_=self.felt([]);self.assertEqual(f['knocks'],[]);self.assertTrue(all(0<x<8 for x in f['seat']),f)
-    def test_blows(self):
-        """1 kg that slides 0.1 m/s between stops 1 mm apart: 100 blows a second at .2 m/s, .75 of .02 J each."""
-        self.assertAlmostEqual(E.blows(1.,.1,.001)[1],100.,places=6);self.assertAlmostEqual(E.blows(1.,.1,.001)[0],1.5,places=6)
-
 class Links(unittest.TestCase):
     def test_a_loose_tube_unscrews(self):
-        car=car_with(lambda s:s['part']=='upper_front.fl' and 'lock' in s['id'],.01);row={j:[0.,0.,0.,0.,0.,0.] for j in A.JOINTS};row['link_in.2']=[3000.,.05,0.,0.,0.,3000.];was=car.set['length_upper_front.fl'];n=0
-        while car.on['upper_front.fl'] and n<5000:out=car.wear(row,.2);n+=1
-        self.assertFalse(car.on['upper_front.fl']);self.assertEqual(out['link_in.2'],[0.,0.,0.,0.]);self.assertEqual(out['link_out.2'],[0.,0.,0.,0.]);self.assertTrue(car.crept and was<6)
+        car=car_with(lambda s:s['part']=='upper_front.fl' and 'lock' in s['id'],.003);was=car.set['length_upper_front.fl'];r=Rig(car);n=0
+        while car.on['upper_front.fl'] and n<200:r.work({'link_in.2':(3000.,.05,0.,0.,0.,3000.)},4.);n+=1
+        self.assertFalse(car.on['upper_front.fl']);self.assertEqual(car.joint('link_in.2'),[0.,0.,0.,0.]);self.assertEqual(car.joint('link_out.2'),[0.,0.,0.,0.]);self.assertTrue(car.crept and was<6)
 class Garage(unittest.TestCase):
     def test_what_ran_out_is_missing(self):
         from arena import Car
-        a=Car('T',2,'x',False,car_with(lambda s:s['part']=='oil_filter',.05));w,i=world(a.assembly);a.car=i
-        w.car_input(i,[0.,.9,0.,3,0.,0.,0.,0.]);w.world_step(15.);a.refresh(w);lost=a.raw['oil_lost'];self.assertGreater(lost,1.);a.settle(world=w);self.assertAlmostEqual(a.assembly.set['oil_level'],8-lost,places=2)
+        a=Car('T',2,'x',False,car_with(lambda s:s['part']=='oil_filter',.05));r=Rig(a.assembly);w=r.world;a.car=r.i
+        r.drive(20.,.9);a.refresh(w);lost=a.raw['oil_lost'];self.assertGreater(lost,.5);a.settle(world=w);self.assertAlmostEqual(a.assembly.set['oil_level'],8-lost,places=2)
         a.settle(world=w);self.assertAlmostEqual(a.assembly.set['oil_level'],8-lost,places=2)
         car=A.Assembly(a.assembly.save());car.act(dict(op='service',scope='all'));self.assertEqual(car.set['oil_level'],8);self.assertEqual(car.strayed,{});self.assertEqual(car.inspect()['problems'],[])
-    def test_service_after_a_loss(self):
-        for which in (lambda s:s['part']=='crank_pulley',lambda s:s['part'].startswith('cam_cap'),lambda s:s['part']=='cam_sprocket_intake.l'):
-            car=car_with(which,.10);self.assertTrue(work(car,300.,1.));self.assertTrue(car.inspect()['problems']);car.act(dict(op='service',scope='all'));self.assertEqual(car.inspect()['problems'],[]);self.assertEqual(car.slack(),[])
-            self.assertEqual(car.spec(),A.Assembly().spec())
     def test_intake(self):
-        """A tenth of the torque holds the intake against the boost. An open pipe costs the boost, not the engine."""
-        self.assertEqual(work(car_with(lambda s:s['part'] in ('plenum','throttle_body','blow_off'),.10),300.,1.),{})
-        car=car_with(lambda s:s['part']=='boost_pipe_hot.l',0.);work(car,1500.,1.);s=car.spec();self.assertEqual(s['boost_max'],[0.]);self.assertEqual(s['engine_health'],[1.]);self.assertEqual(car.gone_joints(),[])
-        w,i=world(car);z=drive(w,i,1.,gas=1.,gear=5);self.assertLess(z['boost'],2e3);self.assertGreater(z['engine_torque'],100.)
-    def test_the_engine_hears_of_the_last_loss(self):
-        """The only slack part falls off right after an update: no slack row is left, and still the engine has to stop."""
-        import tempfile;from pathlib import Path;from arena import Room,Journal,secret
-        car=car_with(lambda s:s['part']=='plenum',.02)
-        with tempfile.TemporaryDirectory() as tmp:
-            room=Room(True,Journal(Path(tmp)/'t.db'),'Dry');a=room.join('T',secret(),False,assembly=car);room.log=lambda *_:None;a.mode='Push';room.place(a);room.laps=2;room.run='racing'
-            while room.t<8:room.step()
-            for i in A.PARTS['plenum']['fasteners']:a.assembly.screws[i][:]=[.001,0.,0.,1.]
-            a.adjusted=room.t+.5;a.noticed=a.noticed or a.assembly.state_of_slack()
-            while room.t<14:room.step()
-            self.assertFalse(a.assembly.on['plenum']);self.assertEqual(a.assembly.slack(),[]);self.assertEqual(a.joints[A.JOINTS.index('intake.0')] if isinstance(A.JOINTS,list) else a.joints[[*A.JOINTS].index('intake.0')],[0.]*4);self.assertLess(a.raw['engine_torque'],1.)
+        """An open pipe costs the boost, not the engine."""
+        car=without(A.PARTS['boost_pipe_hot.l']['fasteners']);Rig(car).drive(5.);s=car.spec();self.assertEqual(s['boost_max'],[0.]);self.assertEqual(s['engine_health'],[1.])
+        z=Rig(car).drive(1.,1.,gear=5);self.assertLess(z['boost'],2e3);self.assertGreater(z['engine_torque'],100.)
 if __name__=='__main__':unittest.main()

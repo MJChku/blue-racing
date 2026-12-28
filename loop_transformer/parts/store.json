@@ -1,0 +1,41 @@
+{
+ "about": "How long an ordered part takes to the garage, in minutes on the clock of the bay. Estimates: wearing parts and small parts lie in the van in the paddock, parts of brakes, suspension and electrics in the store at the circuit, body panels and castings come from the works, another car takes until the next day. `minutes` is for a kind of part and goes before `groups`.",
+ "minutes": {
+  "tyre": 10,
+  "rim": 10,
+  "pad_inner": 10,
+  "pad_outer": 10,
+  "disc": 10,
+  "plug": 10,
+  "oil_filter": 10,
+  "air_filter": 10,
+  "fuel_filter": 10,
+  "drain_washer": 10,
+  "drive_belt": 10,
+  "battery": 45,
+  "coil": 45,
+  
+  "block": 720,
+  "front_clam": 240,
+  "rear_clam": 240,
+  "car": 1440
+ },
+ "groups": {
+  "wheels": 10,
+  "brakes": 45,
+  "front": 45,
+  "rear": 45,
+  "steering": 45,
+  "electrics": 45,
+  "fuel": 45,
+  "cooling": 60,
+  "aero": 60,
+  "air": 60,
+  "cabin": 60,
+  "body": 120,
+  "gearbox": 180,
+  "engine": 180,
+  "chassis": 240
+ },
+ "other": 60
+}

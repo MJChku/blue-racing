@@ -176,7 +176,7 @@ As built: `joints()` keys look like `link_in.4`, and `joint_array()` gives the e
 - `wear()` takes 3 or 6 numbers per joint: peak N, slip m, separated, then lowest axial, highest axial (positive pulls the faces apart) and highest shear in N.
   Clamp on the faces falls by 80 % of the axial load; shear beyond their friction slides them and unwinds the screws. The bolt feels the other 20 %, or everything once the faces part;
   that swing uses up fatigue life (VDI 2230 limit, Miner sum) at an assumed 4 cycles per second. `state().fatigue` lists the share used per screw; `inspect` and `service` replace from half, and at 1 the screw breaks.
-  With screws missing the load acts beside those that are left, and `engine_lever()` says how much harder it pulls at the worst of them (Shigley's eccentric bolt group).
+  With screws missing the load acts beside those that are left, and `phys::worst_share` says how much harder it pulls at the worst of them (Shigley's eccentric bolt group).
 - `mount_rate` is the mean of the four engine mounts while the field has one place. With `X(mount_rate,4)` the assembly sends front left, front right, rear left, rear right, and `X(mount_pos,12)` where they stand.
 - Gear teeth pit in about 60 h; a magnesium case or thin oil shortens that. `battery_minutes` in the sheet is how long the car runs without its alternator.
 
@@ -190,9 +190,50 @@ The bolts of a cylinder head share one gasket. `turn` and `torque` on one of the
 
 `valve_hit_rpm` and `valve_burn` in spec.def carry what can go wrong while driving, `valve_bent` and `valve_burnt` in state.def what did. `ring_scuff`, `rod_open_rpm` and `rod_break_rpm` do the same for rings and rods, with `ring_scored` and `rod_failed`, and `bearing_wear` and `bearing_dry` for the 13 crankshaft bearings, with `bearing_worn`. `damage()` takes these five as optional keys; without them it blames the valves for health lost at normal temperatures.
 
-### Slack screws while driving
+### What holds the parts while driving
 
-`Assembly.slack()` lists the rows of screws with less than half their clamp that no joint of the engine knows; it is empty for a careful car. The race room calls `service(state, seconds)` for them after `wear()`. It turns and tires the screws and returns parts that came off (ids) and rows of screws that fell out of a part that stays (id of the first screw). When `state_of_slack()` has changed, at most once a second, the room sends a new `spec()` with `car_adjust`. `env` holds the running state meanwhile; while it is set, fluids do not vanish from `spec()`, as the engine drains them itself. `settle()` clears it and takes what ran out (`oil_lost`, `gear_oil_lost`, `brake_fluid_lost`, `coolant_remaining` in state.def) off the fill settings. `seals` in spec.def lists up to 24 seals with slack screws, `panel_pull` the suction on each cover.
+The engine owns every part and screw of a car. `World.car_hold(i, tables)` hands them over once, `Assembly.tables()` in `slack.py` makes the ten tables: parts, screws, ties (hinge pins, straps, cables and the nut that holds them, seals between door and frame), shapes, pushes, patches of skin, rows of screws, seats of joints, adjuster threads, moving masses. Their columns are the `hold_*.def` files. No table says what may happen to a part. The names stay in Python: the engine knows numbers of parts only.
+
+`engine/holding.cpp` feeds the law `physics/holding.hpp` in every step (.5 ms) with the acceleration of the six bodies that parts are screwed to: shell, four wheel carriers, engine. Each screw feels what the drive does to its part.
+
+- **Tight** parts cost next to nothing. A bound for each part says from which acceleration on its friction could give way, and only then it is worked out exactly. Every .4 s the shake of that time turns, tires and settles the screws.
+- **Moving** parts have at least one screw whose faces slide, or none at all. They are bodies of their own with six degrees of freedom. Screws, pins, ropes, seals and contacts act on them in one implicit system together with the body they hang on.
+- What a loose part, a blow or a contact does to a tight one is handed on through its screws to its host in the same step: `press(part, force, moment)` puts a load on, `bear()` passes it from the outermost part inwards. The screws of every part on the way feel it.
+- **Lost** parts leave the car at their speed and lie on the road.
+
+The step from tight to moving keeps place, clamp and energy: `test_holding switching`. `World.car_held(i)` reads back screws, parts and threads, `Assembly.take()` books them on the car. `board()` hands a car over; a car that was put into the world by hand needs it as well.
+
+`Assembly.seals()` lists up to 24 seals with slack screws for `spec()`. They still pass through Python and go to the engine with the holes in covers and pipes in a later step, as do the own loads of parts (`loads` in slack.py).
+
+A part without own screws is held by the screws that clamp it between others, or by its fit: `hold_stack.def` says what sits on what, `fits` in `hold_piece.def` what stays by itself, and `Holding::find_pinches` finds the rest.
+
+### The car in the garage
+
+The same state and the same solver without a race. Nothing here knows which part it is, and nothing is a shortcut. All in `engine/bench.cpp`, with these methods of `World`:
+
+| Call | What it does |
+| --- | --- |
+| `screw_torque(car, screw, moment, most)` | Turns with a torque in N m, by at most `most` radians. Returns the angle it went, what resists going on and going back, clamp, turns and soundness. The clamp is for the program, the player should not see it |
+| `screw_set(car, screw, turns, good, used, lean)` | Puts a screw into its hole or takes it out. One that leans too far as it bites is crossed. Returns how far it sits sideways, leans and stands off, and 1 if it does not go in |
+| `grip(car, hand, part, force, moment, at)` | Up to four hands, each with a force and a moment on a part at a point. They stay until changed |
+| `bench(car, seconds, up, floor)` | Lets time pass with the car on its wheels or a lift. Returns how many parts move. At rest it costs nothing |
+| `part_place(car, part, moved, turned)`, `part_take(car, part)` | Holds a part at a place, takes it off. `part_take` refuses while screws clamp it |
+| `part_hook(car, part, on)` | Hangs in or takes off its plugs and small hoses. Straps and cables with a nut have their own screws |
+| `part_way(car, part, way, most)` | How far it can go in a direction, how many holds it still has and which part is in the way. The boxes are coarse, so 1 to 2 cm |
+
+`engine/shop.hpp` gives other C++ of the garage the same screws and parts without a way through Python: read a screw, `turn` it, let it `bite`, put oil or a lock on it, take a `fresh` one, `take` and `put` parts. None of these lets time pass. Each screw has a `mark` that grows with every change.
+
+The state of a screw is the end of `hold_screw.def`: turns, clamp, soundness, fatigue, flattening; share of its lock, friction over that as delivered, lean of a crossed thread, share of its thread, and the most that its gasket has borne. `Assembly.turned(world, car)` reads it into the car after work, `take` after a drive.
+
+### Wear and service
+
+`engine/ageing.cpp` adds up what a drive puts the parts through, every 16 ms: heat (Arrhenius), turns, slide, load cycles, fuel, air. The sums are listed in `ageing.def` and read with `car_ageing`. They only observe. The water that brake fluid takes up reaches the engine as `fluid_water`, and `engine/brakes.cpp` lets the fluid boil.
+
+`wear.py` turns the sums into shares of life. `LIVES` holds each kind's life, renewal point, end and symptom; `age(use)` applies them. A worn part changes the numbers in `spec()`, its joint (play), or a seal row (leak). `Room.wear_out` calls this at most every five seconds. The engine gets a new spec by `car_adjust` only when a part passes a quarter of its life (rubber: a tenth) or ends, and at most every 30 s for what has only aged. Oil films are solved again one bearing per tick (`film_work`). So a fresh car drives its first lap as if nothing aged. `settle()` books the rest after the drive.
+
+`AGEING` (`SLIPSTREAM_AGEING`, 10) is the only factor on the pace; 1 is real. Tread, pads, disc thickness and the hardening of rubber always run at the real rate. The scatter of 15 % in life belongs to a part (seed, id, serial); there are no dice while driving.
+
+The saved car carries `km`, `hours`, `fitted_at` (km and hours when each part went on), `aged` (fluids, rubber, disc cracks, metal in the oil, battery) and `book`, one entry per visit with who did it. `state()['log']` is what the page and the agent read. The operation `flush` renews a fluid. `drive` with `counts` books the wear of a test drive on the car itself.
 
 ### Damage, repair and builds
 
@@ -214,21 +255,55 @@ A damaged part has `damage: {kind, amount, text, ...}` in `state()`; kinds are b
 
 ## Garage protocol
 
-`GET /parts` returns the catalogue. `POST /garage` with `{owner, op, ...}` runs `act`, saves, and returns its result with `inspect()` when asked with `inspect:true`; op `state` returns everything.
+`GET /parts` returns the catalogue. `POST /garage` with `{owner, op, ...}` is one request of the page or of an agent; op `state` returns the car as eyes see it. The operations of `act` are refused: work on the car is `hands`, below. Tests may name those they need with `crew`.
 An owner can keep up to 20 builds of their own, stored beside the car in `<owner file>.builds`:
 - `{op:'keep', name}` saves the parts and settings of the car as it stands, `{op:'drop', name}` deletes them. Both return `mine`, the names; so does `state`.
-- `{op:'plan', id}` or `{op:'plan', own:name}` returns what an order would change on this car without changing it: `parts`, `adjusters`, `torques`, `sheet` before and after, `seconds` and `ready`. It runs the real job on a copy.
-- `{op:'build', own:name}` rebuilds the car to an own build.
+- `{op:'plan', id}` or `{op:'plan', own:name}` returns the parts to change and the settings to make, as a list of work. Nothing builds a car but the hands.
 
 `GET /parts` is sent with gzip and an ETag; the browser asks again on each visit and gets 304 while the program is the same.
 
-**Air.** `air` in spec.def holds up to 80 pieces of skin, wings, ducts and floor, each only with place, directions, size, thickness, roughness and the joint that holds it (`parts/air.py` writes them from the shapes). `Car::aero` sends them all through `physics/panel.hpp`, which knows no part names; `Car::panel_load` does the same for a piece that has moved, turned or has its own speed. [LAWS-panel.md](../physics/LAWS-panel.md) has the functions and the laws.
+**Air.** `air` in spec.def holds up to 80 pieces of skin, wings, ducts and floor, each only with place, directions, size, thickness, roughness, the part it belongs to and the surface under which the engine reports it (`parts/air.py` writes them from the shapes). `Car::aero` sends them all through `physics/panel.hpp` and `physics/hull.hpp`, which know no part names; `Car::piece_air` does it for each piece, also for one that has moved, turned or has its own speed. The fastenings of a part get this load as signals: outwards and along it for every piece, and for a region of the drawn skin also across it and as a moment about its middle. [LAWS-panel.md](../physics/LAWS-panel.md) has the functions and the laws.
 
 **Wind tunnel.** Both operations work on a copy in a process of their own, two at a time at most, and change nothing on the car.
 - `{op:'tunnel', speed, yaw, height, sweep}` takes km/h, degrees and mm; without `height` the car stands on its springs. `sweep` is `speed`, `yaw`, `height`, `all` or a list. The answer has `tunnel`: forces in N, `yaw_moment` in N m about the middle of the wheelbase, `cda` and `cla` in m², `parts`, `ride`, `lost`, `loosened` and `sweeps`.
 - `{op:'flow', size, solid, wheels, yaw, cell}` takes the shape as the page draws it, cells as gzip in base64, and returns velocity, pressure and swing as signed bytes with `scales`. `race/tunnel.js` turns parts into cells, follows the smoke lines and colours the skin.
 
-**Counts.** `Counted` in `garage.py` counts what is really done to a car: parts fitted and taken off, screws whose torque passes four fifths of the specified one, turns, measurements and settings, each for `you`, `agent` and `crew` (the steps inside a service or build). `strip` and `reset` start a new count. Answers carry it as `steps`. It is saved beside the car in the same file and is not part of `Assembly.save()`, because races compare saves.
+**Counts.** `Counted` in `garage.py` counts what is really done to a car: parts fitted and taken off, screws whose torque passes four fifths of the specified one, turns, measurements and settings, each for `you` and `agent`. Answers carry it as `steps`. It is saved beside the car in the same file and is not part of `Assembly.save()`, because races compare saves.
+
+### The mechanic's hands
+
+**State.** `engine/hands_work.cpp` holds a workshop: parts, screws and tools with place and mass, two hands with a grip of 17 numbers (five fingers in 15 bends, how far the thumb goes across, how far the fingers are spread), the body (place of the feet, heading, height, lean), the lift, and one clock, which is the working time of the car. `physics/grasp.hpp` has the shape of the hand, the closing of fingers on a surface, the arm of two bones, and distances to solids. A hand holds one tool, part, screw or the switch of the lift. A heavy part takes two hands; above 33 kg, or 18 kg in one hand, one person refuses.
+
+**Screws.** There is one state for each screw, that of the engine. `work_bind` gives the solver a car on a bench of its own `World`, and the hands turn its screws through `engine/shop.hpp`. The hands have no law of the thread. A screw that goes in again is cleaned and oiled, and gets the lock that the manual asks for when its head sits.
+
+**A crossed thread.** Who starts a screw holds it straight as well as he sees it: `leaning` is 1.5 degrees with open eyes and up to 7 degrees when the place is hidden. The engine decides what follows from the angle. The hand notices that the screw turns hard although its head is not down (`stiff`), or that all hold is suddenly gone (`slips`). The fingers can turn it back, because the way out runs in the groove that is already cut. When it has dropped out of the thread once, the hand knows the way of the hole and leans a third as much.
+
+**Data.** The solver knows no part, screw or tool by name. A part is its solid (distance field and surface points from the drawing), its mass, what it needs and what goes through it. A screw is its place, axis, head, size, thread and the law of its material. A tool is its row in `race/shop/tools.json`: grip, lever, working end, clearance, largest torque, extensions.
+
+**Steps.** `go look take socket set on turn pull fit put drop off lift shake measure adjust wait`. Each is one movement with limited speed, force and reach. The feet look for a place from which both shoulders reach; an elbow swings round the line from shoulder to wrist until both bones are clear of metal. If no elbow is, or legs, back or head would be in a part, he does not stand there, and the refusal names that part. He bends further than his balance allows only where he can lie on something, and takes a part that is too wide for his arms at its near edge, as far from its middle as his wrists carry (45 N m). If its ends are further apart than two arms reach, the hands hold it shoulder-wide over the edge or lie flat against it. Where he can neither stand nor kneel under a low car he fetches the roller board, sits down on it, lies back and pushes himself under; to get out he rolls to where the air over him is free. A tool goes on when size and head match and its solid has room, else the answer names what is in the way. `turn` pulls at the lever, stroke by stroke as far as there is room; the torque at the screw goes through the same law of thread and clamp as in a race. A part comes off along the first direction in which its surface leaves all metal round it, and only when no screw and no other part holds it. What is let go stays if something holds it up, and falls otherwise; what is held just above a surface is set down first. `shake` takes hold of a part, shakes it where it is and lets go. After `turn` the answer has the angle that the screw really made (`went`), and how much of it went with less than a tenth of the torque (`easy`), in words of an arm: at once, a little further, lightly for two turns and then tight. A torque wrench takes only values on its scale. If the hands do not get somewhere only because one of them holds on, the answer names the hand and what it holds. `put` with `where:'tool'` sets a screw from the free hand into the socket or on the bit, and `on` starts it with the tool. A wheel off the ground turns with the tool above 4 N m plus what the other hand holds against it: 280 N times its distance from the axle. A ratchet that comes to the end of its room takes itself back. After a `turn` without a scale the answer has the pull as an arm feels it, to about a fifth.
+
+**Page.** `{op:'hands', see, boxed, step | lead, quiet, speed, stop}`. `see` is the last picture the page has; the answer has the ones after it, a pose of 91 numbers and rows for what moved (`race/pose.js`). `step` starts a movement; `lead:{move, twist, way}` carries a drag of the mouse, a finger or a stick to the hand, in metres and radians. A person's clock runs while the page asks. The rows leave out how tight a screw is: the wrench clicks, and the ring at the screw shows how hard the arm pulls.
+**Agent.** `{op:'hands', steps:[…]}` does a list in order and stops at the first step that fails; `{op:'hands', go_on:1}` waits for the rest. Answers are what hands and eyes notice (`spoken` in `mechanic.py`, `sight.py`). If the owner watches, the pictures run at the speed that the page chose, else as fast as the computer can. `around` says what lies where and what the hands hold. `order` with the id of a part brings it in a box, with `car` another car as delivered, and the old one goes with all work on it. Both come by the clock of the bay (`Load`, `unload` in `engine/hands_work.cpp`): the time that the work took plus `passed`, the time in which nobody worked. The step `{do:'wait', for:'delivery'}` lets `passed` run to the next delivery; the pictures of the work do not count it. The times of delivery are data, `parts/store.json`.
+
+**Gone.** `service`, `build`, `repair`, `strip`, `reset`, `undo` and the instant `turn`, `torque`, `fit`, `remove`, `adjust`, `measure` as requests, with their buttons and agent tools.
+
+**Cost.** One second of work takes about 20 ms of one core; a wheel with both pads, 622 s of work, about 13 s when nobody watches. A page gets up to 20 pictures a second of about 0.5 kB.
+
+**Proof.** `test_mechanic.py`: the wrench in the hands leaves a screw as the law of the engine does; parts that nobody prepared come off by one procedure; no name of a part stands in the solver; the same steps take the same time and give the same car; no answer and no picture tells a torque that nobody read; over a whole wheel change the hands touch what they hold and the eyes see the work.
+
+**The pull of a person.** A dragged handle is drawn by an arm like a spring: 15 cm ahead of it is all the strength of the hand, less is less, and it tires when nobody draws on. So a small screw is felt to sit before it breaks. `until: snug` is the same for an agent: a light hand (15 N) that stops where the screw sits.
+
+**Hold.** Small heads lie between the pads of thumb and two fingers, broad sides under a flat hand, all else in the fist. Where the thumb finds no room beside the metal, the hand tries it from another side. `work_touches` measures the gap between palm, pads and thing, and how deep a bone is in it. A hold is good when the palm or two pads (thumb and a finger at a screw) lie within 4 mm and no bone is deeper than 6 mm.
+
+**A wheel** is broad and thin, so it is carried upright with a hand on each side of the rim. When it turns, each hand slides along its outside to where it would hold the new pose. Head and chest keep off it.
+
+**Delay.** The page draws the pictures 0.13 s late, so that movement is smooth, and 0.055 s late while a person draws. A drag is asked for at the next picture of the screen, and its answer has the movement in it. A step under way keeps to the clock down to one request in three seconds.
+
+**Eyes.** Who works wants to see the place of the work and his own hand. `hidden` sends a ray from the place to the eye through all metal, what the hands hold and the arms. The stance is chosen with it, and with the wish to look at a screw from in front, but no view is worth an arm or a body in the metal; then the head leans up to 13 cm to the side, up or back, and an elbow that is before the work swings away. The pose carries the eye, what it looks at and how much of that is hidden (`dim`). `look_on` finds by the same rays where an onlooker stands: past car, wheel and mechanic, not behind his back, and with little of him in the picture. Where only the opening round the hands is free, the place is in there. The page uses that place for "Beside the hands", and goes there from "Own eyes" when the car hides more than half of the work for a second.
+
+**Hearing.** `hearing.py` says what a driver hears of loose things: where, how loud, how often, and at which place of the track it began. No part is named, and none is known there. The engine gives the power, rate and place of the blows. `physics/hearing.hpp` turns them into sound: a ten-thousandth of the energy of a blow, summed over 50 ms, against tyres, wind and engine at that moment. What does not stand out of the noise is not told. A drive for an agent and the owner's own drive use the same text.
+
+**Not there yet.** Coolant and brake fluid cannot be drained or filled by hand. A second pair of hands is missing for what is too long for one person, such as the rear clamshell or the flat floor; the oil filter is above that floor. A helper, jack, engine crane and stand in use, so heavy parts are refused. Cleaning. A hose cannot be bent aside: it has to come off at both ends. An adjuster is moved by hand without its tool. The wheel does not sag when the car is lifted. A part comes off in a straight line or round one corner. Falling parts do not hit each other: that belongs to the solver for loose parts.
 
 ### Building the engine
 

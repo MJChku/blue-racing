@@ -29,7 +29,9 @@ class Shop(unittest.TestCase):
                 for k,way in t[state][what].items():
                     self.assertTrue(way,k)
                     for c in way:self.assertNotIn(names[c],t[state]['parts'],k+' would be hidden by something that is not drawn')
-        self.assertGreater(len(t['closed']['parts']),300);self.assertGreater(len(t['closed']['screws']),150)
+        for k,way in t['dark'].items():
+            for c in way:self.assertNotIn(names[c],t['dark'],'the shadow of '+k+' would be hidden in one that is not drawn')
+        self.assertGreater(len(t['dark']),500);self.assertGreater(len(t['closed']['parts']),300);self.assertGreater(len(t['closed']['screws']),140)      # 147: openings for hands and the wells of the plugs let the eye reach more screws than before
     @unittest.skipUnless(shutil.which('node') and (HERE.parent/'tools/shop/hidden.mjs').exists(),'needs Node.js and the tools')
     def test_the_table_of_hidden_parts_fits_the_car(self):
         with tempfile.TemporaryDirectory() as d:

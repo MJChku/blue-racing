@@ -5,7 +5,7 @@ from agent_client import post, RoomError
 from test_agent_races import transport
 from pathlib import Path
 from arena import Arena
-from garage import Garage
+from garage import Garage,OPS
 from long_memory import Journal
 from circuit import LENGTH
 import pit, radio_model
@@ -35,14 +35,15 @@ def main(tcp=True):
         book=json.loads(app.garage.parts);part=next((p for p in book['parts'] if p['id']=='steering_wheel'),None)
         assert part, "Steering wheel missing from catalogue"
         nut={f['id']:f for f in book['fasteners']}
-        def tool(f):return max((x for x in book['tools'] if f['head'] in x['heads'] and f['size'] in x['sizes']),key=lambda x:x['maxTorque'])['id']
-        done=req('garage',b['agent'],do=[dict(op='turn',id=n,tool=tool(nut[n]),turns=-100) for n in part['fasteners']]+[dict(op='remove',id=part['id'])])['garage']
-        assert not done.get('error'),done['error']
+        def tool(f,most=True):l=[x for x in book['tools'] if f['head'] in x['heads'] and f['size'] in x['sizes'] and (most or x['reads'] and x['maxTorque']>=f['torque'])];return (max if most else min)(l,key=lambda x:x['maxTorque'])['id']
+        def crew(*ops):done=app.garage.request(dict(owner=b['owner'],ops=list(ops)),crew=OPS);assert not done.get('error'),done['error']     # the work itself is tested in test_mechanic.py
+        out=[dict(op='turn',id=n,tool=tool(nut[n]),turns=-100) for n in part['fasteners']]+[dict(op='remove',id=part['id'])]
+        look=req('garage',b['agent'],do=dict(op='hands',steps=[dict(do='look',at='rim.fl')]))['garage'];assert look['did'][0]['ok'],look
+        assert 'by hand' in req('garage',b['agent'],do=out)['garage']['error']
+        crew(*out)
         why=refused('start',h['manager']);assert 'cannot start' in why,why
         reason=refused('start',h['manager'],True);assert 'steering_wheel' in reason['parts'] and not reason['damaged'],reason
-        assert 'Only the owner' in refused('garage',b['agent'],do=dict(op='reset'))
-        wrench=lambda f:min((x for x in book['tools'] if x['reads'] and f['head'] in x['heads'] and f['size'] in x['sizes'] and x['maxTorque']>=f['torque']),key=lambda x:x['maxTorque'])['id']
-        done=req('garage',b['agent'],do=[dict(op='fit',id=part['id'])]+[dict(op='torque',id=n,tool=wrench(nut[n]),target=nut[n]['torque']) for n in part['fasteners']])['garage'];assert not done.get('error'),done
+        crew(dict(op='fit',id=part['id']),*[dict(op='torque',id=n,tool=tool(nut[n],False),target=nut[n]['torque']) for n in part['fasteners']])
         refused('garage',b['agent'],do=dict(op='nonsense'))
         req('start',h['manager'])
         assert 'closed' in refused('garage',b['agent'],do=dict(op='fit',id='tub'))
@@ -81,7 +82,7 @@ def main(tcp=True):
         req('leave',h['manager'])
         app.shutdown()
         app,url=start()
-        app.garage.request(dict(owner=h['owner'],op='reset'))       # this part tests the journal, not the car
+        app.garage.request(dict(owner=h['owner'],op='reset'),crew=OPS)       # this part tests the journal, not the car
         new=req('practice',name='Alpha',owner=h['owner'])
         assert place in new['car']['memory']
         assert any(x['text']=='Keep the tyres cool' for x in req('history',new['manager'])['history'])

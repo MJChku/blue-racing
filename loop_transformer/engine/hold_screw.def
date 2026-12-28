@@ -1,0 +1,5 @@
+/* One screw. First what it is, then its state from `turns` on; car_held() gives the state back. */
+X(part,1) X(host,1) X(joint,1) X(row,1) X(at,3) X(axis,3) X(diameter,1) X(pitch,1) X(area,1) X(modulus,1) X(under,1) /* Pa, of what it clamps */ X(length,1)
+X(rate,1) X(yield,1) X(ultimate,1) X(endurance,1) X(room,1) X(seat,1) X(friction,1) X(hole,1) X(lock,1) X(flatten,1) X(creep,1)
+X(band,1) /* 1, or 2 pi for a clamp round a hose */ X(ring,1) /* m, radius of the pressed ring between the faces, 0: that of a plain bolt */ X(stick,1) /* friction of the clamped faces */ X(keeps,1) /* turns back that wear its lock to 1/e */ X(gives,1) X(fades,1) /* on a gasket: share that its neighbours lose, m over which that fades */ X(want,1) /* N when correctly tightened */
+X(turns,1) X(clamp,1) X(good,1) X(used,1) X(bed,1) X(done,1) X(locked,1) X(rub,1) X(cross,1) X(thread,1) X(pressed,1)

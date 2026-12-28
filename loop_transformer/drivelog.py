@@ -6,6 +6,7 @@ import math
 from assembly import CORNERS,PARTS
 from sight import covered
 from circuit import LENGTH,section
+from hearing import Ears
 PLACES=dict(zip(CORNERS,('front left','front right','rear left','rear right')))
 SPLITS=5                                      # parts of the lap that are timed separately
 def clock(t):return f'{int(t//60)}:{t%60:04.1f}'
@@ -17,7 +18,7 @@ class Log:
     def __init__(self,a,s0=None):
         self.begin=a.assembly.save();self.start=a.s;self.s0=a.s if s0 is None else s0;self.fuel=float(a.fuel);self.life=[a.assembly.worn['tyre.'+c] for c in CORNERS]
         self.times=[];self.splits=[];self.last=self.mark=self.top=self.slide=0.;self.off=[];self.peak=dict(disc=[0.]*4,tyre=[-99.]*4,coolant=0.,oil=0.);self.low=[999.]*4
-        self.slow,self.fast=[],[];self.blows=self.locked=self.spun=self.full=self.bumps=self.n=self.slides=self.spins=0;self.touched=[];self.where='';self.sliding=self.round_=False
+        self.slow,self.fast=[],[];self.blows=self.locked=self.spun=self.full=self.bumps=self.n=self.slides=self.spins=0;self.touched=[];self.where='';self.sliding=self.round_=False;self.ears=Ears()
     def step(self,a,t):
         """After a tick of the room, whose clock now shows t."""
         self.n+=1;done=a.s-self.s0;self.top=max(self.top,a.v);temps,discs=a.temps,a.many('disc_temp');peak=self.peak
@@ -38,12 +39,12 @@ class Log:
         road=all(x.get('under') for x in a.impacts) and all(x['other']==-2 for x in a.bumps.values())      # so far only the road under the car
         if now>self.blows and (not self.touched or self.touched[-1][0]!=section(a.s)):self.touched.append((section(a.s),round(a.v*3.6),road))
         self.blows=now
-        self.events(a)
+        self.events(a);self.ears.step(a,t)
         if done>=(len(self.splits)+1)*LENGTH/SPLITS:self.splits.append(round(t-self.mark,2));self.mark=t
         if done>=(len(self.times)+1)*LENGTH:self.times.append(round(t-self.last,2));self.last=t
     def events(self,a):
         for e in a.events:
-            if e.startswith(('Off','Hit','Heavy','Lost','Car f')):self.off.append(f'{section(a.s)}: {e}')
+            if e.startswith(('Off','Hit','Heavy','Lost','Car f','Engine f')):self.off.append(f'{section(a.s)}: {e}')
         a.events.clear()
     def result(self,a,t,used,**about):
         """The figures of the whole drive, once the assembly has heard of it. `used` is the fuel in litres."""
@@ -55,4 +56,5 @@ class Log:
             largest_slide=round(self.slide,1),slide_at=self.where,slides=self.slides,spins=self.spins,
             tyre_temp_max=[round(x) for x in self.peak['tyre']],tyre_temp_min=[round(x) for x in self.low] if km>LENGTH/3000 else None,disc_temp_max=[round(x) for x in self.peak['disc']],coolant_max=round(self.peak['coolant']),oil_max=round(self.peak['oil']),
             tyre_wear=[round(after.worn['tyre.'+c]-w,4) for c,w in zip(CORNERS,self.life)],fuel_used_l=round(used,1),events=self.off[:12],touched=[dict(place=p,kmh=v,road=r) for p,v,r in self.touched[:12]],
+            heard=self.ears.words(),
             damaged=[PARTS[i]['name'] for i,h in after.harm.items() if i not in begin.get('harm',{}) and not covered(after,i)][:20])

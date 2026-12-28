@@ -14,3 +14,6 @@ X(valve_mass,4) X(valve_rate,4) X(valve_load,4) /* moving mass kg, spring N/m, a
 X(valve_play,4) /* warm lash m; negative keeps the valve off its seat */
 X(valve_diameter,2) X(cam_half,2) /* cam rad */ X(cam_lift,2) X(cam_centre,2) /* crank rad after firing dead centre */
 X(pocket,2) /* m between closed valve and piston at dead centre */
+X(inlet_pressure,16) X(inlet_temperature,1) X(outlet_pressure,16) /* absolute Pa at the valves, K; zero: 181325, 310, 180000 */
+X(octane,1) /* of the fuel: the computer lights the charge as early as it can without knock; zero: always at the best time */
+X(spark,1) /* rad earlier than that */

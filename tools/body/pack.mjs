@@ -8,7 +8,7 @@ import fs from 'node:fs'
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS);await S.ready;await E.ready
 // How far a surface may move, in metres, and how much its normal may turn, in sines: near and far. No far value: the far car does without it.
 const FINE=[[/\|print$/,1e-6,1,0],[/\|in$/,.0022,.25,0],[/^Paint 1/,.0004,.032,.0035],[/^(Paint 3|Glass|Cover|Frit)/,.0005,.045,.004],[/^(Mirror|Lamp|Brakelight|Signal|Pipe|Badge)/,.0002,.06,.003],[/^(Tire|Dashboard)/,.0005,.1,.001],[/^Bezel/,.0004,.04,.004],[/^(Paint 2|Duct|Grille|Liner)/,.0010,.12,.006],[/^(Lens|Hardware|Button|Interior 1|Cage|Alloy)/,.0005,.12,0],[/^(Interior|Lining|Belt)/,.0007,.08,0],[/./,.0012,.12,0]]
-const FARLESS=/^((seats|driver_seat)(-.*)?|dashboard|mats|pedal_box|headliner|harness|insulation|firewall|extinguisher|fuel_tank|wipers|dummy)$/
+const FARLESS=/^((seats|driver_seat)(-.*)?|dashboard|mats|pedal_box|headliner|harness|insulation|firewall|extinguisher|fuel_tank|wipers|dummy|paddle_[lr])$/
 const tris=d=>d.getRoot().listMeshes().flatMap(m=>m.listPrimitives()).reduce((n,p)=>n+p.getIndices().getCount()/3,0)
 for(const far of [0,1]){
  const d=await io.read(process.argv[2]),buffer=d.getRoot().listBuffers()[0],mats=new Map(d.getRoot().listMaterials().map(m=>[m.getName(),m])),count={}
@@ -34,8 +34,8 @@ for(const far of [0,1]){
    const q=d.createPrimitive().setMaterial(mats.get(name)).setIndices(A('SCALAR',used<65535?new Uint16Array(J):J)).setAttribute('POSITION',A('VEC3',P)).setAttribute('NORMAL',A('VEC3',N));if(o.u.length)q.setAttribute('TEXCOORD_0',A('VEC2',move(o.u,2)));fresh.addPrimitive(q)
   }
  }
- // Quantizing moves and scales the node of a mesh. The frame of the steering wheel is needed as it is.
- const wheel=d.getRoot().listNodes().find(n=>n.getName()==='column');if(wheel?.getMesh()){wheel.addChild(d.createNode('column_mesh').setMesh(wheel.getMesh()));wheel.setMesh(null)}
+ // Quantizing moves and scales the node of a mesh. The frames of the steering wheel and its paddles are needed as they are.
+ for(const wheel of d.getRoot().listNodes().filter(n=>/^(column|paddle_[lr])$/.test(n.getName())))if(wheel.getMesh()){wheel.addChild(d.createNode(wheel.getName()+'_mesh').setMesh(wheel.getMesh()));wheel.setMesh(null)}
  await d.transform(prune({keepLeaves:true,keepExtras:true,keepAttributes:true}),dedup({keepUniqueNames:true}),quantize({quantizePosition:14,quantizeNormal:10,quantizeTexcoord:12}))
  const out=process.argv[3]+'/'+(far?'car-far.glb':'car.glb');await io.write(out,d);console.log(out,tris(d),'triangles',fs.statSync(out).size,'bytes',JSON.stringify(count))
 }

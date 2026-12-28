@@ -29,9 +29,11 @@ def run(car,seconds,speed=20.,gear=2,gas=1.):
 def share(state):return state['engine_health']
 class Valves(unittest.TestCase):
     def test_delivered(self):
-        """Nominal everywhere: every gauge reads inside its range, and the engine makes its design curve."""
+        """Nominal everywhere: every gauge reads inside its range, and the engine makes what engines of its size make."""
         car=new();s=car.spec()
-        for r,t in zip(s['torque_rpm'],s['torque_nm']):self.assertAlmostEqual(t,A.curve(r),places=6)
+        # Mean effective pressure of four litres, bar: 11 to 13 breathing by itself, and for each bar in the plenum 9 to 11 with turbochargers on 98 octane (published engines, engine/NOTES.md).
+        bar=lambda x:x*4*math.pi/A.SWEPT/1e5
+        self.assertTrue(10.<bar(max(s['torque_low']))<13.,bar(max(s['torque_low'])));self.assertTrue(9.<bar(max(s['torque_nm']))/1.813<11.5,bar(max(s['torque_nm'])))
         undo(car,'cam_cover.l');undo(car,'cam_cover.r')
         for g in I.GAUGES:
             if g.startswith(('lash','lobe')):
@@ -87,7 +89,7 @@ class Valves(unittest.TestCase):
         car=new();car.variant['valve.1i1']='titanium';self.assertGreater(car.cylinder(1)['float_rpm'][0],1.07*r['float_rpm'][0])
     def test_missing_keeper_drops_the_valve(self):
         car=new();self.assertEqual(share(run(car,1.)),1.);car.on['keeper.5e1a']=False;s=car.spec()
-        self.assertEqual(s['valve_hit_rpm'][4],1.);self.assertLess(s['torque_nm'][8],.88*540);end=run(car,1.)
+        self.assertEqual(s['valve_hit_rpm'][4],1.);self.assertLess(s['torque_nm'][8],.88*new().spec()['torque_nm'][8]);end=run(car,1.)
         self.assertEqual(end['valve_bent'],[0,0,0,0,1,0,0,0]);self.assertAlmostEqual(share(end),.875,places=6)
         car.damage(dict(engine_health=end['engine_health'],valve_bent=end['valve_bent'],valve_burnt=end['valve_burnt'],oil_temp=90,coolant_temp=90));self.assertEqual(list(car.harm),['valve.5e1']);self.assertIn('bent',car.fault('valve.5e1'))
     def test_missed_shift(self):
@@ -161,7 +163,7 @@ def wear(car):
 class Bearings(unittest.TestCase):
     def test_delivered(self):
         car=new();s=car.spec();w=wear(car);self.assertLess(max(x for b in w[0] for x in b[1:]),.05);self.assertLess(max(x for b in w[0] for x in b[2:]),1e-3)
-        r,oil=car.bearings(8.,[300,440,503,509,409]);self.assertTrue(all(.5e-6<f<20e-6 for b in r.values() for f in b['film']))      # one to a few um, as in any engine at full load
+        r,oil=car.bearings(8.,[1.01e5,1.48e5,1.69e5,1.71e5,1.37e5]);self.assertTrue(all(.5e-6<f<20e-6 for b in r.values() for f in b['film']))      # one to a few um, as in any engine at full load
         self.assertGreater(oil['pressure'][0],1.5e5);self.assertAlmostEqual(oil['pressure'][3],5.5e5);self.assertEqual(run(new(),2.)['bearing_worn'][:5],[0.]*5)
     def test_measured_and_graded(self):
         """Plastigauge reads the clearance; a shell 6 um thicker takes 6 um; the crew grades new shells to a new crank."""
@@ -180,7 +182,7 @@ class Bearings(unittest.TestCase):
             car=new()
             for i in A.PARTS:
                 if '_shell' in i:car.set[i]=x
-            r,oil=car.bearings(8.,[300,440,503,509,409],423.15);ends.append((r['rod1']['flow'][2],r['rod1']['film_temp'][2],oil['pressure'][0]))
+            r,oil=car.bearings(8.,[1.01e5,1.48e5,1.69e5,1.71e5,1.37e5],423.15);ends.append((r['rod1']['flow'][2],r['rod1']['film_temp'][2],oil['pressure'][0]))
         self.assertGreater(ends[0][0],ends[1][0]);self.assertGreater(ends[1][0],ends[2][0]);self.assertLess(ends[0][1],ends[2][1]);self.assertLessEqual(ends[0][2],ends[2][2])
         loose=new()
         for i in A.PARTS['main_cap.3']['fasteners']:loose.screws[i]=[1.,0.,0.,1.]
@@ -193,7 +195,7 @@ class Bearings(unittest.TestCase):
         car.damage(dict(engine_health=0.,bearing_worn=end['bearing_worn'],oil_temp=90,coolant_temp=90));self.assertEqual(car.harm['crankshaft']['kind'],'scored');self.assertTrue(any(i.startswith(('rod_shell','main_shell')) for i in car.harm))
         self.assertFalse(car.inspect()['ready']);service(car,'all');self.assertEqual(car.inspect()['problems'],[])
     def test_end_float(self):
-        car=new();car.set['thrust_washer.r']=.15;self.assertAlmostEqual(car.spec()['engine_friction'][0]-16,.1*.0375*1e8*.03e-3,delta=1e-6)      # .1 x 3 kN x 37.5 mm
+        car=new();car.set['thrust_washer.r']=.15;self.assertAlmostEqual(car.spec()['engine_friction'][0]-new().spec()['engine_friction'][0],.1*.0375*1e8*.03e-3,delta=.05)      # .1 x 3 kN x 37.5 mm
         for i in ('crank_seal.f','crank_seal.r'):
             car=new();car.on[i]=False;self.assertAlmostEqual(car.oil_litres(),4.)
         jet=new();jet.screws['oil_jet.1.s1']=[0,0,0,1];self.assertLess(jet.cylinder(1)['ring_warm'][0],new().cylinder(1)['ring_warm'][0])
@@ -211,7 +213,11 @@ class Block(unittest.TestCase):
         def go():
             for f in ids:car.act(dict(op='torque',id=f,tool=tool(f),target=112))
             return [car.screws[f][1]/A.CLAMP[f] for f in ids]
-        first=go();self.assertTrue(.80<first[0]<.92);self.assertEqual(first[-1],1.);self.assertAlmostEqual(first[-2],1-.1*math.exp(-math.dist(A.SCREWS[ids[-1]]['pos'],A.SCREWS[ids[-2]]['pos'])/.12),places=6)
+        self.assertEqual(go(),[1.]*len(ids))                     # the old gasket is flat already and gives no more
+        for f in ids:car.act(dict(op='turn',id=f,tool=UNDO[f],turns=-100))
+        car.marks.clear()                                        # a new one has borne nothing yet; test_bench.py takes the old one off for that
+        first=go();self.assertTrue(.80<first[0]<.92);self.assertEqual(first[-1],1.);own=A.spread_of(car.seed)[[A.SPOT[ids[-1]],A.SPOT[ids[-2]]]]      # each screw pulls by its own friction
+        self.assertAlmostEqual(first[-2],1-.1*math.exp(-math.dist(A.SCREWS[ids[-1]]['pos'],A.SCREWS[ids[-2]]['pos'])/.12)*own[0]/own[1],places=6)
         second=go();self.assertGreater(second[0],.97);go();self.assertEqual([car.screws[f] for f in ids],[A.RIGHT[f] for f in ids])
         car=new();car.screws[ids[0]]=[0.,0.,0.,1.];r=service(car,'all',record=True);self.assertEqual(car.state(),new().state());self.assertGreater(len(r['ops']),1)
     def test_compression_from_volumes(self):

@@ -39,7 +39,13 @@ void World::finish_seats(Car& c,double h){
   V dv=t.b.velocity(c.hub(i)-t.b.p)-b.v;
   V f=b.force-(dv/h+V{0,G,0})*s.wheel_mass[i],moment=b.moment-(wheel_momentum(c,i)-b.L)/h;
   b.force=f;b.moment=moment;
-  double axial=dot(f,outward),shear=norm(f-outward*axial);
+  if(seats(c,i,f,moment,axes,outward)&2){auto& rim=c.joints[J_wheel+i];rim.slip+=rim.give()*std::abs(t.spin.speed)*h;}
+ }
+}
+// What the two flanges of a wheel carry: `f` and `moment` about the hub centre, from the wheel on the car.
+// `torque` about the axle goes from the rim to the hub through the nuts alone. Returns which of the two slide: 1 the housing, 2 the rim.
+unsigned World::seats(Car& c,int i,V f,V moment,const M& axes,V outward,double torque){
+  auto& s=c.setup->s;double axial=dot(f,outward),shear=norm(f-outward*axial);unsigned slides=0;
   for(int which=0;which<2;which++){
    // The four 35 mm screws enter from the inboard face at x=.855.
    // Moment is about the bearing housing face (.915 - half its width).
@@ -49,14 +55,15 @@ void World::finish_seats(Car& c,double h){
    V m=moment+cross(outward*(std::abs(s.wheel_pos[3*i])+s.wheel_offset[i]-seat),f);
    double my=dot(m,axes.y),mz=dot(m,axes.z);
    double open=which==0?seated_opening(axial,my,mz,.056,.066):seat_tension(axial,std::hypot(my,mz),.056,.074,.056);
-   auto& j=c.joints[(which==0?J_hub:J_wheel)+i];j.record(axial,shear);
+   auto& j=c.joints[(which==0?J_hub:J_wheel)+i];const double pushed=which==0?shear:std::hypot(shear,torque/.056);j.record(axial,pushed);
    // The seated faces react transverse load by friction before the
    // fasteners bear in their holes. Preserve the full external telemetry.
    double clamped=std::max(0.,1-std::max(0.,axial)/std::max(1.,j.clamp_load()));
-   double bearing=std::max(0.,shear-clamped*j.friction_limit()-.16*std::max(0.,-axial));
+   double bearing=std::max(0.,pushed-clamped*j.friction_limit()-.16*std::max(0.,-axial));
    j.accepts(std::hypot(bearing,.6*open));  // assembly supplies the shear ultimate
+   if(bearing>0)slides|=1u<<which;
   }
- }
+  return slides;
 }
 // Once a folded suspension drives the inboard shoulder into the arch, the
 // housing reacts against the wheel at that point, bypassing the flange.
@@ -71,7 +78,7 @@ void Car::arch_support(int i,double h){
  V axle=transpose(body.R)*(t.b.R*a.axis);
  // The intact tie geometry limits steering. A corner with missing links
  // can also enter the liner by rotating about a ball joint that stayed put.
- bool free_angle=t.flex || !t.tight;
+ bool free_angle=t.astray;
  if(!t.detached && !free_angle && std::abs(dx)+std::abs(dz)<.008){for(auto& stroke:t.arch_stroke)heat+=stroke.release();return;}
  V intrusion=body.R.x*dx+body.R.z*dz;auto disc=shape(*this,i);
  V swept=disc.axis;
@@ -132,7 +139,9 @@ void World::release_treads(int removed){
 // seat to tread. A rounded shoulder meets the belt at that measured radius.
 static double shoulder_round(const RoundedDisc& a){return std::min(a.edge,.55*(a.radius-a.radius*.254/.356));}
 bool shoulder_touch(const RoundedDisc& a,const RoundedDisc& b,Touch& hit){
- V delta=a.centre-b.centre;double bound=std::hypot(a.radius,a.edge)+std::hypot(b.radius,b.edge);
+ V delta=a.centre-b.centre;double bound=a.radius+a.edge+b.radius+b.edge;
+ if(dot(delta,delta)>bound*bound)return false;          // most pairs are far apart
+ bound=std::hypot(a.radius,a.edge)+std::hypot(b.radius,b.edge);
  if(dot(delta,delta)>bound*bound)return false;
  auto A=a,B=b;A.edge=shoulder_round(a);B.edge=shoulder_round(b);
  double wa=a.edge-A.edge,wb=b.edge-B.edge;
@@ -185,7 +194,7 @@ static void wheel_door(World& w,Car& a,int i,const RoundedDisc& disc,Car& other)
  hub_load(a,i,disc.axis,hit.impulse/w.clock.step);
  a.heat+=.5*hit.support.heat;other.heat+=.5*hit.support.heat;
  a.shell_elastic+=.5*hit.support.elastic;other.shell_elastic+=.5*hit.support.elastic;
- if(hit.support.impulse>0){a.struck=other.struck=true;if(hit.closing>.15)w.report(a,other.id,point,{hit.closing,hit.support.impulse});}
+ if(hit.support.impulse>0){a.struck=other.struck=true;w.report(a,other.id,point,{hit.closing,hit.support.impulse});}
 }
 // Radial engagement of two finite barrels. Intersect their axial spans
 // before testing the radius at the shared section. This leaves the bores open.
@@ -246,7 +255,7 @@ static void rim_pair(World& w,Car& a,int i,const RoundedDisc& A,Car& b,int j,con
   c.heat+=.5*hit.support.heat;c.shell_elastic+=.5*hit.support.elastic;
  };
  carry(a,i,A,hit.impulse,pa,da);carry(b,j,B,-hit.impulse,pb,db);
- if(hit.support.impulse>0){a.struck=b.struck=true;if(hit.closing>.15)w.report(a,b.id,t.point,{hit.closing,hit.support.impulse});}
+ if(hit.support.impulse>0){a.struck=b.struck=true;w.report(a,b.id,t.point,{hit.closing,hit.support.impulse});}
 }
 void World::wheel_pairs(Car& a,Car& b){
  RoundedDisc A[4],B[4];
@@ -293,22 +302,18 @@ static void beam_rim(World& w,Car& c,int i,const Road& r,V n,const BeamLoads& lo
   const auto& carrier=t.flex?t.loose:t.b;
   double axial=std::min(1.,std::abs(dot(disc.axis,n)));
   double extent=std::max(half,.5*(i<2?.241:.292))*axial+radius*std::sqrt(1-axial*axial);
-  double travel=horizon*(norm(carrier.velocity(disc.centre-carrier.p))
-                        +std::hypot(radius,half)*(norm(carrier.w)+std::abs(t.spin.speed)));
-  if(distance<=extent+travel+.5*G*horizon*horizon){
-   // Resolve a millimetre of rim travel per step: a wheel that leans on the rail at walking pace
-   // needs no finer grid than any other contact.
-   double fine=std::clamp(.001*horizon/std::max(travel,1e-9),World::impact_step,World::contact_step);
-   // The finest step asked for stays for the whole window, and then gives way to what is needed now.
-   if(fine<=c.contact_h || c.fine_window<=0){c.contact_h=fine;c.fine_window=horizon;}
-   c.impact_window=std::max(c.impact_window,horizon);
-  }
+  const V hub=carrier.velocity(disc.centre-carrier.p);
+  // Only the way towards the rail and a tilt of the disc bring its rim nearer; its spin and the way along the rail do not. A hard blow may add 20 g.
+  double nearer=horizon*(std::max(0.,-dot(n,hub))+std::sqrt(radius*radius+half*half)*norm(carrier.w-disc.axis*dot(carrier.w,disc.axis)))+10*G*horizon*horizon;
+  if(distance<=extent+nearer)c.impact_window=std::max(c.impact_window,horizon);
  }
  if(distance>0 && distance*distance>radius*radius+half*half){
   t.casing_stroke=t.metal_stroke={};return;}
  auto s=shape(c,i);if(s.radius<=0)return;
  double reach=std::hypot(std::max(s.radius,spec.tyre_radius[i]*(.254/.356)),s.edge);
- if(dot(s.centre-base,n)>reach){t.casing_stroke=t.metal_stroke={};return;}
+ // The rail lies behind the plane of its front: a disc that is wholly before that plane touches nothing.
+ const double lean=std::min(1.,std::abs(dot(s.axis,n))),wide=std::max({s.edge,.46*spec.tyre_width[i],.146}),high=std::max(s.radius,spec.tyre_radius[i]*(.254/.356));
+ if(dot(s.centre-base,n)>wide*lean+high*std::sqrt(1-lean*lean)+1e-9){t.casing_stroke=t.metal_stroke={};return;}
  double floor=r.p.y+dot(s.centre-r.p,r.ahead)*r.slope;
  if(r.bank!=0){int surf;floor=terrain(r,s.centre,surf,false);}
  if(s.centre.y+reach<floor+.30 || s.centre.y-reach>floor+.97){t.casing_stroke=t.metal_stroke={};return;}
@@ -435,7 +440,7 @@ static void beam_rim(World& w,Car& c,int i,const Road& r,V n,const BeamLoads& lo
  // than the safety hump opens a path past the bead.
  t.rim_set=std::max(t.rim_set,load.set);if(t.rim_radial>.004)t.burst=true;
  c.heat+=a.heat+b.heat+work;c.rail_work+=a.normal_work+b.normal_work-work;c.rail_elastic+=load.elastic;
- if(speed>.15)w.report(c,-1,point,{speed,force*h});
+ w.report(c,-1,point,{speed,force*h});
 }
 void World::wheel_beam(Car& c,V n,const BeamLoads& loads){
  for(int i=0;i<4;i++)if(!c.c[i].detached)beam_rim(*this,c,i,c.road,n,loads);
@@ -466,7 +471,10 @@ void World::free_beams(Car& c){
    if(!cylinder_box(disc,band,beam,hit))continue;
    t.loose.p=disc.centre;hit.normal=inward*std::copysign(1.,before);
   }
-  Ledger loss;impact(t.loose,beam,hit.point,hit.normal,.12,.35,loss);
+  Ledger loss;const auto blow=impact(t.loose,beam,hit.point,hit.normal,.12,.35,loss);
+  // Off, but jammed between its arch and the rail: the rail pushes the car through it, as fast as the car comes.
+  if(blow.impulse>0 && !t.left_parent && std::any_of(t.arch_stroke,t.arch_stroke+4,[](const ContactRegion& a){return a.stored>0;}))
+   report(c,-1,hit.point,{-dot(c.body.velocity(hit.point-c.body.p),hit.normal),blow.impulse});
   separate(t.loose,beam,hit.normal,hit.depth);c.heat+=loss.heat;c.rail_work+=loss.deformation;
  }
 }

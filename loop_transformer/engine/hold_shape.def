@@ -1,0 +1,2 @@
+/* A convex piece of a part: a box (0), a cylinder along its own y (1), or a hollow box (2) that keeps in what was built inside it, or the metal as drawn (3), number `metal` in the file of engine_metal(), with the box round it. `turn` holds the three axes one after the other. */
+X(piece,1) X(kind,1) X(at,3) X(half,3) X(turn,9) X(metal,1)

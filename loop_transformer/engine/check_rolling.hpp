@@ -46,7 +46,7 @@ static void loose_obstacles(const Spec& s){
  // must conserve the combined momentum and dissipate kinetic energy.
  motor.p={0,2,82};auto box=target.hull();V centre=target.body.point(box.centre);
  Body panel;panel.set_mass(15,diag({.45,3,3}));panel.p=centre+target.body.R.x*(box.half.x+.705);
- panel.v=target.body.R.x*(-12);owner.debris.push_back({panel,0});
+ panel.v=target.body.R.x*(-12);owner.debris.push_back({panel,0,{},{.45,3,3},{.71,.04,.30}});
  ImpactGroup before;target.collect(before);V p0=before.combined.v*before.combined.mass+panel.v*panel.mass;
  double e0=before.combined.kinetic()+panel.kinetic();w.loose_contacts(owner);
  ImpactGroup after;target.collect(after);auto& free=owner.debris[0].b;

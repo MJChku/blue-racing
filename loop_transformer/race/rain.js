@@ -63,7 +63,7 @@ void main(){float r=length(v);if(r>1.)discard;vec2 q=v*1.5+s*37.;float m=n1(q)*.
 
 /* ---------- windscreen ---------- */
 // Two arms on the cowl. x is to the driver's side and z forward, in metres on the car, then the angle in which the arm parks, pointing right.
-const ARMS=[[.40,1.4215,.13],[.08,1.5565,.34]],REACH=[.07,.52],SWEEP=1.26
+const ARMS=[[.40,1.3785,.13],[.08,1.4955,.34]],REACH=[.07,.52],SWEEP=1.26
 const ARM=`const vec3 A0=vec3(${ARMS[0]}),A1=vec3(${ARMS[1]});`
 // Height of the glass as a polynomial of x and z, fitted to its vertices.
 function fit(P){

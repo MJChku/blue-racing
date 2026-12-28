@@ -65,6 +65,22 @@ inline double orifice_resistance(double density,double piston,double orifice,dou
  return .5*density*piston*std::pow(piston/(orifice*cd),2)*v*std::abs(v);}
 inline double deadband(double x,double gap){return std::copysign(std::max(0.,std::abs(x)-gap),x);}
 inline double elastic(double k,double x,double rise=0){return x*(k+rise*std::abs(x));}
+// Lost motion: a light unit (spring, damper, stop) between two eyes with clearance on their pins. While it pushes or pulls, the pins lie at one
+// end of the clearance and bear. When its force changes sign the unit floats: nothing bears, and it moves as fast as makes its own force vanish,
+// until it meets the other end. `at` is by how much the unit is longer than the distance of the pins.
+struct LostMotion {double at=0;int side=1;                // the end at which it bears, 0 while it floats
+ // force(length,rate): what the unit pushes with, falling with both; rate_ is that of the pins' distance.
+ template<class F> double through(double distance,double rate_,double gap,double h,F&& force){
+  if(gap<=0){at=0;side=1;return force(distance,rate_);}
+  if(at>=gap)side=1;else if(at<=-gap)side=-1;
+  if(side){at=side*gap;const double f=force(distance+at,rate_);if(f*side>=0)return f;side=0;}
+  double low=-1,high=1;const double length=distance+at;
+  while(force(length,high)>0 && high<100)high*=2;
+  while(force(length,low)<0 && low>-100)low*=2;
+  for(int k=0;k<24;k++){const double m=.5*(low+high);(force(length,m)>0?low:high)=m;}
+  at=std::clamp(at+h*(.5*(low+high)-rate_),-gap,gap);return 0;
+ }
+};
 // Integral and tangent of a rising-rate compression spring in its working range.
 inline double compression_work(double k,double rise,double x){
  x=std::max(0.,x);return x*x*(.5*k+(rise/3)*x);
@@ -122,6 +138,9 @@ struct Thread {
 struct Joint {
  double factor=1,play=0,limit=1e30,strength=1e30,peak=0,slip=0,offset=0;bool broken=false;
  double axial_min=1e300,axial_max=-1e300,shear_squared=0,preload=-1,breakaway=-1;
+ double room=0,seat=0,side=1;                          // clamped faces may slide this far each way once friction is spent; where they sit; which way they are pulled
+ double give()const{return play+room;}
+ double bound()const{return room>0 && side*seat<room?std::min(limit,friction_limit()):limit;}      // load at which the joint gives way for good, or slides in its holes
  void record(double axial,double shear){
   axial_min=std::min(axial_min,axial);axial_max=std::max(axial_max,axial);
   shear_squared=std::max(shear_squared,shear*shear);}
@@ -137,8 +156,13 @@ struct Joint {
   if(squared>strength*strength)broken=true;
   return !broken;
  }
+ // Clamped faces under a load that keeps its line but may change its sign: once it beats their friction they go to the stop of their holes, and to the other
+ // one when it has turned round. A load that only swells and fades moves them once.
+ void shuffle(double load){
+  if(room<=0 || std::abs(load)<=friction_limit())return;
+  const double to=std::copysign(room,load);slip+=std::abs(to-seat);seat=to;}
  bool reaction(double axial,double shear){
-  record(axial,shear);return accepts(axial==0?shear:(shear==0?axial:std::sqrt(axial*axial+shear*shear)));}
+  record(axial,shear);shuffle(shear);return accepts(axial==0?shear:(shear==0?axial:std::sqrt(axial*axial+shear*shear)));}
  double clamp_load()const{return preload>=0?preload:std::min(1.,factor*factor)*.80*strength;}
  double friction_limit()const{return breakaway>=0?breakaway:.16*clamp_load();}
  bool accepts(double force){peak=std::max(peak,std::abs(force));if(std::abs(force)>strength)broken=true;return !broken;}
@@ -147,15 +171,17 @@ struct Joint {
 struct Clearance {
  V position{},velocity{};
  void advance(Joint& j,V force,double mass,double h,double rate=0){
-  if(j.play<=0){position=velocity={};return;}
-  double load=norm(force),friction=j.friction_limit();
+  if(j.give()<=0){position=velocity={};return;}
+  double friction=j.friction_limit();
+  if(dot(velocity,velocity)==0 && dot(force,force)<=friction*friction && dot(position,position)<=j.give()*j.give())return;      // friction holds it where it is
+  double load=norm(force);
   V free=velocity+force*(h/mass);
   double speed=norm(free),decrement=friction*h/mass;
   velocity=speed<=decrement?V{}:free*(1-decrement/speed);
   // End-of-step force includes the unloading of the connected elastic support.
   velocity=velocity/(1+rate*h*h/mass);
   V trial=position+velocity*h;double distance=norm(trial);
-  if(distance>j.play){V n=trial/distance;trial=n*j.play;
+  if(distance>j.give()){V n=trial/distance;trial=n*j.give();
    velocity=velocity-n*std::max(0.,dot(velocity,n));}
   if(load>friction || speed>decrement)j.slip+=norm(trial-position);
   position=trial;
@@ -166,27 +192,27 @@ struct Clearance {
 struct InertialSeat {
  double x=0,v=0;
  double fraction(Joint& j,double f,double mass,double h){
-  if(j.play<=0 || f==0)return 1;
+  if(j.give()<=0 || f==0)return 1;
   double drag=std::min(std::abs(f),j.friction_limit()),extra=std::abs(f)-drag;
   if(extra<=0)return 1;
-  double sign=std::copysign(1.,f),a=extra/mass,gap=std::max(0.,j.play-sign*x);
+  double sign=std::copysign(1.,f),a=extra/mass,gap=std::max(0.,j.give()-sign*x);
   double u=v*sign,travel=h*(u+.5*a*h);
   if(travel<gap){
-   double next=std::clamp(x+sign*travel,-j.play,j.play);
-   j.slip+=std::abs(next-x);x=next;v=(next*sign<=-j.play && u+a*h<0)?0:sign*(u+a*h);
+   double next=std::clamp(x+sign*travel,-j.give(),j.give());
+   j.slip+=std::abs(next-x);x=next;v=(next*sign<=-j.give() && u+a*h<0)?0:sign*(u+a*h);
    return drag/std::abs(f);
   }
   double contact=gap==0?0:2*gap/(std::sqrt(u*u+2*a*gap)+u);
-  j.slip+=gap;x=sign*j.play;v=0;
+  j.slip+=gap;x=sign*j.give();v=0;
   return 1-extra/std::abs(f)*std::min(1.,contact/h);
  }
 };
 // A sliding pad follows a moving surface freely until its backing reaches the stop.
 // Return the fraction of the interval supported by the stop.
 inline double seat_fraction(Joint& j,double& x,double speed,double h,double force){
- if(j.play<=0 || force<=j.friction_limit() || speed==0)return 1;
+ if(j.give()<=0 || force<=j.friction_limit() || speed==0)return 1;
  double travel=h*speed;
- double next=std::clamp(x+travel,-j.play,j.play);
+ double next=std::clamp(x+travel,-j.give(),j.give());
  double motion=std::abs(next-x);j.slip+=motion;x=next;
  return 1-std::min(1.,motion/std::abs(travel));
 }

@@ -46,7 +46,7 @@ int car_tunnel(World* w,int i,const double* in,double dt,double* out){
  const bool blocks=in[3]>.5;for(auto& t:c.c)t.stop_load=0;
  for(int n=0;n<steps;n++){
   const double speed=in[0]+(in[1]-in[0])*(n+1)/steps;
-  if(blocks){block(c,speed,in+4);c.aero(h);const V left=c.body.v;block(c,speed,in+4);force+=(c.body.v-left)*(c.body.mass/h);}
+  if(blocks){block(c,speed,in+4);c.aero(h);const V left=c.body.v;block(c,speed,in+4);c.holding(h,true);force+=(c.body.v-left)*(c.body.mass/h);}
   else{w->step(h);strut(c,speed,h,force,moment);o.floor_touch[0]+=(c.floor_mask!=0)/double(steps);
    for(int k=0;k<4;k++)o.wheel_load[k]+=c.c[k].load/steps;}
   read(c,o,1./steps);
@@ -55,17 +55,18 @@ int car_tunnel(World* w,int i,const double* in,double dt,double* out){
  put(o.strut_force,force/steps);put(o.strut_moment,moment/steps);
  std::memcpy(out,&o,sizeof o);return sizeof o/sizeof(double);
 }
-// Air on every piece as it is now: kind, holder, force xyz on the piece in body axes, moment xyz about its centre, pressure coefficient outside, share open.
+// Air on every piece as it is now: kind, surface, force xyz on the piece in body axes, moment xyz about its centre, pressure coefficient outside, share open.
 int car_air(World* w,int i,double* out,int most){
  if(!w || !out || i<0 || std::size_t(i)>=w->cars.size() || !w->cars[i].active)return -1;
- Car& c=w->cars[i];const auto& all=c.setup->pieces;double under[80]{};c.meet_air();Channel kept=c.channel;c.under(under);c.channel=kept;int n=0;double beside[80]{};for(const auto& r:c.setup->reach)beside[r.to]+=r.gain*c.bound[r.from];
+ Car& c=w->cars[i];const auto& all=c.setup->pieces;double outside[80]{},before[80];std::copy_n(c.piece_outside,80,before);
+ c.meet_air();const Channel kept=c.channel;c.under(outside);c.channel=kept;int n=0;
+ for(int k=0;k<int(all.size());k++)if(all[k].kind==Piece::ground)c.piece_outside[k]=outside[k];
  for(const auto& p:all){if(n>=most)break;
-  const V u=c.air_at(p.panel.at-c.cg,{});const double q=std::max(1e-9,.5*AIR*dot(u,u));AirLoad f;double open=p.open;
-  const bool off=p.holder && !alive(c,J_aero+c.setup->panel_joint[p.holder]);if(off)open=1;
-  if(p.kind==Piece::ground)f=skin_panel(p.panel,u,AIR,c.inner_air,under[n]);
-  else if(p.kind==Piece::duct){const double cp=skin_pressure(c.setup->shape,p.panel.out,u/std::sqrt(dot(u,u)+1e-12),p.stream*u/std::sqrt(dot(u,u)+1e-12));f.force=passage(p.panel.area()*p.share,p.extra,p.panel.out,u,AIR,.8*q,q*cp);f.outside=cp*q;}
-  else if(!off)f=c.panel_load(p,{},c.inner_air,nullptr,beside[n]);
+  const V u=c.air_at(p.panel.at-c.cg,{});const double q=std::max(1e-9,.5*c.sky.density*dot(u,u));AirLoad f;double open=p.open;const bool off=c.gone(p);if(off)open=1;
+  if(p.kind==Piece::ground)f=skin_panel(p.panel,u,c.sky.density,c.inner_air,outside[n]);
+  else if(p.kind==Piece::duct){const double cp=!c.setup->skin?BASE_PRESSURE:skin_pressure(c.setup->skin->hull.slender,p.panel.out,u/std::sqrt(dot(u,u)+1e-12),p.stream*u/std::sqrt(dot(u,u)+1e-12));f.force=passage(p.panel.area()*p.share,p.extra,p.panel.out,u,c.sky.density,.8*q,q*cp);f.outside=cp*q;}
+  else if(!off){const auto at=c.stance(p);double wide=0;f=c.piece_air(n,at,&wide);open=wide+(1-wide)*p.open;}
   double* r=out+10*n++;r[0]=p.kind;r[1]=p.holder;put(r+2,f.force);put(r+5,f.moment);r[8]=f.outside/q;r[9]=open;}
- return n;
+ std::copy_n(before,80,c.piece_outside);return n;
 }
 }

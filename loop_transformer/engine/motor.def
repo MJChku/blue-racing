@@ -1,0 +1,10 @@
+/* The whole engine for engine_motor(): X(name, count). SI. Cylinder after cylinder. */
+X(rpm,16) X(work,128) /* J per cycle, engine_cylinder() */ X(fresh,128) /* kg of charge per cycle */ X(wall,128) /* J per cycle to the walls */ X(port,2) /* m: bore and length of an exhaust port */
+X(sound,8) /* share of it that a loose head or plug leaves; zero: this cylinder does not fire */
+X(plug_gap,8) X(coil,8) /* m; V that the coil of each cylinder gives */
+X(mixture,1) /* fuel over the chemically correct amount */
+X(bore,1) X(stroke,1) X(compression,1) X(inlet_pressure,1) X(inlet_temperature,1) X(outside,1) X(lift,1) /* m, Pa, K */
+X(main,2) X(springs,3) /* m; mean force of one cylinder's valves on their cams at 1000, 5000 and 9000 rpm, N */
+X(bearing_rpm,5) X(bearing_torque,5) /* N m of all crankshaft bearings, engine_bearing() */
+X(end_play,1) /* m of the crank between its thrust washers, warm */
+X(extra,2) /* N m, and N m per rpm, of belts and pumps beyond the usual ones */

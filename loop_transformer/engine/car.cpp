@@ -1,25 +1,32 @@
 #include <utility>
 #include "internal.hpp"
 #include <stdexcept>
-static constexpr V gravity{0,-G,0};
 static M tensor(const double *p){return {{p[0],p[3],p[5]},{p[3],p[1],p[4]},{p[5],p[4],p[2]}};}
+// The fuel lies on the floor of its tank, so it sinks as it burns.
+void Build::add_fuel(MassProperties& to,double kg,double sign)const{
+ V at=vec(s.tank_pos),size=vec(s.tank_size);M own=diag({});
+ if(size.x>0 && kg>0){size.y=filled_height(kg/745,size.x*size.z);at.y+=.5*size.y;Spread fill;block(fill,1,at,{},size);own=scaled(fill.inertia(),kg/fill.amount);}
+ to.add(sign*kg,at,scaled(own,sign));
+}
 Build::Build(const Spec& spec):s(spec){
  const double tightest=*std::max_element(s.compression_ratio,s.compression_ratio+8);
  const double compression=tightest>1?tightest:9.8;
  // Relative to the calibrated end-gas state of the standard combustion chamber.
  const double volume_ratio=compression/9.8;
  compression_t=2.36*std::pow(volume_ratio,.35);compression_p=20.4*volume_ratio*compression_t/2.36;
+ brake_laws();
  rev_limit=1e9;for(int i=0;i<8;i++)for(double x:{s.valve_hit_rpm[i],s.rod_open_rpm[i],s.rod_break_rpm[i]})if(x>0)rev_limit=std::min(rev_limit,x);
- compile_gears(s);esc_tangent=s.esc_threshold[0]>=pi/2?1e100:std::tan(std::max(0.,s.esc_threshold[0]));
+ compile_gears(s);if(s.lug_n[0]>0)start=start_test();else start.starts=true;esc_tangent=s.esc_threshold[0]>=pi/2?1e100:std::tan(std::max(0.,s.esc_threshold[0]));
  MassProperties shell;
  shell.add(s.mass[0],vec(s.com),tensor(s.inertia));
- shell.add(s.driver_mass[0],vec(s.driver_pos),diag({}));shell.add(s.fuel[0],vec(s.tank_pos),diag({}));
+ shell.add(s.driver_mass[0],vec(s.driver_pos),tensor(s.driver_inertia));add_fuel(shell,s.fuel[0],1);
  motor_mass=clip(s.engine_mass[0],0.,s.mass[0]*.8);engine_pos=vec(s.engine_pos);
  bool located=std::any_of(s.mount_pos,s.mount_pos+12,[](double v){return v!=0;});
  for(int i=0;i<4;i++)mount_arm[i]=located?vec(s.mount_pos+3*i)-engine_pos:
      V{(i%2?-1.:1.)*(i/2?.28:.30),-.02,(i/2?-.31:.31)};
- M motorI=diag({motor_mass*.058,motor_mass*.063,motor_mass*.043});
- shell.add(-motor_mass,engine_pos,diag({-motorI.x.x,-motorI.y.y,-motorI.z.z}));
+ // Without its own inertia: a block of .55 x .46 x .70 m.
+ motor_inertia=s.engine_inertia[0]>0?tensor(s.engine_inertia):diag({motor_mass*.058,motor_mass*.063,motor_mass*.043});
+ shell.add(-motor_mass,engine_pos,scaled(motor_inertia,-1));
  for(int i=0;i<4;i++){
   if(s.disc_specific_heat[i]<=0)s.disc_specific_heat[i]=470;
   if(s.disc_density[i]<=0)s.disc_density[i]=7200;
@@ -80,35 +87,30 @@ Build::Build(const Spec& spec):s(spec){
  for(const auto& a:c)if(!positive_inertia(a.inertia))throw std::invalid_argument("invalid upright inertia");
  V lo=vec(s.hull),hi=vec(s.hull+3);hull={(lo+hi)*.5-cg,(hi-lo)*.5};
  for(int i=0;i<int(clip(s.air_n[0],0,80));i++){
-  const double* a=s.air+23*i;Piece p{};p.kind=Piece::Kind(int(clip(a[0],0,4)));p.holder=int(clip(a[1],0,15));
+  const double* a=s.air+24*i;Piece p{};p.kind=Piece::Kind(int(clip(a[0],0,5)));p.holder=int(clip(a[1],0,15));p.part=int(a[23])-1;p.near=-1;
   p.panel={vec(a+2),unit(vec(a+5)),unit(vec(a+8)),a[11],a[12],a[13],a[14],a[15],a[16],a[17],a[18]};
-  p.flap_holder=int(a[19])-1;p.extra=a[20];p.share=a[21];p.open=clip(a[22],0.,1.);
+  p.flap_part=int(a[19])-1;p.extra=a[20];p.share=a[21];p.open=clip(a[22],0.,1.);p.region=-1;
+  if(p.kind==Piece::skin && p.share>0){
+   if(!skin)skin=skin_of(s.air_hull[0]);
+   if(!skin)continue;                                  // a car without a shape has no skin
+   p.region=int(p.extra);if(p.region<0 || p.region>=int(skin->regions.size()))throw std::invalid_argument("unknown region of the skin");
+   const auto& r=skin->regions[p.region];const double size=norm(r.face);if(size<1e-6)continue;
+   p.panel.at=r.at;p.panel.out=r.face/size;p.panel.ahead=Skin::lead(p.panel.out);p.panel.span=r.span;p.panel.chord=r.chord;}
   if(p.panel.area()<=0)continue;
   pieces.push_back(p);}
- // The body and its underside make the flow around it. 
- std::vector<Panel> closed;for(const auto& p:pieces)if((p.kind==Piece::skin && p.share>0) || p.kind==Piece::ground){
-  Panel q=p.panel;if(p.kind==Piece::ground){q.chord-=q.tips;q.at=q.at-q.ahead*(.5*q.tips);}closed.push_back(q);}
- shape.build(closed,hi.y,hi.z-lo.z);int k=0;std::vector<std::pair<Panel,V>> skin;
- for(auto& p:pieces){const V at=p.panel.at;
-  if(p.kind==Piece::skin && p.share>0){p.stream=shape.on(k++,at);skin.push_back({p.panel,p.stream*V{0,0,-1}});}
-  else if(p.kind==Piece::ground){p.stream=shape.on(k++,at);}
-  else p.stream=shape.stream(at);}
- shape.nose=fit_nose(shape,skin);
- for(int i=0;i<int(pieces.size());i++)if(pieces[i].kind==Piece::free)for(int j=0;j<int(pieces.size());j++){
-  const auto& p=pieces[j];if(p.kind!=Piece::skin || p.share<=0)continue;
-  // Mean over the panel on a grid finer than the gap between the two.
-  const V run=p.stream*V{0,0,-1},flow=run-p.panel.out*dot(run,p.panel.out),side=cross(p.panel.out,p.panel.ahead);double gain=0;
-  if(p.panel.out.z<-.35 || pieces[i].panel.area()<.03)continue;      // behind a blunt end lies the wake
-  const int n=std::clamp(int(p.panel.span/.07),4,24),m=std::clamp(int(p.panel.chord/.05),4,30);
-  for(int a=0;a<n;a++)for(int b=0;b<m;b++)gain-=4*dot(flow,vortex(pieces[i].panel,p.panel.at+side*(p.panel.span*((a+.5)/n-.5))+p.panel.ahead*(p.panel.chord*((b+.5)/m-.5))))/(n*m);
-  if(std::abs(gain)>.02)reach.push_back({i,j,gain});}
+ if(!skin)skin=skin_of(s.air_hull[0]);
+ meet_shape();
  FuelData fuel=gasoline_fuel();eta=indicated_efficiency(10.2,1.35,1,.66,.1);
- auto nominal=gas_volume(.004,101325+s.boost_ref[0],310,{287,1.4});
+ auto nominal=gas_volume(.004,101325+s.boost_ref[0],charge_ref=s.charge_ref[0]>0?s.charge_ref[0]:310,{287,1.4});
  double rho=gas_state(nominal,{287,1.4}).density;
  for(int j=0;j<16;j++){double rpm=s.torque_rpm[j];double friction=s.engine_friction[0]+rpm*(s.engine_friction[1]+rpm*s.engine_friction[2]);
-  ve[j]=steady_ve(s.torque_nm[j]+friction,.004,rho,fuel,eta);}
- // Select the lowest crank speed that can support rear adhesion before boost
- // arrives. Static axle moments and longitudinal load transfer set the target.
+  ve[j]=steady_ve(s.torque_nm[j]+friction,.004,rho,fuel,eta);share[j]=eta;
+  if(s.fill[j]>0){ve[j]=s.fill[j];share[j]=(s.torque_nm[j]+friction)*4*pi/(rho*.004*ve[j]/fuel.stoich_air_fuel*std::min(1.,s.mixture[0])*fuel.heating_value);}
+  ve_low[j]=ve[j];share_low[j]=share[j];
+  if(s.fill_low[j]>0){ve_low[j]=s.fill_low[j];
+   share_low[j]=(s.torque_low[j]+friction)*4*pi/(101325/(287*293.15)*.004*ve_low[j]/fuel.stoich_air_fuel*std::min(1.,s.mixture[0])*fuel.heating_value);}}
+ // Select the lowest crank speed at which the engine holds what the rear tyres can take: with
+ // the boost that its turbos hold there in full, or without any if nothing is known of them. Static axle moments and longitudinal load transfer set the target.
  double mass=shell_mass+motor_mass;
  V moment=cg*shell_mass+engine_pos*motor_mass;
  for(const auto& axle:c){mass+=axle.mass;moment+=axle.centre*axle.mass;}
@@ -121,9 +123,9 @@ Build::Build(const Spec& spec):s(spec){
  for(int j=0;j<16;j++){
   double r=s.torque_rpm[j];if(r>s.limiter[0])break;
   double drag=s.engine_friction[0]+r*(s.engine_friction[1]+r*s.engine_friction[2]);
-  double off_boost=(s.torque_nm[j]+drag)*(101325./(101325+s.boost_ref[0]))*(310./293.15)-drag;
+  double off_boost=s.fill_low[0]>0?full_torque(r):(s.torque_nm[j]+drag)*(101325./(101325+s.boost_ref[0]))*(charge_ref/293.15)-drag;
   if(off_boost>best){best=off_boost;launch_rpm=r;}
-  if(best>=torque)break;
+  if(best>=torque && !(s.boost_reach[j]>0 && s.boost_reach[j]<.99 && j<15))break;
  }
  launch_rpm=std::max(s.idle[0],launch_rpm);
 }
@@ -133,7 +135,7 @@ Car::Car(std::shared_ptr<const Build> data):setup(std::move(data)){
  for(int i=0;i<40;i++){joints[i].limit=160000;joints[i].strength=180000;}
  for(int i=0;i<16;i++){joints[J_aero+i].limit=7500;joints[J_aero+i].strength=12000;}
  auto& b=*setup;auto& s=b.s;body.set_mass(b.shell_mass,b.inertia);body.p=cg=b.cg;fuel_accounted=s.fuel[0];
- motor.set_mass(b.motor_mass,diag({b.motor_mass*.058,b.motor_mass*.063,b.motor_mass*.043}));motor.p=b.engine_pos;
+ motor.set_mass(b.motor_mass,b.motor_inertia);motor.p=b.engine_pos;
  for(int i=0;i<4;i++){
   auto& t=c[i];auto& a=b.c[i];t.b.set_mass(a.mass,a.inertia);t.b.p=t.centre=a.centre;t.spin.inertia=a.spinI;
   for(int j=0;j<5;j++){auto& tube=a.tubes[j];double set=t.shortening[j]=s.link_set[5*i+j];
@@ -147,22 +149,21 @@ Car::Car(std::shared_ptr<const Build> data):setup(std::move(data)){
    if(mark.depth>t.flat){t.flat=mark.depth;t.flat_phase=mark.phase;}
   }
   if(s.wheel_mass[i]<=0)joints[J_wheel+i].broken=true;}
- fuel=s.fuel[0];health=s.engine_health[0];coolant={std::max(.1,s.coolant_mass[0])*4180,359.15};
- block={std::max(25.,b.motor_mass*.46)*750,363.15};oil={std::max(.1,s.oil_mass[0])*2050,363.15};
- crank={std::max(.01,s.crank_inertia[0]),s.idle[0]*rpm_unit,0};output={.8,0,0};prepare_links();
+ fuel=s.fuel[0];health=s.engine_health[0];coolant={std::max(.1,s.coolant_mass[0])*4180,359.15};std::copy(s.brake_air,s.brake_air+4,line_air);
+ for(int i=0;i<4;i++){c[i].pads.capacity=std::max(.05,s.pad_mass[i])*900;c[i].caliper.capacity=std::max(.1,s.caliper_mass[i])*900;c[i].carrier.capacity=std::max(1.,s.upright_mass[i]-s.caliper_mass[i])*carrier_heat;}
+ induction.core=induction.charge_temperature=sky.temperature;block={std::max(25.,b.motor_mass*.46)*750,363.15};oil={std::max(.1,s.oil_mass[0])*2050,363.15};
+ crank={std::max(.01,s.crank_inertia[0]),setup->start.starts?s.idle[0]*rpm_unit:0,0};turned=4*pi;output={.8,0,0};prepare_links();
 }
 V Car::hub(int i)const{const auto& a=setup->c[i];return (c[i].detached||c[i].flex)?c[i].loose.p:c[i].b.point(a.hub-c[i].centre);}
 Q Car::orient(int i)const{return (c[i].detached||c[i].flex)?c[i].loose.q:c[i].b.q*setup->c[i].face;}
-void Car::joint(int j,const double* p){
+void Car::joint(int j,const double* p,double room){
  if(j<0 || j>=nj || !std::all_of(p,p+4,[](double x){return std::isfinite(x);}))return;
  for(auto& t:c)t.block.remaining=0;
- auto& a=joints[j];a.factor=clip(p[0],0,1e4);a.play=std::max(0.,p[1]);
- if(j>=J_aero && j<J_aero+16 && a.play<=0)
-  for(int i=0;i<16;i++)if(setup->panel_joint[i]==j-J_aero)panel_seat[i]={};
- if(j==J_rack && a.play<=0)rack_seat={};
- if(j>=J_subframe && a.play<=0)subframe_seat[j-J_subframe]={};
- if(j>=J_caliper && j<J_caliper+4 && a.play<=0)c[j-J_caliper].caliper_seat=0;
- if(j>=J_disc && j<J_disc+4 && a.play<=0)c[j-J_disc].disc_seat={};
+ auto& a=joints[j];a.factor=clip(p[0],0,1e4);a.play=std::max(0.,p[1]);a.room=room;
+ if(j==J_rack && a.give()<=0)rack_seat={};
+ if(j>=J_subframe && a.give()<=0)subframe_seat[j-J_subframe]={};
+ if(j>=J_caliper && j<J_caliper+4 && a.give()<=0)c[j-J_caliper].caliper_seat=0;
+ if(j>=J_disc && j<J_disc+4 && a.give()<=0)c[j-J_disc].disc_seat={};
  a.preload=a.breakaway=-1;
  a.limit=std::max(0.,p[2]);a.strength=std::max(0.,p[3]);a.broken=a.factor==0 || a.strength==0;
  prepare_links();
@@ -170,13 +171,13 @@ void Car::joint(int j,const double* p){
   if((c[i].detached || c[i].flex) && alive(*this,J_wheel+i) && alive(*this,J_hub+i) && a.factor>=.999 && !a.play)refit(i);}
 }
 void Car::prepare_links(){
- aero_age=0;tight_panels=true;for(int i=0;i<16;i++)tight_panels&=joints[J_aero+i].play==0;
- for(int i=0;i<4;i++){auto& t=c[i];t.block.remaining=0;t.tight=true;
+ aero_age=0;
+ for(int i=0;i<4;i++){auto& t=c[i];t.block.remaining=0;t.tight=true;t.astray=joints[J_wheel+i].play+joints[J_hub+i].play>=.001;      // a wheel can only point elsewhere with a rod gone or a millimetre of play
   for(int j=0;j<5;j++){int k=5*i+j;auto& r=t.rods[j];auto& x=joints[J_link_in+k];auto& y=joints[J_link_out+k];
-   r.factor=std::min(x.factor,y.factor);r.play=x.play+y.play;r.limit=std::min({x.limit,y.limit,setup->c[i].pin_yield[j][0]+t.pin_gain[j][0],setup->c[i].pin_yield[j][1]+t.pin_gain[j][1]});
+   r.factor=std::min(x.factor,y.factor);r.play=x.play+y.play;x.side=y.side=r.side;r.limit=std::min({x.bound(),y.bound(),setup->c[i].pin_yield[j][0]+t.pin_gain[j][0],setup->c[i].pin_yield[j][1]+t.pin_gain[j][1]});
    r.strength=std::min(x.strength,y.strength);if(t.fractured[j])y.broken=true;
    r.broken=x.broken||y.broken||!alive(*this,J_subframe+i/2);
-   t.tight&=!r.broken && !r.play && r.factor>0;}}
+   t.tight&=!r.broken && !r.play && r.factor>0;t.astray|=r.broken || r.factor<=0 || r.play>=.001;}}
 }
 // Plastic end travel is outside the ordinary elastic suspension path.
 static void pin_slip(const CornerBuild& a,Corner& t,int j,Joint& x,Joint& y,double inner,double outer){
@@ -186,7 +187,7 @@ static void pin_slip(const CornerBuild& a,Corner& t,int j,Joint& x,Joint& y,doub
    auto gain=[&](int n,double advance){
     return pin_membrane(t.pin_set[j][n]+advance/projection[n],span[n],diameter,205e9,1080e6)/projection[n];};
    auto bound=[&](int n,double advance){
-    return std::min(ends[n]->limit,a.pin_yield[j][n]+gain(n,advance));};
+    return std::min(ends[n]->bound(),a.pin_yield[j][n]+gain(n,advance));};
    // In series both flowing pins carry the same load. Split a return crossing
    // their two envelopes instead of alternating whole increments between the ends.
    double split=r.slip;
@@ -200,11 +201,11 @@ static void pin_slip(const CornerBuild& a,Corner& t,int j,Joint& x,Joint& y,doub
     }
    }
    for(int n=0;n<2;n++){double dx=n?r.slip-split:split;if(dx<=0)continue;
-    if(a.pin_yield[j][n]+t.pin_gain[j][n]<ends[n]->limit){
+    if(a.pin_yield[j][n]+t.pin_gain[j][n]<ends[n]->bound()){
      t.pin_gain[j][n]=gain(n,dx);t.pin_set[j][n]+=dx/projection[n];ends[n]->slip+=dx/projection[n];
-    }else ends[n]->slip+=dx*projection[n];
+    }else{auto& e=*ends[n];e.slip+=dx*projection[n];if(e.room>0)e.seat=std::clamp(e.seat+e.side*dx,-e.room,e.room);}
    }
-   r.limit=std::min({x.limit,y.limit,a.pin_yield[j][0]+t.pin_gain[j][0],a.pin_yield[j][1]+t.pin_gain[j][1]});r.slip=0;
+   r.limit=std::min({x.bound(),y.bound(),a.pin_yield[j][0]+t.pin_gain[j][0],a.pin_yield[j][1]+t.pin_gain[j][1]});r.slip=0;
 }
 void Car::links(int i,double h){
  auto& a=setup->c[i];auto& t=c[i];Row row[5];V delta[5],centres=t.b.p-body.p;double length[5],inverse[5];
@@ -222,7 +223,8 @@ void Car::links(int i,double h){
   row[j].compression=t.capacity[j];row[j].room=std::max(0.,a.tubes[j].stroke-t.shortening[j]);}
  V carried{};
  bool impact=rail_face>=0 || t.casing_stroke.depth>0 || t.metal_stroke.depth>0 || t.folded;
- if(impact || !t.tight || !t.block.apply(body,t.b,row,h,t.prior_lock!=t.locked,&carried,true)){
+ if(t.prior_lock!=t.locked && !t.tight)t.block.remaining=0;
+ if(impact || !(t.tight?t.block.apply(body,t.b,row,h,t.prior_lock!=t.locked,&carried,true):t.block.apply_loose(body,t.b,row,h,&carried))){
   t.block.remaining=0;
   if(impact){Ledger loss;connect(body,t.b,row,h,&loss);heat+=loss.heat+loss.deformation;}
   else connect(body,t.b,row,h);
@@ -249,7 +251,9 @@ void Car::links(int i,double h){
   double outer=(j==2||j==3?1:-1)*dot(t.b.R.y,row[j].n);
   x.record_axis(-inner*row[j].demand,r.peak);y.record_axis(outer*row[j].demand,r.peak);
   x.peak=std::max(x.peak,r.peak);y.peak=std::max(y.peak,r.peak);
-  if(r.broken){t.tight=false;x.accepts(r.peak);y.accepts(r.peak);}
+  if(r.broken){t.tight=false;t.astray=true;x.accepts(r.peak);y.accepts(r.peak);}
+  if(const double side=row[j].demand>0?-1:1;x.room+y.room>0 && side!=r.side){
+   x.side=y.side=r.side=side;const double limit=std::min({x.bound(),y.bound(),a.pin_yield[j][0]+t.pin_gain[j][0],a.pin_yield[j][1]+t.pin_gain[j][1]});if(limit!=r.limit){r.limit=limit;t.block.remaining=0;}}
   if(r.slip)pin_slip(a,t,j,x,y,inner,outer);}
 }
 // A rod with play knocks from one end of it to the other whenever its load changes sign. Each knock slides its pins through their holes.
@@ -267,12 +271,12 @@ void Car::joint_reactions(double h){
  auto& r=joints[J_rack];
  if(!r.broken){
   r.resultant(-reaction.z,dot(reaction,reaction));
-  if(r.play>0)rack_seat.advance(r,{reaction.x,reaction.y,0},3.0,h,setup->c[0].k[4]+setup->c[1].k[4]);}
+  if(r.give()>0)rack_seat.advance(r,{reaction.x,reaction.y,0},3.0,h,setup->c[0].k[4]+setup->c[1].k[4]);}
  for(int axle=0;axle<2;axle++){
   auto& joint=joints[J_subframe+axle];if(joint.broken)continue;
   V force=transpose(body.R)*subframe_force[axle];
   if(!joint.resultant((axle?-1:1)*force.z,dot(force,force))){prepare_links();continue;}
-  if(joint.play>0)subframe_seat[axle].advance(joint,{force.x,force.y,0},axle?41.:22.,h,4*setup->c[2*axle].k[0]);
+  if(joint.give()>0)subframe_seat[axle].advance(joint,{force.x,force.y,0},axle?41.:22.,h,4*setup->c[2*axle].k[0]);
  }
 }
 void Car::springs(double h){
@@ -294,17 +298,19 @@ void Car::springs(double h){
   auto& t=c[i];auto& a=setup->c[i];auto& top=joints[J_coil_top+i];auto& bottom=joints[J_coil_bottom+i];
   double rest=s.spring_free[i]+s.spring_seat[i];
   Spring spring{s.spring_rate[i],s.spring_rise[i],rest,s.coil_min[i],s.coil_max[i],s.stop_rate[i]};
-  double f=spring.force(t.coil+top.play+bottom.play)+s.damper_gas[i];
-  double damper=std::copysign(sample(s.damper_v,(t.coil_speed<0?s.damper_bump:s.damper_rebound)+8*i,8,std::abs(t.coil_speed)),-t.coil_speed);f+=damper;
+  auto damping=[&](double v){return std::copysign(sample(s.damper_v,(v<0?s.damper_bump:s.damper_rebound)+8*i,8,std::abs(v)),-v);};
+  const double gap=top.play+bottom.play;
   // The lower eye is on the lower-front link, the upper eye is on the subframe.
   bool supported=!t.rods[0].broken && !top.broken && !bottom.broken;
   double design=a.design_coil;
-  double stop=elastic(s.stop_rate[i],std::max(0.,design-s.stop_gap[i]-t.coil));f+=stop;
-  double stiffness=supported?1.:0.; // Steel bearing after the eye takes up its clearance.
+  auto stopped=[&](double length){return elastic(s.stop_rate[i],std::max(0.,design-s.stop_gap[i]-length));};
+  double f=t.eyes.through(t.coil,t.coil_speed,gap,h,[&](double length,double v){return spring.force(length)+s.damper_gas[i]+damping(v)+stopped(length);});
+  const double damper=f!=0?damping(t.coil_speed):0,stop=f!=0?stopped(t.coil+t.eyes.at):0;
+  double stiffness=supported?1.:0.;
   f*=stiffness;
   double axial=dot(t.spring_dir,body.R.z)*f;
   top.record_axis(-axial,f);bottom.record_axis(i<2?axial:-axial,f);
-  double limit=std::min(top.limit,bottom.limit);
+  double limit=std::min(top.limit,bottom.limit);top.shuffle(f);bottom.shuffle(f);
   if(!top.accepts(f)||!bottom.accepts(f))f=0;
   else{
    double transmitted=std::abs(f)>limit?limit/std::abs(f):1.;
@@ -357,7 +363,7 @@ void Car::select_drive(double h){
  double forward=dot(body.v,body.R.z);
  bool requested=selector<0;
  if((gear==0)!=requested && std::abs(forward)<.75 && shift<=0){
-  gear=requested?0:1;shift=setup->s.shift_down_time[0];hold=.32+shift;clutch=0;
+  shift=setup->s.shift_down_time[0];asked(gear,requested?0:1);gear=change.to;hold=.32+shift;clutch=0;
  }
  // Hold the engaged gear until a direction change is safe, even if the selector is returned to auto.
  // Until then the pedal gets no throttle: it would drive the car on in the direction that the driver wants to leave.
@@ -368,22 +374,25 @@ void Car::select_drive(double h){
 }
 void Car::aero_step(double h){
  if(setup->s.aero_n[0]<=0)return;
- // A load needs some six chords of travel to follow a change of its flow (Wagner), 15 ms for the smallest wing at 95 m/s. Samples 4 ms apart resolve that.
- // A large change in flow, twist, ride height or wake forces a fresh sample immediately.
+ // A load needs some six chords of travel to follow a change of its flow (Wagner): 1.4 m for the smallest wing. A sample every .38 m of air resolves that, 4 ms at 95 m/s.
+ // A change of the flow by a quarter of a percent, at the centre or by a turn at the ends 2 m away, or of ride height or wake, forces a
+ // fresh sample; and a car that turns gets one every hundredth of a radian.
  V v=transpose(body.R)*body.v,w=transpose(body.R)*body.w;
  double height=body.p.y-road.p.y;
- V dv=v-sample_v,dw=w-sample_w;
- if(aero_age>0 && dot(dv,dv)<.005 && dot(dw,dw)<.0001 &&
-    std::abs(height-sample_height)<.001 && std::abs(wake-sample_wake)<.05){
-  if(panel_read){for(int i=0;i<int(clip(setup->s.aero_n[0],0,16));i++)
-    if(alive(*this,J_aero+setup->panel_joint[i]))panel_reaction(i,surface_force[i]+surface_pull[i]);}
-  panel_read=false;--aero_age;surface_basis=body.R;body.impulse(body.R*(aero_force*h),body.R*(aero_moment*h));return;
+ V dv=v-sample_v,dw=w-sample_w;const double speed=norm(body.v-wind),change=.0025*speed*.0025*speed;
+ // However fine the steps of a contact are, the air is read at most once in half a millisecond, the step of a car that drives.
+ aero_rest=std::max(0.,aero_rest-h);
+ if(aero_rest>1e-9 || (aero_age>0 && dot(dv,dv)<std::max(.005,change) && dot(dw,dw)<std::max(.0001,.25*change) &&
+    std::abs(height-sample_height)<.001 && std::abs(wake-sample_wake)<.05)){
+  if(aero_rest<=1e-9){--aero_age;aero_rest=.0005;}body.impulse(body.R*(aero_force*h),body.R*(aero_moment*h));return;
  }
- panel_read=false;sample_v=v;sample_w=w;sample_height=height;sample_wake=wake;aero_age=tight_panels && dot(w,w)<1?7:0;
+ sample_v=v;sample_w=w;sample_height=height;sample_wake=wake;aero_rest=.0005;
+ aero_age=int(std::min(clip(.38/std::max(1.,speed),.004,.012),.01/std::max(1e-3,norm(w)))/.0005+1e-9)-1;
  aero(h);
 }
 void Car::tick(double h,bool plate,const Track* track){
  const auto& s=setup->s;V initial=body.v;
+ pushed+=transpose(body.R)*(body.v-pushed_v-gravity*h);pushed_v=body.v;   // with the blows since the last step
  if(feel.on)sense(h);
  double target=clip(input[0]*s.rack_per_rad[0]+s.rack_offset[0],-s.rack_max[0],s.rack_max[0]);
  if(hands.on)steer(h);else if(alive(*this,J_column)&&alive(*this,J_rack))rack+=clip(target-rack,-s.rack_rate[0]*h,s.rack_rate[0]*h);
@@ -394,11 +403,16 @@ void Car::tick(double h,bool plate,const Track* track){
  body.v+=gravity*h;if(motor.im)motor.v+=gravity*h;
  for(auto& t:c){t.b.v+=gravity*h;if(t.flex)t.loose.v+=gravity*h;}
  springs(h);
- for(int i=0;i<4;i++){if(c[i].flex)bearing(i,h);if(c[i].detached?!c[i].left_parent:c[i].folded || !c[i].tight || c[i].balance.active)arch_support(i,h);links(i,h);}
+ for(int i=0;i<4;i++){if(c[i].flex)bearing(i,h);if(c[i].detached?!c[i].left_parent:c[i].folded || c[i].astray || c[i].balance.active)arch_support(i,h);links(i,h);}
  joint_reactions(h);mounts(h);body.advance_axial(h,{1,0,0},output.inertia*output.speed);
  if(motor.im)motor.advance_axial(h,{0,0,1},crank.inertia*crank.speed);
  loose_wheels=0;
- for(int i=0;i<4;i++){
+ if(std::none_of(c,c+4,[](const Corner& t){return t.flex || t.detached || t.locked;})){          // four sound wheels go on side by side
+  Body* const all[]={&c[0].b,&c[1].b,&c[2].b,&c[3].b};const V own[]={setup->c[0].axis,setup->c[1].axis,setup->c[2].axis,setup->c[3].axis};V now[4];
+  double turning[4];for(int i=0;i<4;i++){turning[i]=c[i].spin.inertia*c[i].spin.speed;c[i].loose_seeded=false;}
+  advance_axial(all,h,own,turning,now);
+  for(int i=0;i<4;i++)c[i].spin.angle+=h*(c[i].spin.speed-dot(c[i].b.w,now[i]));
+ }else for(int i=0;i<4;i++){
   auto& t=c[i];if(t.flex||t.detached)t.b.advance(h);
   if(!t.detached){t.loose_seeded=false;Body& support=t.flex?t.loose:t.b;V local=t.flex?V{1,0,0}:setup->c[i].axis;
    V axis;
@@ -414,16 +428,24 @@ void Car::tick(double h,bool plate,const Track* track){
    separate(motor,ground,n,(g-point.y)*n.y);heat+=loss.heat+loss.deformation;}
  }
  for(auto& part:debris){
-  // What has come off flies by the same law as before, with air on both faces.
-  auto& b=part.b;const M turn=transpose(b.R);const V centre=vec(s.aero_pos+3*part.panel),u=turn*(wind-b.v),w=turn*b.w;V force{},moment{};
-  for(const auto& p:setup->pieces)if(p.holder==part.panel && p.kind!=Piece::duct){
-   const V arm=p.panel.at-centre;const auto load=free_panel(p.panel,u-cross(w,arm),AIR);force+=load.force;moment+=cross(arm,load.force)+load.moment;}
-  b.impulse(b.R*(force*h),b.R*(moment*h));
-  b.v+=gravity*h;b.advance(h);int surface;
-  double g=terrain(road,part.b.p,surface,plate);
-  if(part.b.p.y<g+.04){Body ground;ground.set_mass(0,{});Ledger loss;
-   V n=plate?V{0,1,0}:surface_normal(road,part.b.p);impact(part.b,ground,part.b.p-n*.04,n,.16,.65,loss);
-   separate(part.b,ground,n,(g+.04-part.b.p.y)*n.y);}
+  // What has come off flies by the same law as before, with air on both faces. A part without a panel of its own tumbles as a box that shows a third of
+  // its faces, with a drag coefficient of 1.1 (estimate).
+  const V a=part.half;Body& b=part.b;
+  if(part.sails.empty()){const double show=4./3*(a.x*a.y+a.y*a.z+a.z*a.x);const V u=b.v-wind;b.v=wind+u*(1/(1+h*.5*sky.density*1.1*show*norm(u)/b.mass));}
+  else{const M turn=transpose(b.R);const V u=turn*(wind-b.v),w=turn*b.w;V force{},moment{};
+   for(const auto& p:part.sails){const auto load=free_panel(p,u-cross(w,p.at),sky.density);force+=load.force;moment+=cross(p.at,load.force)+load.moment;}
+   b.impulse(b.R*(force*h),b.R*(moment*h));}
+  b.v+=gravity*h;b.advance(h);
+  // It lies where it fell, however far the car has gone on: the ground is that of its own place.
+  if(track && (!part.placed || norm(b.p-part.over)>.25)){part.ground=track->project(b.p,part.placed?part.ground.s:road.s);part.over=b.p;part.placed=true;}
+  const Road& here=part.placed?part.ground:road;
+  V n=plate?V{0,1,0}:surface_normal(here,b.p);int surface;const V low=support({{},a},b,-n);
+  if(low.y<terrain(here,low,surface,plate)+2*norm(a)){
+   // Every corner stands on the ground below itself, two sweeps over them. With the lowest one alone a flat part would rock from corner to corner and walk downhill.
+   Body ground;ground.set_mass(0,{});Ledger loss;double depth[8],deepest=0;V corner[8];
+   for(int k=0;k<8;k++){corner[k]=b.p+b.R*V{k&1?a.x:-a.x,k&2?a.y:-a.y,k&4?a.z:-a.z};depth[k]=(terrain(here,corner[k],surface,plate)-corner[k].y)*n.y;deepest=std::max(deepest,depth[k]);}
+   for(int sweep=0;sweep<2;sweep++)for(int k=0;k<8;k++)if(depth[k]>-1e-4)impact(b,ground,corner[k],n,.16,.65,loss);
+   separate(b,ground,n,deepest);}
  }
  if(fuel_accounted-fuel>.05)mass_update();
  acceleration=(body.v-initial)/h;
@@ -453,7 +475,7 @@ void Car::settle(){
 }
 void Car::place(Road r,double offset,double speed){
  // Before departure the brake sees the warm inner barrel through part of its solid angle.
- for(auto& t:c)t.disc.temperature=enclosure_equilibrium(t.core.temperature,293.15,.20,.78,16.);
+ for(auto& t:c)t.disc.temperature=enclosure_equilibrium(t.core.temperature,sky.temperature,.20,.78,16.);
  aero_age=0;road=r;road.y=offset;
  Q q=rotation({0,1,0},std::atan2(r.ahead.x,r.ahead.z))*
      rotation({1,0,0},std::asin(clip(dot(r.normal,r.ahead),-1.,1.)));
@@ -467,11 +489,11 @@ void Car::place(Road r,double offset,double speed){
   c[i].spin.speed=speed/std::max(.1,c[i].radius);}
  auto& s=setup->s;gear=1;
  while(gear<int(s.gears[0]) && std::abs(c[2].spin.speed)*s.final[0]*s.ratio[gear]>s.shift_up_rpm[gear]*rpm_unit*.94)gear++;
- output.speed=c[2].spin.speed;crank.speed=std::max(s.idle[0]*rpm_unit,output.speed*s.ratio[gear]*s.final[0]);
- acceleration={};
+ output.speed=c[2].spin.speed;if(setup->start.starts)crank.speed=std::max(s.idle[0]*rpm_unit,output.speed*s.ratio[gear]*s.final[0]);
+ acceleration={};pushed={};pushed_v=body.v;change={};change.seen=std::abs(dot(body.v,body.R.z));
 }
 bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links){
- Car fresh(b);fresh.rack=rack;fresh.individual_mounts=individual_mounts &&
+ Car fresh(b);fresh.sea=sea;fresh.sky=sky;fresh.rack=rack;fresh.individual_mounts=individual_mounts &&
      std::equal(b->s.mount_rate,b->s.mount_rate+4,setup->s.mount_rate);
  if(fresh.individual_mounts)std::copy(mount_k,mount_k+4,fresh.mount_k);
  for(int i=0;i<4;i++)for(int j=0;j<5;j++){
@@ -505,33 +527,37 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
   else{t.tread.temperature=t.core.temperature=t.gas.temperature=b->s.tyre_temp[i]+273.15;}
   if(!(replaced&(16u<<i)) && b->s.disc_mass[i]==setup->s.disc_mass[i] && b->s.disc_specific_heat[i]==setup->s.disc_specific_heat[i]){
    t.disc=c[i].disc;t.disc_wear=c[i].disc_wear;
-  }else t.disc.temperature=293.15;
-  if(!(replaced&(256u<<i)) && b->s.pad_depth[i]==setup->s.pad_depth[i])t.pad_wear=c[i].pad_wear;
+  }else t.disc.temperature=sky.temperature;
+  if(!(replaced&(256u<<i)) && b->s.pad_depth[i]==setup->s.pad_depth[i]){t.pad_wear=c[i].pad_wear;t.pads.temperature=c[i].pads.temperature;}
+  t.carrier.temperature=c[i].carrier.temperature;
+  if(b->s.caliper_mass[i]==setup->s.caliper_mass[i]){t.caliper.temperature=c[i].caliper.temperature;t.fluid=c[i].fluid;t.vapour=c[i].vapour;t.boil_gauge=c[i].boil_gauge;}
   if(t.detached && c[i].detached){t.loose=c[i].loose;t.left_parent=c[i].left_parent;
    t.loose_station=c[i].loose_station;t.loose_seeded=c[i].loose_seeded;}
   if(same_tread){t.dirt=c[i].dirt;t.wear=c[i].wear;t.flat=c[i].flat;t.flat_phase=c[i].flat_phase;std::copy_n(c[i].flats,24,t.flats);
    if(b->s.tyre_burst[i]==setup->s.tyre_burst[i])t.burst=c[i].burst;}
   t.pressure=t.burst?(same_tread && c[i].burst?c[i].pressure:0):sealed_gauge_pressure(b->s.tyre_pressure[i],t.gas.temperature);
  }
- for(auto& piece:fresh.debris){
-  auto old=std::find_if(debris.begin(),debris.end(),[&](const Debris& d){return piece.panel==d.panel;});
-  if(old!=debris.end())piece=*old;else move(piece.b);
- }
+ // The new specification knows nothing of what lies on the road.
+ fresh.debris=debris;for(auto& piece:fresh.debris)piece.counted=false;
+ fresh.held=held;fresh.held.started=false;fresh.air_pushes();
  if(!fresh.motor_supported() && fresh.motor.mass==motor.mass){fresh.motor=motor;fresh.motor_path=motor_path;}
  if(b->s.fuel[0]==setup->s.fuel[0]){fresh.fuel=fuel;fresh.mass_update();}
  if(b->s.engine_health[0]==setup->s.engine_health[0])fresh.health=health;
+ fresh.life=life;fresh.slip_work=slip_work;fresh.aged_rack=aged_rack;fresh.aged_gear=aged_gear;fresh.clutch_plate=clutch_plate;
+ std::copy(swings,swings+4,fresh.swings);
  fresh.hands=hands;fresh.feel=feel;fresh.gas=gas;fresh.brake=brake;fresh.clutch=clutch;fresh.traction=traction;fresh.boost=boost;
- fresh.induction=induction;fresh.shift_duration=shift_duration;fresh.shift_from_speed=shift_from_speed;
- fresh.shift_start_clutch=shift_start_clutch;fresh.downshift=downshift;fresh.next_gear=std::clamp(next_gear,0,int(b->s.gears[0]));
+ fresh.induction=induction;std::copy(core_air,core_air+3,fresh.core_air);fresh.shift_duration=shift_duration;fresh.shift_from_speed=shift_from_speed;
+ fresh.shift_start_clutch=shift_start_clutch;fresh.clutch_foot=clutch_foot;fresh.clutch_pedal=clutch_pedal;fresh.downshift=downshift;fresh.next_gear=std::clamp(next_gear,0,int(b->s.gears[0]));
+ fresh.change=change;fresh.pushed=pushed;fresh.pushed_v=pushed_v;
  fresh.shift=shift;fresh.hold=hold;fresh.id=id;fresh.road=road;fresh.gear=std::min(gear,int(b->s.gears[0]));fresh.output.speed=output.speed;
  if(b->s.coolant_mass[0]==setup->s.coolant_mass[0]){fresh.core_opening=alive(*this,J_cooler)?core_opening:0;fresh.water_lost=water_lost;fresh.coolant.capacity=coolant.capacity;}
  if(b->s.engine_health[0]==setup->s.engine_health[0]){std::copy(gasket_gap,gasket_gap+2,fresh.gasket_gap);
-  std::copy(valve_bent,valve_bent+8,fresh.valve_bent);std::copy(valve_burnt,valve_burnt+8,fresh.valve_burnt);
+  std::copy(valve_bent,valve_bent+8,fresh.valve_bent);std::copy(plug_temp,plug_temp+8,fresh.plug_temp);std::copy(plug_fouled,plug_fouled+8,fresh.plug_fouled);fresh.sparks=sparks;std::copy(valve_burnt,valve_burnt+8,fresh.valve_burnt);
   std::copy(ring_scored,ring_scored+8,fresh.ring_scored);std::copy(rod_failed,rod_failed+8,fresh.rod_failed);std::copy(bearing_worn,bearing_worn+13,fresh.bearing_worn);}
  if(b->s.oil_mass[0]==setup->s.oil_mass[0]){fresh.oil_lost=oil_lost;fresh.oil_dry=oil_dry;fresh.oil.capacity=oil.capacity;fresh.leaking=leaking;}
  if(b->s.gears[0]==setup->s.gears[0]){fresh.gear_oil_lost=gear_oil_lost;fresh.gears_scuffed=gears_scuffed;}
- for(int i=0;i<4;i++){fresh.line_air[i]=b->s.brake_air[i];if(b->s.brake_air[i]==setup->s.brake_air[i]){fresh.line_lost[i]=line_lost[i];if(leaking)fresh.line_air[i]=line_air[i];}}
- fresh.crank.speed=crank.speed;fresh.coolant.temperature=coolant.temperature;fresh.oil.temperature=oil.temperature;fresh.block.temperature=block.temperature;
+ for(int i=0;i<4;i++){fresh.line_air[i]=b->s.brake_air[i];if(b->s.brake_air[i]==setup->s.brake_air[i]){fresh.line_lost[i]=line_lost[i];fresh.line_air[i]=line_air[i];}}
+ fresh.crank=Rotor{fresh.crank.inertia,crank.speed,crank.angle};fresh.turned=turned;fresh.starter_key=starter_key;fresh.coolant.temperature=coolant.temperature;fresh.oil.temperature=oil.temperature;fresh.block.temperature=block.temperature;
  std::copy(input,input+8,fresh.input);std::copy(damage,damage+8,fresh.damage);fresh.dented=dented;
  std::copy(crush,crush+8,fresh.crush);std::copy(residual,residual+8,fresh.residual);std::copy(dent,dent+8,fresh.dent);
  std::copy_n(door_set,2,fresh.door_set);std::memcpy(fresh.plastic,plastic,sizeof plastic);fresh.shell_elastic=shell_elastic;fresh.rail_elastic=rail_elastic;fresh.rail_work=rail_work;fresh.heat=heat;*this=std::move(fresh);return true;
@@ -541,20 +567,23 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
 bool Car::adjust(const double* p){
  Spec next=setup->s,given;std::memcpy(&given,p,sizeof given);
 #define TAKE(name) std::memcpy(next.name,given.name,sizeof next.name);
- TAKE(torque_nm) TAKE(boost_max) TAKE(boost_time) TAKE(engine_friction) TAKE(limiter) TAKE(mixture) TAKE(throttle_time) TAKE(cool_area) TAKE(oil_area)
- TAKE(intercooler) TAKE(intercooler_effectiveness) TAKE(engine_health) TAKE(compression_ratio) TAKE(clutch_torque) TAKE(shift_up_time) TAKE(shift_down_time) TAKE(drive_efficiency)
- TAKE(pedal_force) TAKE(pedal_ratio) TAKE(balance_bar) TAKE(piston_area) TAKE(duct_flow) TAKE(brake_air) TAKE(rack_rate) TAKE(steer_assist) TAKE(steer_stiffness) TAKE(tyre_pressure)
+ TAKE(torque_nm) TAKE(boost_ref) TAKE(charge_ref) TAKE(fuel_rate) TAKE(turbo) TAKE(turbine_area) TAKE(plug_rise) TAKE(fill) TAKE(torque_low) TAKE(fill_low) TAKE(cooled) TAKE(cooled_low) TAKE(boost_reach) TAKE(core) TAKE(core_heat) TAKE(water_flow) TAKE(water_opens) TAKE(fan_flow) TAKE(boost_max) TAKE(boost_time) TAKE(engine_friction) TAKE(limiter) TAKE(mixture) TAKE(throttle_time) TAKE(cool_area) TAKE(oil_area)
+ TAKE(intercooler) TAKE(intercooler_effectiveness) TAKE(engine_health) TAKE(battery) TAKE(lug_n) TAKE(lugs) TAKE(starter) TAKE(compression_ratio) TAKE(clutch_torque) TAKE(shift_up_time) TAKE(shift_down_time) TAKE(drive_efficiency)
+ TAKE(pedal_force) TAKE(pedal_ratio) TAKE(balance_bar) TAKE(piston_area) TAKE(duct_flow) TAKE(brake_air) TAKE(master_stroke) TAKE(hose_give) TAKE(brake_reserve) TAKE(pad_mass) TAKE(rack_rate) TAKE(steer_assist) TAKE(steer_stiffness) TAKE(tyre_pressure)
  TAKE(valve_hit_rpm) TAKE(valve_burn) TAKE(ring_scuff) TAKE(rod_open_rpm) TAKE(rod_break_rpm) TAKE(bearing_wear) TAKE(seal_n) TAKE(seals)
- TAKE(air_n) TAKE(air) TAKE(link_len)
+ TAKE(air_n) TAKE(air) TAKE(link_len) TAKE(damper_bump) TAKE(damper_rebound) TAKE(damper_gas) TAKE(line_volume) TAKE(brake_time) TAKE(diff_preload) TAKE(diff_power) TAKE(diff_coast) TAKE(fluid_boil)
+ TAKE(shaft_strength) TAKE(spring_rate) TAKE(spring_free) TAKE(arb_rate) TAKE(stop_rate) TAKE(mount_rate) TAKE(ratio)
  // The driver may have switched these off. Only a failure takes them away.
  if(given.abs_on[0]==0)next.abs_on[0]=0;
  if(given.tc_on[0]==0)next.tc_on[0]=0;
  if(given.esc_gain[0]==0)next.esc_gain[0]=0;
 #undef TAKE
+ if(!std::equal(next.mount_rate,next.mount_rate+4,setup->s.mount_rate))std::copy(next.mount_rate,next.mount_rate+4,mount_k);
  const double before=setup->s.engine_health[0];
- setup=std::make_shared<const Build>(next);
+ const bool air=std::memcmp(next.air,setup->s.air,sizeof next.air)!=0;
+ setup=std::make_shared<const Build>(next);if(air)air_pushes();
  if(next.engine_health[0]<before)health*=before>0?next.engine_health[0]/before:0;
- for(auto& t:c)t.block.remaining=0;
+ for(int i=0;i<4;i++){c[i].block.remaining=0;if(given.tyre_mu[i]>0)c[i].supple=given.tyre_mu[i]/next.tyre_mu[i];}      // the friction table stays, all of it is scaled
  aero_age=0;return true;
 }
 void Car::refit(int i){
@@ -562,37 +591,10 @@ void Car::refit(int i){
  t.b.redistribute(a.mass,a.inertia,a.centre-t.centre);t.centre=a.centre;t.detached=t.flex=false;
  t.spin.speed=dot(t.b.v,t.b.R.z)/std::max(.1,t.radius);
 }
-void Car::shock(double h){
- const auto& s=setup->s;V linear=(body.v-before_v)/h,angular=(body.w-before_w)/h;
- V centre=cg,omega=(body.w+before_w)*.5;
- for(int i=0;i<int(clip(s.aero_n[0],0,16));i++){
-  int j=J_aero+int(clip(s.aero_joint[i],0,15));if(!alive(*this,j))continue;
-  V arm=body.R*(vec(s.aero_pos+3*i)-centre);
-  V acceleration=linear+cross(angular,arm)+cross(omega,cross(omega,arm));
-  // Only the force required to accelerate this attached part crosses its mounting.
-  V load=surface_basis*surface_force[i]-(acceleration-V{0,-G,0})*s.aero_mass[i];
-  if(i==setup->door_slot[0])load+=door_force[0];
-  if(i==setup->door_slot[1])load+=door_force[1];
-  if(!panel_reaction(i,transpose(body.R)*load) && s.aero_mass[i]>0){
-   std::size_t before=debris.size();detach_panel(i);if(before==debris.size())continue;
-   V release=load*(h*std::max(0.,1-joints[j].strength/std::max(1e-12,norm(load))));
-   auto& part=debris.back().b;part.impulse(release,{});body.at(-release,part.p-body.p);}
- }
-}
-void Car::detach_panel(int i){
- for(auto& part:debris)if(part.panel==i)return;
- double m=setup->s.aero_mass[i];if(m<=0 || m>body.mass*.5)return;
- V pos=vec(setup->s.aero_pos+3*i);Body panel;panel.q=body.q;
- M inertia=diag({m*.03,m*.20,m*.20});panel.set_mass(m,inertia);
- panel.p=body.point(pos-cg);panel.v=body.velocity(panel.p-body.p);
- panel.L=panel.R*(inertia*(transpose(panel.R)*body.w));panel.sync();
- debris.push_back({panel,i});mass_update();
-}
 void Car::mass_update(){
  aero_age=0;
  MassProperties parts;parts.add(setup->shell_mass,setup->cg,setup->inertia);
- parts.add(fuel-setup->s.fuel[0],vec(setup->s.tank_pos),diag({}));
- for(auto& part:debris){double m=part.b.mass;
-  parts.add(-m,vec(setup->s.aero_pos+3*part.panel),diag({-m*.03,-m*.20,-m*.20}));}
+ setup->add_fuel(parts,setup->s.fuel[0],-1);setup->add_fuel(parts,fuel,1);
+ for(auto& part:debris)if(part.counted)parts.add(-part.b.mass,part.centre,diag(part.inertia*-1.));
  V next=parts.centre();body.redistribute(parts.mass,parts.central(),next-cg);cg=next;fuel_accounted=fuel;
 }

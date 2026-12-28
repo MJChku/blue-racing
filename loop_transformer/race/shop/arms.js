@@ -35,9 +35,10 @@ export function limb(buffer,joint,wide,material,colour,spot,{fine=true,size=.3}=
   for(const x of [g.attributes.position,g.attributes.normal,g.index])x.needsUpdate=true}
  bend(.5);const m=skinned(g,material,3);sparing(m,lists,spot,size,!fine);return {m,cloth,bend}}
 // Two bones from the wrist w to the shoulder s: the elbow hangs down and a little to the outside.
-export function elbow(w,s,left,UP=UPPER,FO=FORE){
+// `turn`: swung about the line between them, outward and up, in radians.
+export function elbow(w,s,left,UP=UPPER,FO=FORE,turn=0){
  const d=s.clone().sub(w),far=Math.min(d.length(),UP+FO-.002);d.normalize();const out=V(0,1,0).cross(d).multiplyScalar(left?-1:1);if(out.lengthSq()>1e-6)out.normalize();
- const side=V(0,-1,0).addScaledVector(out,.35);side.addScaledVector(d,-side.dot(d)).normalize();const x=(far*far+FO*FO-UP*UP)/(2*far);return w.clone().addScaledVector(d,x).addScaledVector(side,Math.sqrt(Math.max(0,FO*FO-x*x)))}
+ const side=V(0,-1,0).addScaledVector(out,.35);side.addScaledVector(d,-side.dot(d)).normalize();if(turn)side.applyAxisAngle(d,left?-turn:turn);const x=(far*far+FO*FO-UP*UP)/(2*far);return w.clone().addScaledVector(d,x).addScaledVector(side,Math.sqrt(Math.max(0,FO*FO-x*x)))}
 let shared=null
 const read=async n=>(await fetch(new URL('../assets/'+n,import.meta.url))).arrayBuffer()
 // Gives the two hands at once; they are seen as soon as their numbers are here (`ready`). The driver has the same hands: look 'race' with the colours of his suit
@@ -52,10 +53,10 @@ export function createArms(scene,wear,{fine=true,look='work',cloth,palm,sleeve=n
  const sides=[0,1].map(left=>{
   const root=new T.Group();scene.add(root);const spot=V();let sleeve,hand,arm,last={at:[left?.3:-.3,1,0,1,0,0,0]}
   // at: middle of the palm, x y z w x y z. bend: the numbers of closeRound. shoulder: x y z in the room; without one the forearm goes straight on.
-  const set=o=>{last=o;if(!hand)return;const {at,bend:b=bend,shoulder=null}=o;spot.set(at[0],at[1],at[2])
+  const set=o=>{last=o;if(!hand)return;const {at,bend:b=bend,shoulder=null,turn=0}=o;spot.set(at[0],at[1],at[2])
    hm.compose(e.set(at[0],at[1],at[2]),q.set(at[4],at[5],at[6],at[3]).normalize(),one);if(left)hm.multiply(back.makeScale(-1,1,1));back.copy(hm).invert()
    for(const m of [hand,arm]){m.matrix.copy(hm);m.matrixWorldNeedsUpdate=true}
-   w.set(0,-WRIST,0);if(shoulder){e.copy(elbow(w.clone().applyMatrix4(hm),s.set(...shoulder),left,UP,FO)).applyMatrix4(back);s.applyMatrix4(back)}else{e.set(0,-WRIST-FO,0);s.set(0,-WRIST-FO-UP*.9,-UP*.436)}
+   w.set(0,-WRIST,0);if(shoulder){e.copy(elbow(w.clone().applyMatrix4(hm),s.set(...shoulder),left,UP,FO,turn)).applyMatrix4(back);s.applyMatrix4(back)}else{e.set(0,-WRIST-FO,0);s.set(0,-WRIST-FO-UP*.9,-UP*.436)}
    // The hand sees its forearm; the turn about the forearm itself is shared between wrist and elbow.
    Y.copy(e).sub(w).normalize();q.setFromUnitVectors(u.set(0,-1,0),Y);pose(b,wxyz(q),hand.skeleton.boneMatrices);hand.skeleton.boneTexture.needsUpdate=true
    // The sleeve: y from the wrist to the elbow, z where the upper arm goes when it bends.
@@ -69,7 +70,7 @@ export function createArms(scene,wear,{fine=true,look='work',cloth,palm,sleeve=n
    if(short!==null)long=(UP-short)/((sleeve.cloth||sleeve).at[0][0].at(-2)-FORE);root.add(hand,arm);set(last)}}})
  return {right:sides[0],left:sides[1],ready:ready.then(own=>{for(const x of sides)x.put(own)}),
   // Straight from a frame of the engine, see pose.js: hands [right,left] and the shoulders.
-  show(hands,shoulders){hands.forEach((h,i)=>{sides[i].root.visible=!!h;if(h)sides[i].set({at:h.at,bend:h.bend,shoulder:shoulders?.[i]})})},
+  show(hands,shoulders){hands.forEach((h,i)=>{sides[i].root.visible=!!h;if(h)sides[i].set({at:h.at,bend:h.bend,turn:h.turn,shoulder:shoulders?.[i]})})},
   hide(){for(const x of sides)x.root.visible=false}}}
 // ---------- where a hand goes ----------
 // All give {at,bend} in the room for `show`. `from` is the place of the shoulder: of all ways to hold a thing they take the one with the straightest wrist; `clear`, the

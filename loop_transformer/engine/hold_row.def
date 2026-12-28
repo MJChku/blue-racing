@@ -1,0 +1,3 @@
+/* A row of equal screws in series with others in one functional joint (joints.def). `pins`: shear planes; `nut`: a lock nut on a thread that bears the load itself;
+   `whole`: 1 less the damage of the lugs; `backlash`: play of that thread without its nut, m. */
+X(joint,1) X(pins,1) X(nut,1) X(whole,1) X(backlash,1)

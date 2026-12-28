@@ -1,0 +1,5 @@
+/* Result of engine_motor(): X(name, count) */
+X(torque,16) /* N m at the crank */ X(fill,16) /* charge over what the swept volume holds at the pressure and temperature of the plenum */
+X(cooled,16) /* share of the fuel's heat that goes into the coolant from cylinders and ports */
+X(drag,16) /* N m of rubbing and auxiliaries */ X(friction,3) /* the same as constant, per rpm, per rpm^2 */
+X(fires,8) /* share of its cycles that each plug lights */

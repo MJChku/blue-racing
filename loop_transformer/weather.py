@@ -6,6 +6,14 @@ import numpy as np
 from circuit import LENGTH,STEP,half,line,section
 
 KINDS=('Dry','Rain','Changing')
+STANDARD=(20.,101325.,.5)                   # the air in which cars are compared: C, Pa at sea level, share of the vapour it can hold
+CLIMATE=dict(Dry=(19.,5.,101800.,.50),Rain=(12.,3.5,100700.,.92),Changing=(16.,4.,101200.,.70))     # mean and spread of an afternoon between April and October in the Eifel (estimates after the station Nuerburg)
+def day(kind,seed=None):
+    """The air of one day: temperature, pressure at sea level, humidity."""
+    r=random.Random(f'{seed} air');mean,spread,p,h=CLIMATE[kind];return round(min(34.,max(3.,r.gauss(mean,spread))),1),round(r.gauss(p,500.)),h
+def felt(air):
+    """The same as a driver remembers it from trying his car: to 10 degrees, at the mean height of the circuit, 520 m."""
+    return round(air[0]/10)*10.,95200.,.5
 F=np.float32
 def h1(x,y):
     """The page's hash. The graphics card works in 32 bits, and the first product decides which bits remain."""
@@ -51,7 +59,7 @@ def tracks():
     return np.array([[share(s,middle+o+side,middle,edge) for side in (-.8,.8)] for o in BESIDE],float)
 
 # Lap time against the dry lap on dry tyres, for a mean depth in mm. loop_benchmark/rain.py prints the current values.
-MEAN=(0.,.1,.2,.4,.6,.8,1.1);PACE=dict(dry=(1.,1.18,1.26,1.40,1.52,1.60,1.80),wet=(1.11,1.22,1.22,1.24,1.31,1.41,1.56))
+MEAN=(0.,.1,.2,.4,.6,.8,1.1);PACE=dict(dry=(1.,1.18,1.24,1.34,1.50,1.68,1.91),wet=(1.13,1.25,1.30,1.36,1.40,1.45,1.53))
 def lap(kind,water):return float(np.interp(water,MEAN,PACE[kind]))
 STOP=55.                # seconds that a stop for tyres costs
 _quiet=ThreadPoolExecutor(1)
@@ -113,7 +121,7 @@ class Weather:
         if self.kind!='Rain':return
         for a in cars:
             if 'Wet' in a.fitted['tyres']:continue
-            a.assembly.act(dict(op='service',scope=[],variants={'tyre.'+c:'wet' for c in ('fl','fr','rl','rr')}));a.build()
+            a.assembly.act(dict(op='service',scope=[],variants={'tyre.'+c:'wet' for c in ('fl','fr','rl','rr')},quiet=True));a.build()
             if a.owner:a.events.append('Rain · the crew fitted wet tyres')
     def work(self,room,cars,dt):
         """One step of rain for the whole room: the water under each wheel, what the drivers make of it, and which tyres suit the next lap."""
@@ -134,7 +142,7 @@ class Weather:
             if 1900<(a.box_s-a.s)%LENGTH<2700 and now<laps-1 and a.advised<=now and not a.stop:a.advised=now+1;self.advise(room,a,laps-1-now)
     def rethink(self,a,driver):
         """New speeds for more or less water. The first time the driver also tries this car on a wet road."""
-        try:driver.expect(self,a.spec,a.joints,'Wet' in a.fitted['tyres'])
+        try:driver.expect(self,a.spec,a.joints,a.air,'Wet' in a.fitted['tyres'])
         finally:driver.busy=False
     def advise(self,room,a,laps):
         wet='Wet' in a.fitted['tyres']
@@ -144,7 +152,7 @@ class Weather:
         if a.owner:
             if saving>STOP:
                 a.pit_advice=(f"Pit wall · {alternative} tyres would gain about {saving-STOP:.0f} s, "
-                              f"stop included. Box for {'slicks' if wet else 'wets'}?")
+                              f"stop included. Box for {'dry tyres' if wet else 'wets'}?")
                 a.events.append(a.pit_advice)
         elif saving>STOP*(1+a.driver.nerve()):
             room.call(a,dict(tyres=True,compound='Medium' if wet else 'Wet',fuel=0.,repair=False))

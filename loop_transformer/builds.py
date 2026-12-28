@@ -13,33 +13,32 @@ def camber(front,rear,toe_front,toe_rear):
 BUILDS={
  'standard':dict(name='Standard',note='As delivered',variants={},adjusters={}),
  'sprint':dict(name='Dry sprint',note='Soft tyres, little fuel, more downforce and boost',
-    variants={**each('tyre','soft'),'arb_front':'stiff','diffuser':'seven','diff':'d3060',**each('rim','magnesium'),'battery':'lithium'},
-    adjusters={'fuel':25,'wing_angle':4,'splitter_reach':5,'map_boost':.9,**each('perch',0.,11.),**each('pressure',1.42,1.46),**camber(-5.75,-4.5,-.375,-.625)}),
+    variants={**each('tyre','soft'),'arb_front':'stiff',**each('rim','magnesium'),'battery':'lithium'},
+    adjusters={'fuel':25,'balance_bar':2,'wing_angle':5,'splitter_reach':5,'map_boost':.9,**each('perch',-1.,10.),**each('pressure',1.42,1.46),**camber(-5.75,-4.5,-.375,-.625)}),
  'endurance':dict(name='Endurance',note='Hard tyres and pads that last, big coolers, full tank, calm engine',
     variants={**each('tyre','hard'),**each('pad_inner','endurance'),**each('pad_outer','endurance'),**each('brake_duct','large'),'radiator':'large','oil_cooler':'large','fuel_tank':'long','oil_filter':'race',**each('bearing','ceramic')},
-    adjusters={'fuel':85,'wing_angle':3,'map_boost':.72,'map_mixture':.9,'map_limiter':8600,'rack_stop':4,**{f'map_up.{g}':8200 for g in range(1,7)},**each('perch',.5,10.5)}),
+    adjusters={'fuel':85,'balance_bar':2,'wing_angle':6,'map_boost':.72,'map_mixture':.9,'map_limiter':8600,'rack_stop':4,**{f'map_up.{g}':8200 for g in range(1,7)},**each('perch',.5,10.5)}),
  'drift':dict(name='Drift',note='More steering lock, a locked differential, hard rear tyres, no driver aids',
     variants={'rack':'drift','diff':'locked','tyre.fl':'soft','tyre.fr':'soft','tyre.rl':'hard','tyre.rr':'hard','arb_front':'soft','wing':'low','crown_wheel':'f571','clutch':'triple'},
-    adjusters={'rack_stop':0,'fuel':30,'map_tc':0,'map_esc':0,'map_abs':1,'balance_bar':-1.5,**each('pressure',1.4,1.9),**camber(-8.,-2.,-.5,-.25)}),
+    adjusters={'rack_stop':0,'fuel':30,'map_tc':0,'map_esc':0,'map_abs':1,'balance_bar':-2.5,**each('pressure',1.4,1.9),**camber(-8.,-2.,-.5,-.25)}),
  'wet':dict(name='Wet',note='Wet tyres, soft springs and bars, gentle throttle, more traction control',
     variants={**each('tyre','wet'),**each('spring','soft'),'arb_front':'soft','arb_rear':'soft','diff':'d6060'},
-    adjusters={'wing_angle':3,'splitter_reach':5,**each('perch',3.,13.),**each('blanket',45),**each('pressure',1.6,1.66),'balance_bar':-1.,'map_pedal25':14,'map_pedal50':36,'map_pedal75':64,'map_esc':45,**{f'map_tc_slip.{g}':8 for g in range(1,8)}})}
+    adjusters={'wing_angle':3,'splitter_reach':5,**each('perch',3.,13.),**each('blanket',45),**each('pressure',1.6,1.66),'balance_bar':-2.,'map_pedal25':14,'map_pedal50':36,'map_pedal75':64,'map_esc':45,**{f'map_tc_slip.{g}':4 for g in range(1,8)}})}
 def measured(name):
     """The variants and adjusters of a fast build found by search; engine/PERFORMANCE.md has the measurements."""
     return json.loads((Path(__file__).resolve().parent/'engine'/f'{name}_setup.json').read_text())
 # `cost` compares with the standard car over the same two dry laps (engine/PERFORMANCE.md).
-BUILDS['track']=dict(name='Track day',note='Fast and stable. 568 kW, 94 kg lighter. Ideal lap 7:12, driven 7:36',cost=[
-    'Tyres: the tread wears about twice as fast, 0.47 mm in two laps instead of 0.22 mm.',
-    'Fuel: 26 L for two laps instead of 23 L. The tank holds 40 L, enough for about three laps.',
-    'Brakes: the hottest disc reaches 555 °C, about 115 °C cooler than standard.',
-    'Driving: easy. It finished all eight practice runs of two laps, with laps of 7:45 in Balanced and 7:36 in Push. The turbos are slow below 4,000 rpm, so keep the revs up.'],**measured('track'))
-BUILDS['qualifying']=dict(name='Qualifying',note='For one fast lap. 566 kW, 101 kg lighter. Ideal lap 7:12, driven 7:37',cost=[
-    'Driving: hard. It finished all eight practice runs of two laps, but in one of them it left the road and lost 40 seconds. The built-in driver does not find its extra speed: 7:45 in Balanced and 7:37 in Push, no faster than Track day.',
-    'Brakes: the hottest disc reaches 788 °C, about 120 °C hotter than standard, and the pads wear more than twice as fast.',
-    'Tyres: the tread wears about twice as fast, 0.48 mm in two laps instead of 0.22 mm.',
-    'Fuel: it starts with 29 L and uses 26 L for two laps.'],**measured('qualifying'))
+BUILDS['track']=dict(name='Track day',note='Fast and stable. 544 kW, 94 kg lighter. Laps of 7:52 in Push, the standard car 8:05',cost=[
+    'Tyres: the tread wears about twice as fast, 0.38 mm in two laps instead of 0.20 mm.',
+    'Fuel: 25 L for two laps instead of 24 L. The tank holds 40 L, enough for about three laps.',
+    'Brakes: more of the work is done in front, so a stop takes a little longer, but the tail stays behind the car when you brake in a bend. The hottest disc reaches 790 °C, 70 °C cooler than standard.',
+    'Driving: easy. The turbos are slow below 4,000 rpm, so keep the revs up.'],**measured('track'))
+BUILDS['qualifying']=dict(name='Qualifying',note='For one fast lap. 560 kW, 102 kg lighter. Laps of 7:49 in Push, the standard car 8:05',cost=[
+    'Brakes: the hottest disc reaches 870 °C, about as hot as standard. The front does more of the work, as on Track day.',
+    'Tyres: the tread wears about twice as fast, 0.39 mm in two laps instead of 0.20 mm.',
+    'Fuel: it starts with 29 L and uses 25 L for two laps.'],**measured('qualifying'))
 # Why an order changes a part or an adjuster, by the first word of its id. Anything else shows the note of the new version.
-WHY=dict(tyre='More grip',rim='Less weight at the wheel, so the tyre follows the road better',bearing='Less rolling drag',disc='Takes more heat, and saves 6 kg at each wheel',caliper='More brake force at the rear',
+WHY=dict(tyre='More grip',rim='Less weight at the wheel, so the tyre follows the road better',bearing='Less rolling drag',disc='Takes more heat, and saves 6 kg at each wheel',
     brake_duct='Keeps the discs cooler',duct_shutter='Closes the ducts a little for less drag and warmer brakes',turbo='More air at high revs',intercooler='Cooler air, so more boost without knock',injector='Feeds the extra power',
     con_rod='Survives higher revs',valve_spring='The valves still close at higher revs',cam_intake='More air at high revs',cam_exhaust='More air at high revs',cam_timing_intake='Moves power towards high revs',cam_timing_exhaust='Moves power towards high revs',
     header='Clears the exhaust at high revs',exhaust='Less back pressure and less weight',plenum='More air at high revs',throttle_body='More air at full throttle',air_filter='Less resistance to the air',piston='Higher compression for more torque',
@@ -47,7 +46,7 @@ WHY=dict(tyre='More grip',rim='Less weight at the wheel, so the tyre follows the
     diff='Sets how much the rear wheels help each other out of bends',gear_case='Less weight',gear_oil_type='Less drag in the gearbox',battery='Less weight, low in the car',alternator='Less drag on the engine',fuel_tank='Less weight',seats='Less weight',
     window='Less weight high up',rear_window='Less weight high up',windscreen='Less weight high up',crash_front='Less weight at the end of the car',crash_rear='Less weight at the end of the car',splitter='More downforce at the front',splitter_reach='More downforce at the front',
     canard_angle_lower='More downforce at the front',canard_angle_upper='More downforce at the front',diffuser='More downforce with little drag',wing_angle='More downforce at the rear',spring='Matches the axle to the new downforce',arb_front='Lets the front tyres share the load better',
-    balance_bar='Moves brake force between the axles to suit the new brakes',blanket='The tyres start at working temperature',pressure='A larger contact patch once hot',perch='Sets the ride height for the wing and the floor',
+    balance_bar='More of the braking in front, so the tail stays behind when you brake in a bend',blanket='The tyres start at working temperature',pressure='A larger contact patch once hot',perch='Sets the ride height for the wing and the floor',
     length_upper_front='Sets the camber, so the outer tyre stands flat in bends',length_upper_rear='Sets the camber, so the outer tyre stands flat in bends',length_tie='Keeps the toe right with the new camber',fuel='Only what the run needs',
     map_boost='More pressure from the larger turbos',map_ignition='A little more torque',map_limiter='Uses the higher safe revs',map_up='Shifts where the next gear pulls harder',map_tc_slip='Lets the softer tyre slip to its best grip')
 def reach(a,x):

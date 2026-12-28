@@ -1,5 +1,33 @@
 # Absolute performance of the assembled car
 
+**With the flow about the whole skin and the set-ups against the spin under braking** (branch `laws`, 28 December 2026), two laps in Push, ten driver forms each, seeds that were not used for choosing. The tables below are older.
+
+| | Standard | Dry sprint | Endurance | Track order | Qualifying order |
+|---|---:|---:|---:|---:|---:|
+| Best lap | 8:03.1 | 8:01.0 | 8:23.9 | 7:48.1 | 7:45.4 |
+| Runs that left the road | 0 of 10 | 1 of 10 | 2 of 10 | 0 of 10 | 0 of 10 |
+
+## Before the skin: brakes, tyres, water and engine from the laws (branch `laws`, December 2026)
+
+| | Standard | Track order | Qualifying order |
+|---|---:|---:|---:|
+| Power, torque | 482 kW, 648 N m | 592 kW, 780 N m | 592 kW, 748 N m |
+| Mass on the road with 39 / 39 / 29 L | 1,538 kg | 1,444 kg | 1,437 kg |
+| 0–100 / 200 / 300 km/h, s | 3.96 / 9.26 / 21.6 | 3.47 / 7.61 / 16.0 | 3.49 / 7.62 / 16.1 |
+| Top speed on the level, km/h | 317 | 371 | 371 |
+| 100–0 / 200–0, m | 33.6 / 127.7 | 30.7 / 118.3 | 29.9 / 111.0 |
+| Downforce at 200 km/h, kg, share in front | 340, 29 % | 385, 35 % | 381, 35 % |
+| Steady bend at 75 / 200 km/h, g | 1.00 / 1.03 | 1.10 / 1.19 | 1.10 / 1.17 |
+| Ideal flying lap | 7:38.8 | 7:08.8 | 7:10.0 |
+| Driven, Push, first and second lap | 7:59 / 8:00 | 7:35 / 7:38 | 7:36 / 7:39 |
+| Driven, Balanced, first and second lap | 8:10 / 8:12 | 7:45 / 7:48 | 7:46 / 7:48 |
+| Hottest disc in two laps, °C | 906 | 840 | 882 |
+| Fuel for two laps in Push, L | 24.3 | 25.8 | 25.7 |
+| Two-lap runs finished, Push and Balanced, four driver forms | 8 of 8 | 8 of 8 | 6 of 8 |
+
+The standing starts, stops and bends come from `check_performance.py`. In one Push run the standard car left the road at Breidscheid and lost 70 s (left out of the mean). The qualifying order crashed in two of four Push runs, at Breidscheid and at Galgenkopf.
+Against the McLaren 600LT of the table below (441 kW, 2.9 / 8.2 s) the standard car now has 41 kW more, but a first gear that is limited by its rear tyres and 80 ms without drive at each shift. Everything below was measured before these laws.
+
 ## Lap times on the real road
 
 These are for the narrow car (tracks 1.71 and 1.67 m, 2.00 m wide) on the real road, 8.9 m wide on average, with a driver who has human reactions. **All other lap times on this page were measured on a 12 m road with a driver who felt every slide at once, and all other numbers on this page with the first car, whose tracks were 1.97 m.**

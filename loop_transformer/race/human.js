@@ -88,7 +88,13 @@ export function createHuman({api,update,race,note,camera,pause}){
   b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);mine=e.pointerId;c.touch({on:true},true);press(e);hurry()});b.addEventListener('pointermove',e=>{if(e.pointerId===mine)press(e)})
   for(const n of ['pointerup','pointercancel'])b.addEventListener(n,e=>{if(e.pointerId!==mine)return;mine=null;c.touch({[k]:0});c.thumb.on=!!(thumb||c.thumb.gas||c.thumb.brake);fill.style.transform='scaleY(0)';hurry()})
  }
- for(const [id,n] of [['tUp',1],['tDown',-1]])$(id).addEventListener('pointerdown',e=>{e.preventDefault();c.shift+=n;hurry()})
+ // Clutch and starter are down or up.
+ for(const [id,k] of [['tClutch','clutch'],['tStart','starter']]){
+  const b=$(id);let mine=null
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);mine=e.pointerId;b.classList.add('down');c.touch({[k]:1,on:true},true);hurry()})
+  for(const n of ['pointerup','pointercancel'])b.addEventListener(n,e=>{if(e.pointerId!==mine)return;mine=null;b.classList.remove('down');c.touch({[k]:0,on:!!(thumb||c.thumb.gas||c.thumb.brake)});hurry()})
+ }
+ for(const [id,n] of [['tUp',1],['tDown',-1]])$(id).addEventListener('pointerdown',e=>{e.preventDefault();c.pull(n);hurry()})
  /* ---------- tilt ---------- */
  // Held like a wheel: the angle of gravity in the plane of the screen.
  function lean(e){const g=e.accelerationIncludingGravity;if(g&&g.x!==null)c.feel(g.x,g.y,(screen.orientation?.angle??window.orientation??0)*Math.PI/180,performance.now()/1000)}
@@ -117,10 +123,12 @@ export function createHuman({api,update,race,note,camera,pause}){
   $('tUp').hidden=$('tDown').hidden=aids.auto;steer.hidden=aids.tilt&&c.lean!==null
   const b=$('hand');b.hidden=!mine;const t=now==='you'?'Hand over':'Take the wheel';if(b.textContent!==t)b.textContent=t
   const line=now==='lost'?'No connection. Your driver has the car':now==='driver'?({start:'Your driver holds the car',hidden:'You looked away. Your driver has the car',signal:'No signal from your controls. Your driver has the car',pit:'Your driver does the pit stop',asked:'Your driver has the car'}[car.pilot.why]||'Your driver has the car')+(car.pilot.why==='start'||c.ready(performance.now()/1000)?glass?' · Touch the controls to drive':' · Press a driving key to drive':glass?' · Lift your thumbs, then touch the controls to drive':' · Let go, then press a driving key to drive'):''
-  if(line!==by){by=line;note(line)}
+  const still=now==='you'?c.stands(car,glass):'',said=still||line      // the engine comes first: without it nothing else helps
+  if(said!==by){by=said;note(said)}
  }
  $('hand').onclick=()=>{toggle();$('hand').blur()}
  return {controls:c,aids,set,run,show,away,give,stats,get running(){return running},
+  get pulls(){return c.pulls},
   // How long a state waits before it is drawn: one tick, and what the last answers came late.
   get delay(){const g=stats.gap.slice(-80);if(g.length<20)return .05;const s=[...g].sort((a,b)=>a-b);return clamp((s[Math.floor(s.length*.95)]-s[Math.floor(s.length*.5)])/1000,.004,.08)+.026}}
 }

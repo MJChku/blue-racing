@@ -54,7 +54,7 @@ class Internals:
     # ---------- valvetrain ----------
     def lash(self,q):
         """Cold clearance in mm between the cam's base circle and the tappet of valve q ('3i1'), negative when the shim holds the valve open."""
-        v='valve.'+q;gap=LASH[q[1]]-SPREAD['tip']*self.off_size(v,'tip')-RECESSION*self.worn[v]-(self.set['shim.'+q]-SHIM)
+        v='valve.'+q;gap=LASH[q[1]]-SPREAD['tip']*self.off_size(v,'tip')-RECESSION*max(self.worn[v],self.worn['valve_seat.'+q])+.10*self.worn['shim.'+q]+.08*self.worn['tappet.'+q]-(self.set['shim.'+q]-SHIM)
         return gap+(0. if self.on['shim.'+q] else self.set['shim.'+q])
     def held(self,q):
         """1 when spring and keepers hold valve q, 0 without a valve or its seat, -1 when nothing holds it up."""
@@ -71,7 +71,7 @@ class Internals:
     def cam_angle(self,s,cam):
         """Crank degrees by which a camshaft opens its valves late."""
         # A chain without its tensioner or guide hangs slack: the cams run late by 6 and 3 degrees (estimates). A worn one is 3 degrees longer.
-        slack=6.*(not self.on['chain_tensioner'])+3.*(not self.on['chain_guide'])+3.*self.worn['timing_chain']
+        slack=6.*(not self.on['chain_tensioner'])+3.*(not self.on['chain_guide'])+3.*self.worn['timing_chain']+3.*self.worn['chain_tensioner']*self.on['chain_tensioner']+2.*self.worn['chain_guide']*self.on['chain_guide']+.5*self.worn[f'cam_sprocket_{cam}.{s}']
         return slack+self.set[f'cam_timing_{cam}.{s}']+SPREAD['key']*self.off_size(f'cam_sprocket_{cam}.{s}','key')
     def volume(self,n):
         """Space over the piston of cylinder n at dead centre, m^3."""
@@ -84,8 +84,9 @@ class Internals:
         return math.prod(x for i,x in SEALS[fluid].items() if not self.on[i])
     def compression(self,n):
         v=self.volume(n);return 1+math.pi/4*BORE**2*2*THROW/v
-    def cylinder(self,n,heat=None):
-        """Cylinder n worked out by the laws, see engine/cylinder_out.def. `heat` is the boosted charge over the standard one."""
+    def cylinder(self,n,heat=None,inlet=None,hot=310.,outlet=None,octane=0.,spark=0.):
+        """Cylinder n worked out by the laws, see engine/cylinder_out.def. `heat` is the boosted charge over the standard one.
+        `inlet` and `outlet` are pressures at its valves in Pa at each speed, `hot` the K of its charge, `spark` rad earlier than the computer wants it."""
         import engine
         s=bank_of(n);mass=lambda i:VARIANT[i,self.variant[i]]['mass'];rows=dict(valve_state=[],valve_driven=[],valve_mass=[],valve_rate=[],valve_load=[],valve_play=[])
         for v in VALVES:
@@ -96,8 +97,8 @@ class Internals:
         slide,pin=self.moving(n);clamp,strong=self.rod_bolts(n)
         cams=[self.now(f'cam_{c}.{s}') for c in ('intake','exhaust')];crown=self.now(f'piston.{n}')['pocket']+self.now('head_gasket.'+s)['thick']-1-self.deck(n)
         return engine.cylinder(rpm=BASE_RPM,bore=BORE,crank_radius=THROW,rod_length=ROD,clearance=self.volume(n),ring_gap=[self.ring_gap(k,n)*1e-3 if self.on[f'ring_{k}.{n}'] else -1. for k in ('top','second')],ring_heat=(1. if heat is None else heat)+(0. if self.firm(f'oil_jet.{n}') else .5),bore_growth=self.now('block')['growth'],
-            scored=self.hurt(f'piston.{n}'),slide_mass=slide,pin_mass=pin,rod_clamp=clamp,rod_yield=strong,**rows,
-            valve_diameter=[VALVE[k]['size'] for k in 'ie'],cam_half=[math.radians(c['half']) for c in cams],cam_lift=[c['lift'] for c in cams],
+            inlet_pressure=inlet or [0.]*16,inlet_temperature=hot,outlet_pressure=outlet or [0.]*16,octane=octane,spark=spark,scored=self.hurt(f'piston.{n}'),slide_mass=slide,pin_mass=pin,rod_clamp=clamp,rod_yield=strong,**rows,
+            valve_diameter=[VALVE[k]['size'] for k in 'ie'],cam_half=[math.radians(c['half']) for c in cams],cam_lift=[c['lift']*(1-.05*self.worn[f'cam_{k}.{s}']) for k,c in zip(('intake','exhaust'),cams)],
             cam_centre=[math.radians(CENTRE[c[0]]+self.cam_angle(s,c)) for c in ('intake','exhaust')],pocket=[crown*1e-3]*2)
     def meeting(self,n):
         """The valves of cylinder n that reach the piston first."""
@@ -105,7 +106,7 @@ class Internals:
     # ---------- pistons and rods ----------
     def ring_gap(self,k,n):
         """Cold end gap in mm of ring k ('top', 'second') of cylinder n in its bore. A new ring comes too tight and is filed."""
-        i=f'ring_{k}.{n}';return RING_GAP[k=='second']-(RAW if self.serial.get(i) else 0.)+SPREAD['ring']*self.off_size(i,'gap')+self.set[i]+self.worn[i]
+        i=f'ring_{k}.{n}';return RING_GAP[k=='second']-(RAW if self.serial.get(i) else 0.)+SPREAD['ring']*self.off_size(i,'gap')+self.set[i]+self.worn[i]+.5*self.worn['block']
     def ring_want(self,k):
         """An iron block grows less than an alloy one, so its rings need as much more gap."""
         return RING_GAP[k=='second']+math.pi*BORE*1e3*(14e-6-self.now('block')['growth'])*110
@@ -126,6 +127,7 @@ class Internals:
         hole=1/math.sqrt(sum(1/a**2 for a in gaps))+4e-6*self.hurt(f'piston.{n}')
         for v in VALVES:
             q=f'{n}{v}';open_=.01 if not self.held(q) else max(0.,-self.lash(q))*1e-3 if self.on['tappet.'+q] else 0.;hole+=math.pi*VALVE[v[0]]['size']*open_*.7
+        hole+=2e-6*max(0.,2*self.worn['head_gasket.'+bank_of(n)]-1)
         if self.hurt('head_gasket.'+bank_of(n)):hole+=5e-6*self.hurt('head_gasket.'+bank_of(n))
         return 100*(1-1/(1+(hole/(.86*math.pi/4*.001016**2))**2))
     # ---------- crank, bearings and oil ----------
@@ -133,34 +135,40 @@ class Internals:
         """Cold oil clearance in mm of bearing b ('main1', 'rod3') across the journal, with its cap bolted down."""
         k,q=b.rstrip('0123456789'),b.lstrip('mainrod');e=self.off_size;host,what=('block','bore'+q) if k=='main' else ('con_rod.'+q,'bore')
         journal=e('crankshaft','main'+q if k=='main' else f'pin{(int(q)+1)//2}')
-        um=SPREAD[k+'_bore']*e(host,what)-SPREAD['journal']*journal
+        um=SPREAD[k+'_bore']*e(host,what)-SPREAD['journal']*journal+15*self.worn['crankshaft']
         for i in shells_of(b):um+=30*self.worn[i]-self.set[i]-SPREAD['shell']*e(i,'wall') if self.on[i] else 1500      # 1.5 mm of steel is missing
         return BEARING[k]+um*1e-3
     def end_float(self):
         """Play along the crank in mm, cold."""
         return FLOAT+sum(-self.set[i]-.015*self.off_size(i,'wall')+.1*self.worn[i] if self.on[i] else 2.3 for i in ('thrust_washer.f','thrust_washer.r'))+.04*self.off_size('crankshaft','cheeks')
-    def oil_type(self):d=self.now('engine_oil_type') if self.on['engine_oil_type'] else dict(at40=77.,at100=13.5);return dict(viscosity40=d['at40']*1e-6,viscosity100=d['at100']*1e-6)
+    def oil_type(self):d=self.now('engine_oil_type') if self.on['engine_oil_type'] else dict(at40=77.,at100=13.5);return self.used_oil(dict(viscosity40=d['at40']*1e-6,viscosity100=d['at100']*1e-6))
     def oil_supply(self,temperature,litres,gaps,dry=False):
         """Pressure in the gallery and what reaches the bearings, engine/oil_out.def."""
         import engine
-        on=self.on;pump=PUMP*self.firm('oilpump')*(on['oil_pickup'] and not dry)*(.5+.5*on['oil_filter']);k=[JOURNAL[b.rstrip('0123456789')][2] for b in BEARINGS]
+        on=self.on;pump=PUMP*self.firm('oilpump')*(on['oil_pickup'] and not dry)*(.5+.5*on['oil_filter']*self.oil_filter_flow())*(1-.25*self.worn['oil_pump']);k=[JOURNAL[b.rstrip('0123456789')][2] for b in BEARINGS]
         # Below two litres the pickup draws air. A leaking crank, jet or line empties the sump, which `litres` tells.
         jets=sum(JET if self.firm(f'oil_jet.{n}') else 12e-6 for n in range(1,9))
-        return engine.oil(rpm=BEARING_RPM,pump=pump,relief=RELIEF,feed=k,clearance=[min(g,1e-3) for g in gaps],holes=HEAD_OIL+60e-6*sum(not on[f'oil_plug.{n}'] for n in (1,2,3)),jets=jets,radius=.030,air=clip(litres/2,0.,1.),oil_temperature=temperature,**self.oil_type())
-    def bearings(self,litres,torque,temperature=OIL_HOT[0],dry=False):
-        """All 13 crankshaft bearings worked out by the laws, {name: engine/bearing_out.def}, and the oil supply. `torque` at BEARING_RPM."""
+        return engine.oil(rpm=BEARING_RPM,pump=pump,relief=RELIEF,feed=k,clearance=[min(g,1e-3) for g in gaps],holes=HEAD_OIL*(1+.5*self.cap_wear())+60e-6*sum(not on[f'oil_plug.{n}'] for n in (1,2,3)),jets=jets,radius=.030,air=clip(litres/2,0.,1.),oil_temperature=temperature,**self.oil_type())
+    def bearings(self,litres,charge,temperature=OIL_HOT[0],dry=False,late=(0.,)*5):
+        """All 13 crankshaft bearings worked out by the laws, {name: engine/bearing_out.def}, and the oil supply. `charge` in Pa at the inlet valves and the wait of the spark in rad, at BEARING_RPM."""
+        work=self.bearing_steps(litres,charge,temperature,dry,late)
+        while True:
+            try:next(work)
+            except StopIteration as done:return done.value
+    def bearing_steps(self,litres,charge,temperature=OIL_HOT[0],dry=False,late=(0.,)*5):
+        """The same, one bearing at a time, so that a race can go on in between."""
         import engine
         warm=.5*JOURNAL['main'][0]*(self.now('block')['growth']-11e-6)*80                      # the block outgrows a steel journal
         gaps=[max(2e-6,self.clearance(b)*.5e-3+(warm if b[0]=='m' else 0.)) for b in BEARINGS];fires=self.now('crankshaft')['fires'] if self.on['crankshaft'] else [0]*8
-        charge=[max(.5e5,1.813e5*round(t/27)/20) for t in torque];rods=[[round(x,5) for x in self.moving(n)] if self.on[f'con_rod.{n}'] and self.on[f'piston.{n}'] else (-1.,-1.) for n in range(1,9)]
+        charge=[max(.5e5,4e3*round(p/4e3)) for p in charge];late=[round(x,2) for x in late];rods=[[round(x,5) for x in self.moving(n)] if self.on[f'con_rod.{n}'] and self.on[f'piston.{n}'] else (-1.,-1.) for n in range(1,9)]
         ratio=max((self.compression(n) for n in range(1,9)),default=9.8);supply=self.oil_supply(temperature,litres,gaps,dry);out={}
         def solve(b,gap):
             k=b.rstrip('0123456789');q=int(b[len(k):]);d,l,feed=JOURNAL[k];ns=[q] if k=='rod' else [n for n in range(2*q-3,2*q+1) if 1<=n<=8]
             row=[rods[n-1] for n in ns]+[(-1.,-1.)]*(4-len(ns));cap=.124+.036
             at=[(fires[n-1]*math.pi/2,-math.pi/4 if n%2 else math.pi/4) for n in ns]+[(0.,0.)]*(4-len(ns))
             if k=='rod':at[0]=(0.,0.)                                    # its load does not depend on where the cylinder stands
-            return engine.bearing(rpm=BEARING_RPM,charge=charge,bore=BORE,crank_radius=THROW,rod_length=ROD,compression=ratio,main=float(k=='main'),slide_mass=[s for s,_ in row],pin_mass=[p+cap if s>=0 else -1. for s,p in row],
-                fires=[a for a,_ in at],bank=[l_ for _,l_ in at],balance=BOBWEIGHT+cap,radius=d/2,length=l,clearance=gap,feed=feed,oil_temperature=temperature,pressure=supply['pressure'],supply=supply['supply_main' if k=='main' else 'supply_rod'],additives=float(not dry),**self.oil_type())
+            return engine.bearing(rpm=BEARING_RPM,charge=charge,late=late,bore=BORE,crank_radius=THROW,rod_length=ROD,compression=ratio,main=float(k=='main'),slide_mass=[s for s,_ in row],pin_mass=[p+cap if s>=0 else -1. for s,p in row],
+                fires=[a for a,_ in at],bank=[l_ for _,l_ in at],balance=BOBWEIGHT+cap,radius=d/2,length=l,clearance=gap,feed=feed,oil_temperature=temperature,pressure=supply['pressure'],supply=supply['supply_main' if k=='main' else 'supply_rod'],additives=float(not dry)*(1-.6*self.worn['engine_oil_type']),**self.oil_type())
         def opened(b,gap):
             # A cap is pressed on by two bolts from below and held by two from the sides. What the load has over them opens the bearing.
             # Below three tenths of its preload the cap can leave its seat, by up to .3 mm under the bolt heads (estimate). Oily faces hold .12.
@@ -168,9 +176,13 @@ class Internals:
             wide=3e-4*max(0.,1-down/(.3*sum(CLAMP[i] for i in ids[:2])))+max(0.,r['peak_down'][0]-down/.8)/CAP_RATE['down']+max(0.,r['peak_side'][0]-.12*down-sum(clamp[2:])/.8)/CAP_RATE['side']
             return gap+round(wide/2,7) if wide>5e-7 else gap
         # The loads do not depend on the gaps. An open bearing lets the oil out that the others need.
-        wider=[opened(b,g) if b[0]=='m' else g for b,g in zip(BEARINGS,gaps)]
+        wider=[]
+        for b,g in zip(BEARINGS,gaps):
+            wider.append(opened(b,g) if b[0]=='m' else g)
+            if b[0]=='m':yield
         if wider!=gaps:gaps=wider;supply=self.oil_supply(temperature,litres,gaps,dry)
-        return {b:solve(b,g) for b,g in zip(BEARINGS,gaps)},supply
+        for b,g in zip(BEARINGS,gaps):out[b]=solve(b,g);yield
+        return out,supply
     def oil_litres(self):
         """Oil that stays in: a loose joint, a missing crank seal or an open jet lets it out."""
         return self.set['oil_level']*self.tight('oil')*self.sealed('oil')*max(0.,1-3*self.hurt('oil_cooler')) if self.on['sump'] and self.on['engine_oil_type'] else 0.
@@ -233,24 +245,6 @@ class Internals:
                 self.worn[i]=min(1.,self.worn[i]+share)
                 if self.worn[i]>=1:self.mark(i,'scored',1.)
         if share>=1 and self.on['crankshaft']:self.mark('crankshaft','scored',1.)
-    def running(self,seconds,bearings=True):
-        """Wear of the inside of the engine from a time of hard driving."""
-        if seconds<=0:return
-        if bearings:
-            wear=self.spec()['bearing_wear']
-            for k,b in enumerate(BEARINGS):self.overlay(b,seconds*(wear[5*k+2]+wear[5*k+3])/2)
-        for n in range(1,9):
-            if not all(self.on[p] for p in (f'piston.{n}','head_gasket.'+bank_of(n))):continue
-            r=self.cylinder(n)
-            for v,speed in zip(VALVES,r['seat_speed']):
-                # A seat gives way with the energy of each landing. At the .35 m/s of the ramp it lasts about 300 hours (estimate).
-                i=f'valve.{n}{v}'
-                if self.on[i]:self.worn[i]=min(1.,self.worn[i]+(speed/.35)**2*seconds/(300*3600))
-            dry=sum(not self.on[f'valve_seal.{n}{v}'] for v in VALVES)
-            for k in ('top','second'):
-                i=f'ring_{k}.{n}';self.worn[i]=min(1.,self.worn[i]+seconds/(400*3600)) if self.on[i] else self.worn[i]       # .1 mm more gap in 40 hours of racing (estimate)
-            dry+=8*(not self.on[f'ring_oil.{n}'])                 # an oil ring gone burns about half a litre an hour (estimate)
-            if dry:self.set['oil_level']=round(max(0.,self.set['oil_level']-dry*seconds/3600*.06),3)     # about .06 l an hour goes down an open guide (estimate)
 BOBWEIGHT=.588                            # kg at the crank radius that the counterweights take off for each rod: what turns and half of what goes up and down, as delivered
 VALVE_LENGTH=.102
 BASE_RPM=[1000,1600,2000,2600,3250,4000,4500,5200,6000,6800,7500,8000,8500,9000,9400,9800]

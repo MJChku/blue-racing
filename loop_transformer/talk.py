@@ -1,17 +1,17 @@
-"""The owner and the mechanic: their conversation, the owner's last drive, and the mechanic's last job, which can be undone as a whole.
+"""The owner and the mechanic: their conversation, the owner's last drive, and what the mechanic's last job has changed.
 
 Everything lies beside the car in its garage folder, so a key that opens one garage reads one conversation. All of it is text and numbers;
 the owner's words are never run as commands, and the page shows the mechanic's words as plain text.
 """
 import json,os,tempfile,threading,time
 from pathlib import Path
+import jobs
 from assembly import Assembly,ADJUST,PARTS,SCREWS
 KEEP=200                   # messages kept
 LONGEST=dict(you=1000,agent=2500)
 WAIT=50.                   # seconds that an agent may wait for a message in one request
 WAITERS=4                  # agents waiting at one garage
 HERE=75.                   # seconds after its last request that an agent still counts as present
-PLACES=('parts','screws','adjusters','fatigue','strayed','paint')      # what a job may change in a saved car
 
 def changes(before,after):
     """What differs between two saved cars, in words for the owner."""
@@ -28,19 +28,6 @@ def changes(before,after):
     n=sum(a.screws[i]!=b.screws[i] and a.on[SCREWS[i]['part']] and b.on[SCREWS[i]['part']] and abs(a.screws[i][2]-b.screws[i][2])>.02*SCREWS[i]['torque'] for i in SCREWS)
     if n:out.append(f"{n} screw{'s' if n>1 else ''} with another torque")
     if a.paint!=b.paint:out.append('New paint')
-    return out
-
-def take_back(before,after,now):
-    """The car `now` without what led from `before` to `after`. What happened since stays: wear and damage of parts the job left alone, and adjusters the owner has moved."""
-    out=json.loads(json.dumps(now))
-    for k in PLACES:
-        a,b,n=(x.get(k) or {} for x in (before,after,now));m=dict(n)
-        for i in {*a,*b}:
-            if a.get(i)==b.get(i) or k in('adjusters','paint') and n.get(i)!=b.get(i):continue
-            if i in a:m[i]=a[i]
-            else:m.pop(i,None)
-        if m or k in PLACES[:3]:out[k]=m
-        else:out.pop(k,None)
     return out
 
 class Talk:
@@ -79,13 +66,15 @@ class Talk:
         """Whether a mechanic is there: waiting for a word, working, away with a key, or none was ever let in."""
         car=self.file(owner).name;at=self.heard.get(car,-1e9)
         if self.waiting.get(car):return 'listening'
+        b=getattr(self,'bays',{}).get(car)
+        if b and b.work:return 'working' if any(v['car']==car for v in self.keys().values()) else 'doing'
         if time.monotonic()-at<HERE:return 'working'
         return 'away' if any(v['car']==car for v in self.keys().values()) else 'none'
     def talk(self,owner,d):
         """The conversation after message `after`, the mechanic's last job and the time of the last drive."""
         with self.lock:
             after=d.get('after',0);after=after if type(after) is int else 0;last=self.read(owner,'drive',None);job=self.read(owner,'job',None)
-            return dict(messages=[m for m in self.read(owner,'chat',[]) if m['id']>after],mechanic=self.presence(owner),job=job and dict(changes=changes(job['before'],job['after']),undone=bool(job.get('undone')),message=job['message']),
+            return dict(messages=[m for m in self.read(owner,'chat',[]) if m['id']>after],mechanic=self.presence(owner),jobs=[{k:j[k] for k in ('id','name','group','minutes')} for j in jobs.experience()['jobs']],job=job and dict(changes=changes(job['before'],job['after']),message=job['message']),
                         drive=last and {k:last[k] for k in ('when','summary','kind','laps')})
     def wait(self,owner,d):
         """For an agent: hold the request until the owner has written something after message `after`."""
@@ -93,7 +82,7 @@ class Talk:
         if type(after) is not int:raise ValueError('after is the number of a message')
         def news():
             self.file(owner)                                     # raises once the owner has sent the agent away
-            return [m for m in self.read(owner,'chat',[]) if m['id']>after and m['who']=='you']
+            return [m for m in self.read(owner,'chat',[]) if m['id']>after and m['who']=='you' and not m.get('job')]
         with self.bell:
             if self.waiting.get(car,0)>=WAITERS:raise ValueError('Enough agents are waiting at this garage')
             self.waiting[car]=self.waiting.get(car,0)+1
@@ -106,13 +95,5 @@ class Talk:
     def worked(self,owner,before,after):
         """The agent has changed the car. All it does after one message of the owner's is one job."""
         log=self.read(owner,'chat',[]);asked=max((m['id'] for m in log if m['who']!='agent'),default=0);job=self.read(owner,'job',None)
-        if not job or job.get('undone') or job['message']!=asked:job=dict(message=asked,before=before)
+        if not job or job['message']!=asked:job=dict(message=asked,before=before)
         self.write(owner,'job',dict(job,after=after))
-    def undo(self,owner):
-        """Take the mechanic's last job back as a whole."""
-        with self.lock:
-            job=self.read(owner,'job',None)
-            if not job or job.get('undone'):raise ValueError('There is no job of the agent to undo')
-            now=self.car(owner);what=changes(job['before'],job['after']);old=type(now)(take_back(job['before'],job['after'],now.save()),now.seed)
-            self.save(owner,old);self.write(owner,'job',dict(job,undone=True));self.tell(owner)
-        self.post(owner,'garage','The owner has undone the last job'+(': '+'; '.join(what[:8]) if what else '')+'.');return dict(undone=what,state=old.state(),inspect=old.inspect())

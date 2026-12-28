@@ -4,6 +4,7 @@ import numpy as np
 import tunnel
 from assembly import Assembly,SCREWS,PARTS
 from engine import World,air_flow
+from slack import ROW
 CARS={}                                    # runs that more than one test looks at
 def car(**knobs):
     a=Assembly()
@@ -16,6 +17,11 @@ def run(a,**wish):
 def barely(a,part,turns):
     """Every screw of a part a little way in, by hand."""
     for f in PARTS[part]['fasteners']:a.screws[f][:]=[0,0,0,1.];a.run(SCREWS[f],a.screws[f],turns)
+    a.cache=None;return a
+
+def forgotten(a,part):
+    """The part laid in its place, and nobody put its screws in."""
+    for f in PARTS[part]['fasteners']:a.screws[f][:]=[0.,0.,0.,-1.]
     a.cache=None;return a
 
 class Balance(unittest.TestCase):
@@ -54,18 +60,24 @@ class Balance(unittest.TestCase):
         a,b=run(car(),yaw=10),run(car(),yaw=-10);self.assertLess(a['side'],-50);self.assertGreater(b['side'],50)
         self.assertAlmostEqual(a['side'],-b['side'],delta=.02*abs(a['side']));self.assertAlmostEqual(a['drag'],b['drag'],delta=3)
     def test_what_a_mechanic_changes(self):
-        base=run(car());wing=run(car(wing_angle=12));low=run(car(),height=25);high=run(car(),height=80);lip=run(car(splitter_reach=5))
+        base=run(car());wing=run(car(wing_angle=8));low=run(car(),height=25);high=run(car(),height=80);lip=run(car(splitter_reach=5))
         self.assertGreater(wing['rear'],base['rear']+200);self.assertGreater(wing['drag'],base['drag']+10);self.assertLess(wing['front'],base['front'])
-        self.assertGreater(lip['front'],base['front']+50);self.assertGreater(lip['balance'],base['balance'])
-        self.assertGreater(high['balance'],low['balance']+.02);self.assertLess(base['ride'][1],base['standing'][1]-8)      # it sinks on its springs
+        self.assertGreater(lip['front'],base['front']+25);self.assertGreater(lip['balance'],base['balance'])      # at a fixed height the lip gives 26 to 30 N in every version of the car. On its springs it gave 55 with standard springs behind, because the nose sank with it, and gives 33 with soft ones
+        self.assertGreater(low['front']+low['rear'],1.2*(high['front']+high['rear']));self.assertLess(base['ride'][1],base['standing'][1]-8)      # it sinks on its springs
     def test_lift_is_reported_as_it_is(self):
         a=car();a.on['wing']=a.on['gurney']=False;a.cache=None;r=run(a);self.assertNotIn('Rear wing',[p['name'] for p in r['parts']]);self.assertEqual(r['lost'],[])
         body=next(p for p in r['parts'] if p['name']=='Body');self.assertLess(body['front'],0)
 
 class Joints(unittest.TestCase):
-    def test_a_loose_wing_flies(self):
-        r=run(barely(car(),'wing',.15),speed=300.);self.assertEqual([x['name'] for x in r['lost']],['Rear wing']);self.assertIn('wing',r['lost'][0]['parts']);self.assertLess(r['lost'][0]['kmh'],300)
-        self.assertLess(r['rear'],run(car(),speed=300.)['rear']-600);self.assertIn('Came off: rear wing',r['summary'])
+    def test_a_forgotten_wing_flies(self):
+        """Without its bolts it falls over backwards under its own weight, onto the body. The wind takes it off, a little earlier the more it comes from the side.
+        Straight on, or less than 2 degrees from it, the wing rocks on the body and goes at 134 to 154 km/h with standard springs behind and at 131 to 164 with soft ones, without order. So the order is asked from 2 degrees on."""
+        a=forgotten(car(),'wing');stand=tunnel.Stand(a.save());p=stand.world.car_held(stand.i)[1][ROW['wing']];self.assertEqual(p[0],1.);self.assertGreater(-2*math.degrees(math.asin(p[5])),40.)
+        gone=[]
+        for yaw in (0.,2.,4.,5.,6.,10.):
+            r=run(a,speed=300.,yaw=yaw);self.assertEqual([x['name'] for x in r['lost']],['Rear wing','Gurney flap'],yaw);self.assertIn('wing',r['lost'][0]['parts']);gone.append(r['lost'][0]['kmh'])      # the flap sits on it
+        self.assertTrue(all(90<x<170 for x in gone),gone);gone=gone[1:];self.assertTrue(all(-12<=b-a<=2 for a,b in zip(gone,gone[1:])),gone);self.assertLess(gone[-1],gone[0]-5)
+        self.assertLess(r['rear'],run(car(),speed=300.,yaw=10.)['rear']-600);self.assertIn('Came off: rear wing',r['summary'])
     def test_a_tight_car_stays_whole(self):
         r=run(car(),speed=350.);self.assertEqual(r['lost'],[]);self.assertNotIn('loosened',r)
     def test_the_balance_does_not_touch_the_car(self):
@@ -76,9 +88,9 @@ class Joints(unittest.TestCase):
 class Sweeps(unittest.TestCase):
     def test_all_of_them(self):
         r=run(car(),sweep='all');s=r['sweeps'];self.assertEqual({k:tuple(x['at'] for x in l) for k,l in s.items()},tunnel.SWEEPS)
-        self.assertTrue(all(b['drag']>a['drag'] for a,b in zip(s['speed'],s['speed'][1:])));self.assertTrue(all(b['balance']>a['balance'] for a,b in zip(s['height'][1:],s['height'][2:])))      # below 3 cm the lip shuts the gap
+        self.assertTrue(all(b['drag']>a['drag'] for a,b in zip(s['speed'],s['speed'][1:])));down=[x['downforce'] for x in s['height']];top=down.index(max(down));self.assertEqual(down[top:],sorted(down[top:],reverse=True));self.assertLess(s['height'][top]['at'],40)      # the higher above its best clearance, the less
         self.assertAlmostEqual(s['yaw'][0]['drag'],r['drag'],delta=1);self.assertTrue(all(b['side']<a['side'] for a,b in zip(s['yaw'],s['yaw'][1:])))
-        self.assertAlmostEqual(np.interp(250,[x['at'] for x in s['speed']],[x['downforce']/x['at']**2 for x in s['speed']])*250**2,r['downforce'],delta=.02*r['downforce'])
+        one=run(car(),speed=240);self.assertAlmostEqual(next(x['downforce'] for x in s['speed'] if x['at']==240),one['downforce'],delta=.02*one['downforce'])
     def test_bad_wishes(self):
         for wish in (dict(speed=5),dict(speed=9e9),dict(speed=math.nan),dict(speed='fast'),dict(speed=True),dict(yaw=60),dict(height=2),dict(sweep='tilt'),dict(sweep=[3])):
             with self.subTest(wish),self.assertRaises(ValueError):tunnel.wishes(wish)
@@ -119,12 +131,13 @@ class Grid(unittest.TestCase):
         for n,p in jobs:
             text=p.communicate()[0];print(text,end='',flush=True)
             with self.subTest(n):self.assertEqual(p.returncode,0,text)
-try:from test_garage_agent import Case
+try:from test_garage_agent import Case,SCREWS,UNDO,WRENCH
 except ImportError:Case=None
 class Agent(Case):
     def test_tool(self):
-        text=self.do('wind_tunnel');self.assertRegex(text,r'Drag 1,[67]\d\d N\. Downforce 5,\d\d\d N: front 1,\d\d\d N, rear 3,\d\d\d N');self.assertIn('Rear wing:',text);self.assertNotIn('change against',text)
-        self.put('wing_angle',12);text=self.do('wind_tunnel',sweep='speed');self.assertRegex(text,r'rear 4,\d\d\d N \(\+3\d\d\)');self.assertRegex(text,r'Rear wing: -\d+ \(-\d+\) \|');self.assertIn('Over speed',text)
+        text=self.do('wind_tunnel');self.assertRegex(text,r'Drag 2,[34]\d\d N\. Downforce 8,\d\d\d N: front 1,\d\d\d N, rear 6,\d\d\d N');self.assertIn('Rear wing:',text);self.assertNotIn('change against',text)
+        lock=next(a['lock'] for a in json.loads(self.garage.parts)['adjusters'] if a['id']=='wing_angle')
+        self.crew(dict(op='turn',id=lock,tool=UNDO[lock],turns=-.5),dict(op='adjust',id='wing_angle',value=12),dict(op='torque',id=lock,tool=WRENCH[lock],target=SCREWS[lock]['torque']));text=self.do('wind_tunnel',sweep='speed');self.assertRegex(text,r'rear 6,\d\d\d N \(\+[23]\d\d\)');self.assertRegex(text,r'Rear wing: -\d+ \(-\d+\) \|');self.assertIn('Over speed',text)
         self.assertIn('no comparison',self.do('wind_tunnel',yaw=5));self.assertEqual(self.garage.car('a'*40).set['wing_angle'],12)
         self.assertIn('30 to 350',self.do('wind_tunnel',bad=True,speed=900))
 if __name__=='__main__':unittest.main()

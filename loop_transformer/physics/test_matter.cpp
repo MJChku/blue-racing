@@ -179,6 +179,12 @@ void heat_tests(Checks& c) {
     c.near("cylinder crossflow",nusselt_cylinder(1e4,.7),53.32778867,1e-8);
     c.near("disc laminar",nusselt_rotating_disc(1e4,.71),36);
     c.near("disc mixed",nusselt_rotating_disc(1e6,.71),861.57070363,1e-8);
+    // Dittus and Boelter by hand: .023 (5e4)^.8 .7^.4 = 114.5. A long port with steady flow is a pipe.
+    c.near("tube",nusselt_tube(5e4,.7),114.5,.5);
+    c.near("port",port_heat(.02,1,.04,4e3,1100,500)/port_heat(.02,1,.04,2e3,1100,500),2,.02);
+    // Kays and London, table for both streams unmixed: .476 at NTU 1 and equal rates, .740 at NTU 2 and one half; and 1 - e^-NTU against a stream that stays warm.
+    c.near("crossflow, equal rates",crossflow_effectiveness(1,1),.476,.01);c.near("crossflow, half",crossflow_effectiveness(2,.5),.740,.01);c.near("against boiling",crossflow_effectiveness(1,0),1-std::exp(-1),1e-12);
+    c.near("core with ample water",core_exchange({1000,.2,1e9},2,4,4000),2012*crossflow_effectiveness(1000/2012.,2012/16000.),.5);
     c.near("dimensional film coefficient",convection_coefficient(50,.026,.1),13);
     c.near("effusivity",thermal_effusivity(4,1000,1000),2000);
     c.near("partition at equal interface temperature",heat_share(2000,8000),.2);
@@ -265,10 +271,16 @@ void fluid_tests(Checks& c) {
     c.near("surface proximity",ground_effect_factor(.25,4),.5);
     c.near("expanded wake",wake_deficit(20,.75,2,10,.1),2.5);
     // Hydrodynamic lift balances 128800 Pa at 20 m/s in deep water.
-    c.near("full fluid support",solid_support(20,128800,.004,0,0),0);
-    c.near("quarter fluid support",solid_support(10,128800,.004,0,0),.75);
-    c.near("groove volume clears film",solid_support(50,128800,.001,.004,.25),1);
-    c.near("dry support",solid_support(100,128800,0,0,0),1);
+    c.near("full fluid support",solid_support(20,128800,1),0);
+    c.near("quarter fluid support",solid_support(10,128800,1),.75);
+    c.near("dry support",solid_support(100,128800,water_wedge(0,{.12,.2,.03,.002,4e-4},10,128800).share),1);
+    // Without grooves the film falls as exp(-1.2 sqrt(.644) x/W). From e hollows to one takes W/(1.2 sqrt(.644)).
+    c.near("smooth surface",water_wedge(4e-4*2.718281828459045,{.4,.2,.2,0,4e-4},10,128800).share,.2/(1.2*.80249610590955)/.4,1e-12);
+    c.near("twice as fast as floating",water_wedge(4e-4*2.718281828459045,{.8,.2,.2,0,4e-4},40,128800).share,2*.2/(1.2*.80249610590955)/.8,1e-9);
+    // Grooves that never fill work side by side with the edges: 1/b+1/W.
+    c.near("open grooves",water_wedge(4e-4*2.718281828459045,{.12,.2,.03,1e9,4e-4},10,128800).share,1/((1/.03+1/.2)*1.2*.80249610590955)/.12,1e-9);
+    c.near("film in the hollows",water_wedge(3e-4,{.12,.2,.2,0,4e-4},10,128800).share,0);
+    {double last=0;for(double g:{.0024,.0018,.0012,.0008,.0005,.0002}){const double w=water_wedge(.002,{.12,.2,.03,g,4e-4},10,128800).share;c.near("shallower grooves float more",w>=last,1);last=w;}}
     // Standard atmosphere at 1 km: pressure 89874.6 Pa.
     c.near("altitude density",air_density(281.65,1000),1.111654,3e-6);
     c.near("humid density",air_density(293.15,0,.5),1.1988773,2e-6);
@@ -303,21 +315,17 @@ void combustion_tests(Checks& c) {
     c.near("exhaust density",state.density,1);
     c.near("expander",turbine_power(.2,800,4e5,1e5,ideal,.8),32000);
     c.near("compressor",compressor_power(.2,300,1e5,4e5,ideal,.75),40000);
-    // U=200 m/s, psi=0.5, flow ratio 0.5: head=15 kJ/kg, cp=500 J/(kg K).
-    const auto stage=centrifugal_stage(200,.5,.5,100000,300,.8,ideal);
-    c.near("stage Euler work",stage.work_per_mass,15000);
-    c.near("stage discharge",stage.temperature,330);
-    c.near("stage pressure",stage.pressure,116640,1e-8);
     c.near("cooled charge",cooled_charge(330,300,.70),309);
-    c.near("zero head at choke",centrifugal_stage(200,1,.5,1e5,300,.8,ideal).pressure,1e5);
-    // With the gate fully open to the turbine, 100 W for 1 s accelerates
-    // an unloaded 2 kg m² rotor from rest to 10 rad/s.
-    const TurboMap map{.1,2,20,.5,.75,2,0,0,.01};
-    const auto pickup=regulated_stage(map,0,0,100,4e5,1e5,300,ideal,1);
-    c.near("regulated startup energy",pickup.speed,10);
-    const auto limit=regulated_stage(map,10,0,1e6,4e5,1e5,300,ideal,1);
-    c.near("wastegate shaft limit",limit.speed,20);
-    c.near("gate extracts required work",limit.extracted_power,300);
+    // At rest nothing is pressed into the pipe: 100 W for 1 s bring a rotor of 2 kg m² to 10 rad/s.
+    const Blower map{.1,1,2,20,.5,.75,0,.01};
+    c.near("blower starts",blow(map,0,1e5,300,1e3,0,100,4e5,1e5,300,ideal,1).speed,10);
+    c.near("gate keeps the impeller whole",blow(map,20,1e5,300,1e3,0,1e6,4e5,1e5,300,ideal,1).speed,20);
+    // An impeller at 300 m/s, closed head .5*300^2 = 45 kJ/kg, efficiency .8 and cp 500: into a shut pipe it presses up to (1+.8*45000/150000)^2 = 1.5376 bar and no further.
+    const Blower stage2{.1,1,2,3000,.5,.8,0,.01};double pipe=1e5;for(int k=0;k<4000;k++)pipe=blow(stage2,3000,pipe,300,.02,0,1e9,9e5,1e5,300,ideal,.002).pressure;
+    c.near("shut pipe",pipe,153760,20);
+    // With .6 of its choke flow drawn it holds the head that the ellipse leaves, .8 of that: 1.4205 bar.
+    double drawn=0;for(int k=0;k<4000;k++){const auto x=blow(stage2,3000,pipe,300,.02,.6,1e9,9e5,1e5,300,ideal,.002);pipe=x.pressure;drawn=x.flow;}
+    c.near("open pipe",pipe,1e5*(1+.8*.8*45000/150000)*(1+.8*.8*45000/150000),20);c.near("what goes out comes in",drawn,.6,1e-3);
     const auto shaft = shaft_power_step(10,2,350,100,50,1.5);
     c.near("shaft kinetic energy",shaft.angular_speed,20);
     const auto stopped = shaft_power_step(10,2,0,250,50,1);

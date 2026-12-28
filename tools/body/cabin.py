@@ -33,7 +33,7 @@ def well_x(y,z):
     """Half width of the inside of the tub: the sill below, the door above it."""
     return .655+.165*ease(.30,.36,y)-.10*ease(.75,1.25,z)
 def tub_room(x,y,z):
-    x=np.abs(x);rear=-.50-.34*both(x-.15,.66-x,.03).clip(-.05,.05)/.05*.5-.17;return both(both(both(well_x(y,z)-x,y-.098,.03),both(1.30-z,z-rear,.03),.03),-t.room(t.AXLE)(x,y,z)-.014,.04)      # the front wheels take their room from the foot wells
+    x=np.abs(x);rear=-.50;return both(both(both(well_x(y,z)-x,y-.098,.03),both(1.30-z,z-rear,.03),.03),-t.room(t.AXLE)(x,y,z)-.014,.04)      # the front wheels take their room from the foot wells
 def clear(m):
     """What of a piece stands outside the room that the front wheels need."""
     return split(m,lambda x,y,z:-t.room(t.AXLE)(np.abs(x),y,z)-.006)[0]
@@ -84,22 +84,23 @@ def switch(text,c,n,right,up,cap='Interior 1',r=.0046,drop=.0098,h=.0030):
     return [(cap,at([(0,r),(.0026,r),(.0034,r*.84),(.0029,0)])),('Hardware',at([(0,r+.0017),(.0014,r+.0017),(.0021,r+.0011),(.0021,r+.0004),(.0008,r)])),('Button|print',label(text,c+unit(n)*.0004-unit(up)*drop,right,up,h))]
 def door_card(add):
     """The left door from inside: carbon below, padding with an arm rest above, a strap to pull, lever, window switch, loudspeaker."""
-    low_=lambda y,z:np.nan_to_num(side_x(np.maximum(y,.245),z),nan=.72)-.45*np.maximum(0,.245-y)      # the door ends there, the card goes on down behind the skirt
-    ys=np.r_[.135,.24,.335,.347,.362,.385,.42,.455,.475,.49,.515,.54,.552,.566,.60,.64,.67];Z=np.linspace(-1.0,1.0,801);n=52;u=np.linspace(0,1,n)
+    # Below the sill it lies close behind the skin, down to the edge of the door: the sill of the tub stands inside that skirt. It crosses over above the sill.
+    foot_=lambda z:t.FLOOR(z)+.012;low_=lambda y,z:np.nan_to_num(side_x(np.maximum(y,foot_(z)),z),nan=.72)
+    ys=np.r_[.180,.27,.350,.361,.366,.385,.42,.455,.475,.49,.515,.54,.552,.566,.60,.64,.67];Z=np.linspace(-1.0,1.0,801);n=52;u=np.linspace(0,1,n);level=lambda y,z:foot_(z)+(.350-foot_(z))*(y-.180)/.170 if y<.350 else y+0*z
     def span(y):
-        x=low_(y+0*Z,Z);ok=(door_front(x,y+0*Z,Z)<-.022)&(door_back(x,y+0*Z,Z)<-.022);k=np.nonzero(ok)[0];return Z[k[0]],Z[k[-1]]
-    ends=np.array([span(y) for y in ys]);ends[:,0]=np.convolve(np.pad(ends[:,0],1,'edge'),[.25,.5,.25],'valid');rows=[]
+        y=level(y,Z);x=low_(y,Z);ok=(door_front(x,y,Z)<-.022)&(door_back(x,y,Z)<-.022);k=np.nonzero(ok)[0];return Z[k[0]],Z[k[-1]]
+    ends=np.array([span(y) for y in ys]);e=np.pad(ends[:,0],1,'edge');ends[:,0]=np.max([e[:-2],e[1:-1],e[2:]],0);e=np.pad(ends[:,1],1,'edge');ends[:,1]=np.min([e[:-2],e[1:-1],e[2:]],0);ends[:,1]=np.convolve(np.pad(ends[:,1],1,'edge'),[.25,.5,.25],'valid');ends[:,0]=np.convolve(np.pad(ends[:,0],1,'edge'),[.25,.5,.25],'valid');rows=[]
     for y,(a,b) in zip(ys,ends):
-        z=a+(b-a)*u;x=low_(y+0*z,z);low=x-.046;rest=ease(-.10,.02,z)*ease(.66,.52,z)*np.interp(y,[.455,.475,.49,.54,.552,.566],[0,.030,.036,.036,.030,0]);up=np.minimum(.728-.012*ease(.56,.67,y)-rest,low);rows.append(np.stack([low if y<.345 else up,y+0*z,z],1))
+        z=a+(b-a)*u;name=y;y=level(y,z);x=low_(y,z);low=x-.030;rest=ease(-.10,.02,z)*ease(.66,.52,z)*np.interp(y,[.455,.475,.49,.54,.552,.566],[0,.030,.036,.036,.030,0]);up=np.minimum(.728-.012*ease(.56,.67,y)-rest,low);rows.append(np.stack([low if name<.363 else up,y,z],1))
     z=np.clip(ends[-1,0]+(ends[-1,1]-ends[-1,0])*u,-.52,.86);foot=np.array([belt_line(q) for q in z]);top=[]
     for f,dx in ((.45,.0),(.85,.006),(1.,.022)):top.append(np.stack([np.minimum(rows[-1][:,0]+dx,foot[:,0]-.006),.67+(foot[:,1]-.004-.67)*f,z],1))
-    top.append(np.stack([foot[:,0]-.002,foot[:,1]+.001,z],1));G=np.stack(rows+top);side=np.stack([low_(G[:,k,1],G[:,k,2])-.016 for k in (0,-1)],1);side=np.maximum(side,G[:,[0,-1],0]);first,last=G[:,:1].copy(),G[:,-1:].copy();first[:,0,0],last[:,0,0]=side[:,0],side[:,1];first[:,0,2]-=.004;last[:,0,2]+=.004
+    top.append(np.stack([foot[:,0]-.002,foot[:,1]+.001,z],1));G=np.stack(rows+top);side=np.stack([low_(G[:,k,1],G[:,k,2])-.029 for k in (0,-1)],1);side=np.maximum(side,G[:,[0,-1],0]);first,last=G[:,:1].copy(),G[:,-1:].copy();first[:,0,0],last[:,0,0]=side[:,0],side[:,1];first[:,0,2]-=.004;last[:,0,2]+=.004
     add('door.l','Interior 3',sheet(np.concatenate([first,G,last],1),(-1,0,0),35))
     z=np.linspace(.12,.40,18);xs=.690;s=np.sin(np.linspace(0,np.pi,18));add('door.l','Belt',bar(np.stack([xs-.004-.030*s**.7,.600+.012*s,z],1),(0,1,0),(1,0,0),.030,.0035))
     for q in (.12,.40):add('door.l','Hardware',along(disc([(0,.013),(.004,.013),(.006,.010),(.006,0)],20),(-1,0,0)).moved((.7205,.600,q)))
     add('door.l','Paint 3',bar([(.691,.553,.03),(.691,.553,.52)],(1,0,0),(0,1,0),.040,.006,.3));add('door.l','Hardware',bar(smoothed([(.716,.655,.50),(.700,.652,.53),(.697,.645,.60)],10),(0,1,0),(1,0,0),.018,.007));add('door.l','Interior 1',box_mesh((.722,.655,.55),(.006,.024,.075),.005))
     for k,q in enumerate((.42,.465)):add('door.l','Button',box_mesh((.690,.558,q),(.011,.004,.015),.003))
-    p=np.array([.7265,.432,.60]);add('door.l','Interior 1',along(disc([(0,.080),(.006,.080),(.008,.074),(.002,.071)],40),(-1,0,0)).moved(p));add('door.l','Grille',along(disc([(.003,.072),(.006,.03),(.0065,0)],40),(-1,0,0)).moved(p))
+    p=np.array([.7265,.500,.72]);add('door.l','Interior 1',along(disc([(0,.080),(.006,.080),(.008,.074),(.002,.071)],40),(-1,0,0)).moved(p));add('door.l','Grille',along(disc([(.003,.072),(.006,.03),(.0065,0)],40),(-1,0,0)).moved(p))
 def box_mesh(c,h,r,lean=0.,swing=0.,cell=None):
     """A box with rounded edges as a light mesh."""
     n=5;q=round_box(h[0],h[2],min(r*1.6,h[0]*.9,h[2]*.9),n);R=[]
@@ -127,7 +128,7 @@ def cowl(X,edge):
     z0=z0+(np.minimum(z0,.965)-z0)*ease(.36,.46,a);y0=np.array([np.interp(v,e[::-1,2],e[::-1,1]) for v,e in zip(z0,edge)])-.004-.010*ease(.36,.46,a);last=np.array([np.interp(e,zz,r) for e,r in zip(end,top)])
     z=z0[:,None]+(end-z0)[:,None]*q;x=A[:,:1]+0*z;skin=np.nan_to_num(top_y(x,z),nan=.6);y=y0[:,None]+(np.minimum(last-.010,.70)-y0)[:,None]*q**1.5
     held=t.room(t.AXLE)(x[...,None],Y+0*z[...,None],z[...,None]+0*Y)>-.006;y=np.where(held.any(2),np.maximum(y,Y[len(Y)-1-held[...,::-1].argmax(2)]+.002),y)
-    return sheet(np.stack([np.asarray(X)[:,None]+0*z,np.minimum(y,skin-.005),z],-1),(0,1,0),50).both_sides()
+    m=sheet(np.stack([np.asarray(X)[:,None]+0*z,np.minimum(y,skin-.022),z],-1),(0,1,0),50);return split(m,lambda x,y,z:np.minimum(t.room(t.AXLE)(np.abs(x),y-.03,z)+.03,np.abs(x)-.50))[1].both_sides()      # above the wheels is the arch of the clamshell
 def outlet():
     """The net in the open tail behind the bar with the pipes, with its frame. It stays clear of the diffuser at the steepest setting of 16 degrees."""
     place=lambda k,y:np.stack([k*(t.leg(y)-.032),y+0*k,-2.050+.03*k*k],-1);k=np.linspace(-1,1,33);y=np.linspace(.212,.590,12)
@@ -136,16 +137,20 @@ def console_top(z):return np.interp(z,[-.20,.02,.30,.46,.64,.80,.93,1.02],[.395,
 def nodes():
     out=[];add=lambda part,mat,m:out.append((part,mat,m))
     # ---------- tub ----------
-    room=skin(lambda x,y,z:np.minimum(tub_room(x,y,z),t.body(np.abs(x),np.clip(y,.35,.45),z)-.05),(0,.05,-1.0),(.95,.80,1.40),.022);room=split(room,lambda x,y,z:np.minimum(.685-.05*np.clip((z-1.1)/.15,0,1)-y,-np.minimum.reduce([y-.355,x-.74,z+.56,.93-z])))[0].turned()
+    room=skin(lambda x,y,z:np.minimum(tub_room(x,y,z),t.body(np.abs(x),np.clip(y,.35,.45),z)-.05),(0,.05,-1.0),(.95,.80,1.40),.022);room=split(room,lambda x,y,z:np.minimum(.685-.05*np.clip((z-1.1)/.15,0,1)-y,-np.minimum.reduce([y-.322,x-.700,z+.56,.93-z])))[0].turned()
     ledge,room=split(room,lambda x,y,z:np.minimum.reduce([x-.640+0*y,y-.20,.90-z,z+.45]));add('tub','Interior 2',room.both_sides());add('tub','Paint 3',ledge.both_sides())
-    sill=np.linspace(-.52,.84,30);A=np.stack([.735*O(sill),.352*O(sill),sill],1);B=np.stack([np.minimum(.868,t.side(.33*O(sill),sill)-.05),.340*O(sill),sill],1);add('tub','Paint 3',plate(A,B,.012,(0,1,0),4,.003).both_sides())
+    sill=np.linspace(-.52,.84,30);A=np.stack([.692*O(sill),.336*O(sill),sill],1);B=np.stack([np.minimum(.868,t.side(.33*O(sill),sill)-.050),.336*O(sill),sill],1);add('tub','Paint 3',plate(A,B,.012,(0,1,0),4,.003).both_sides())
+    down=np.linspace(0,1,7);wall=[];                                      # its outer face, 16 mm inside the skirt of the door
+    for q in down:y=.331+(t.FLOOR(sill)+.004-.331)*q;wall.append(np.stack([np.minimum(.866,t.side(y,sill)-.051),y,sill],1))
+    add('tub','Paint 3',sheet(np.array(wall),(1,0,0)).both_sides())
     # Behind the seats: panels beside the bulkhead, a shelf over the engine up to the rear screen; and the shelf in front of the windscreen.
-    ys=np.r_[np.linspace(.36,.70,8),np.linspace(.76,.872,6)];xo=np.array([min(.745,float(np.nan_to_num(side_x(y,-.442),nan=.7))-.05) if y<.73 else float(side_x(y,-.442,t.cabin))-.020 for y in ys]);add('tub','Interior 2',plate(np.stack([.545*O(ys),ys,-.442*O(ys)],1),np.stack([xo,ys,-.442*O(ys)],1),.008,(0,0,1),3).both_sides())
+    ys=np.r_[np.linspace(.36,.70,8),np.linspace(.76,.872,6)];xo=np.array([min(.716 if y<.66 else .612-.62*max(0,y-.73),float(np.nan_to_num(side_x(y,-.442),nan=.7))-.05) if y<.73 else float(side_x(y,-.442,t.cabin))-.020 for y in ys]);add('tub','Interior 2',plate(np.stack([.545*O(ys),ys,-.442*O(ys)],1),np.stack([xo,ys,-.442*O(ys)],1),.008,(0,0,1),3).both_sides())
     Z=np.linspace(-.43,-.80,9);xe=np.array([float(side_x(.872,z,t.cabin))-.018 for z in Z]);add('tub','Interior 2',plate(np.stack([-xe,.872*O(Z),Z],1),np.stack([xe,.872*O(Z),Z],1),.008,(0,1,0),6))
     X=np.linspace(-.47,.47,41);y1=np.array([top_of(x,-.80)-.022 for x in X]);add('tub','Interior 2',plate(np.stack([X,np.minimum(.86,y1-.004),-.80*O(X)],1),np.stack([X,y1,-.80*O(X)],1),.012,(0,0,1),2))
-    X=np.linspace(-.74,.74,41);zf=1.40-.30*X**2;yf=np.array([top_of(x,z)-.020-.03*max(0,abs(x)-.5)/.24 for x,z in zip(X,zf)]);add('tub','Interior 2',clear(plate(np.stack([X,yf,zf],1),np.stack([X,.60*O(X),1.16-.10*X**2],1),.010,(0,1,.3),8)))
+    X=np.linspace(-.74,.74,41);zf=1.365-.30*X**2;yf=np.array([top_of(x,z)-.020-.03*max(0,abs(x)-.5)/.24 for x,z in zip(X,zf)]);add('tub','Interior 2',clear(plate(np.stack([X,yf,zf],1),np.stack([X,.60*O(X),1.16-.10*X**2],1),.010,(0,1,.3),8)))
     # The corners beside the dashboard: the wheel house, and the wing from below up to the windscreen.
-    house=lambda x,y,z:np.minimum.reduce([-t.room(t.AXLE)(np.abs(x),y,z)-.004,t.body(np.abs(x),y,z)-.016,.86-x]);w=skin(house,(.40,.48,.86),(.90,.86,1.40),.014,False).turned();add('tub','Interior 2',split(w,lambda x,y,z:np.minimum.reduce([.030-cab(x,y,z),.84-x,1.36-z,z-.885]))[0].both_sides())
+    house=lambda x,y,z:np.minimum.reduce([-t.room(t.AXLE)(np.abs(x),y,z)-.004,t.body(np.abs(x),y,z)-.016,.86-x]);w=skin(house,(.40,.48,.86),(.90,.86,1.40),.014,False).turned();w=split(w,lambda x,y,z:np.maximum.reduce([t.room(t.AXLE)(np.abs(x),y-d,z) for d in (.02,.05,.10,.16)])+.004)[1]      # only behind the wheel: what is above it belongs to the clamshell
+    add('tub','Interior 2',split(w,lambda x,y,z:np.minimum.reduce([.030-cab(x,y,z),.84-x,1.36-z,z-.958]))[0].both_sides())
     # Cage: along the shoulder of the cabin, hoops at the windscreen and behind the seats with a bar for the harness, braces to the rear.
     Z=np.linspace(.96,-.72,42);side_=np.array([shoulder(z) for z in Z]);cage=[tube(side_,.019)]
     foot=side_[0];cage.append(tube(smoothed([foot,(foot[0]+.010,foot[1]-.090,foot[2]+.030),(.585,.45,.985),(.560,.105,.965)]),.019))
@@ -154,6 +159,14 @@ def nodes():
         if down:cage.append(tube(smoothed([s,(s[0]+.075,.80,z-.006),(.628,.52,z-.012),(.625,.105,z-.012)]),.019))
     cage.append(tube(smoothed([shoulder(-.72),(.45,.77,-.88),(.40,.66,-1.05)]),.016));cage.append(tube([(0,.655,HOOP),(.3,.655,HOOP),(.622,.655,HOOP-.01)],.016));cage.append(along(disc([(0,.045),(.006,.045),(.006,.02),(0,.02)],24),(0,1,0)).moved((.625,.104,HOOP-.012)))
     m=join(cage);add('tub','Cage',join([m,m.mirrored()]))
+    # The jamb behind the door: from the rear wall back past the end of the door, then out to the edge of the rear body. The striker of the latch stands on it.
+    shut=[]
+    for y in np.linspace(.20,.62,29):
+        x,z=.80,-.6
+        for _ in range(12):z=.5*z+.5*(z+float(door_back(np.float64(x),np.float64(y),np.float64(z))));x=float(np.nan_to_num(side_x(y,z),nan=.80))
+        room=.022 if z>-.670 else .062;z=float(np.clip(z-.020,-.690,-.506));edge_=max(.712,min(x-room,.785 if z<-.60 else 1.));      # low down the door goes on behind it, and it stays inside the skirt of the door
+        shut.append([(.705,y,-.500),(.705,y,z),(edge_,y,z)])
+    jamb=sheet(np.array(shut),(0,0,1),30).both_sides();add('tub','Paint 3',join([jamb,jamb.mirrored()]))
     # ---------- bulkhead and carpet ----------
     a,b=np.meshgrid(np.linspace(.46,.868,37),np.linspace(-.548,.548,97),indexing='ij');q=np.abs(((a/.075+b/.095)%1)-.5),np.abs(((a/.075-b/.095)%1)-.5);h=.006*np.sqrt(np.clip(1-(np.maximum(*q)*2)**6,0,1));add('firewall','Interior 3',sheet(np.stack([b,a,-.434+h],-1),(0,0,1),50));add('firewall','Alloy',plate([(-.55,.42,-.442),(.55,.42,-.442)],[(-.55,.872,-.442),(.55,.872,-.442)],.006,(0,0,1)))
     deck=[(-.168,.104,.640),(-.176,.20,.640),(-.186,.32,.655),(-.190,.360,.715),(-.193,.415,.720),(-.200,.438,.720),(-.222,.449,.720),(-.30,.487,.720),(-.40,.540,.720),(-.437,.558,.720)];X=np.linspace(-1,1,17);add('insulation','Interior 2',sheet([[(x*w,y,z) for x in X] for z,y,w in deck],(0,.7,.7),45))
@@ -175,7 +188,7 @@ def nodes():
             y,nn=face(z);nn=nn/np.linalg.norm(nn);c=np.array([x,y,z]);add('insulation','Hardware',along(disc([(0,.0085),(.003,.0085),(.005,.006),(.005,0)],14),nn).moved(c));tip=nn*.021+np.array([0,.0,.010 if (i+x>0) else -.010]);add('insulation','Hardware',tube([c+nn*.003,c+nn*.003+tip*.6,c+nn*.003+tip],.0026,n=8))
     knob(-.030,.835,.017,'Belt',.009);knob(.030,.835,.011,'Interior 1')
     # ---------- lining ----------
-    G=np.linspace(-1,1,11);Z=np.linspace(-.50,1.03,58);rail=sheet([at_rail(z,.004+G*np.interp(z,[.24,.42],[.036,.024]),.005+.016*np.sqrt(np.clip(1-G**2,0,1))) for z in Z],(-1,-.3,0),60);add('headliner','Lining',rail.both_sides())
+    G=np.linspace(-1,1,11);Z=np.linspace(-.50,1.03,58);rail=sheet([at_rail(z,.004+G*np.interp(z,[.24,.42],[.036,.024]),.005+.018*float(ease(.68,.84,z))+.008*float(ease(-.34,-.42,z))+.016*np.sqrt(np.clip(1-G**2,0,1))) for z in Z],(-1,-.3,0),60);add('headliner','Lining',rail.both_sides())
     q=np.linspace(0,1,40);k=np.linspace(0,1,15);xe=lambda z:float(at_rail(z,np.array([.031]),np.array([.012]))[0,0]);rows=[]
     for s in q:
         z0=-.465+s*.735;w=xe(z0);x=k*w;z=-.465+s*(.752-.30*x*x);rows.append(np.stack([x,top_y(x,z)-.006-.020*np.minimum(1,(1-(2*s-1)**10)*(1-k**8)),z],1))
@@ -227,8 +240,8 @@ def nodes():
         c=np.array([x,y,1.166]);metal.append(tube(smoothed([(x,.140,1.235),(x,y-.02,1.212),(x,y+.01,1.180)],12),.009,.014));pads.append(plate([c-e*w-u*h,c-e*w+u*h],[c+e*w-u*h,c+e*w+u*h],.007,n,2,.002))
         for k in np.linspace(-.78,.78,7 if h>.06 else 5):pads.append(bar([c-e*w*.82+u*h*k+n*.005,c+e*w*.82+u*h*k+n*.005],u,n,.005,.004))
     add('pedal_box','Interior 1',join(metal));add('pedal_box','Hardware',join(pads))
-    # The extinguisher lies before the passenger's seat, the fuel cell behind the seats under the carpet.
-    c=np.array([-.35,.172,.735]);add('extinguisher','Belt',along(disc([(-.165,0),(-.165,.030),(-.155,.050),(-.140,.056),(.120,.056),(.140,.048),(.152,.026),(.152,0)],36),(1,0,0)).moved(c));add('extinguisher','Hardware',join([along(disc([(k-.011,.0565),(k-.011,.0585),(k+.011,.0585),(k+.011,.0565)],36),(1,0,0)).moved(c) for k in (-.08,.08)]+[along(disc([(.150,.018),(.185,.018),(.185,0)],20),(1,0,0)).moved(c)]));add('extinguisher','Interior 1',join([box_mesh(c+[k,-.055,0],(.020,.012,.050),.004) for k in (-.08,.08)]+[box_mesh(c+[.19,.010,0],(.030,.007,.010),.004)]))
+    # The extinguisher lies beside the console before the passenger's seat, the fuel cell behind the seats under the carpet.
+    c=np.array([-.158,.172,.800]);Z_=(0,0,1);add('extinguisher','Belt',along(disc([(-.135,0),(-.135,.030),(-.125,.050),(-.110,.056),(.090,.056),(.110,.048),(.122,.026),(.122,0)],36),Z_).moved(c));add('extinguisher','Hardware',join([along(disc([(k-.011,.0565),(k-.011,.0585),(k+.011,.0585),(k+.011,.0565)],36),Z_).moved(c+[0,0,0]) for k in (-.06,.06)]+[along(disc([(.120,.018),(.152,.018),(.152,0)],20),Z_).moved(c)]));add('extinguisher','Interior 1',join([box_mesh(c+[0,-.055,k],(.050,.012,.020),.004) for k in (-.06,.06)]+[box_mesh(c+[0,.010,.148],(.010,.007,.012),.004)]))
     add('fuel_tank','Paint 2',box_mesh((0,.25,-.34),(.43,.15,.10),.02));add('fuel_tank','Alloy',join([along(disc([(0,.080),(.006,.080),(.006,.055),(.010,.055),(.010,0)],36),(0,1,0)).moved((-.25,.40,-.345)),along(disc([(0,.045),(.020,.045),(.020,0)],28),(0,1,0)).moved((.24,.40,-.345))]))
     card=[];door_card(lambda p,m_,g:card.append((p,m_,g)));out.extend(card);out.extend((p.replace('.l','.r'),m_,g.mirrored()) for p,m_,g in card)
     # ---------- what the rear screen shows while everything is closed ----------
@@ -260,9 +273,21 @@ def column():
         ys=np.linspace(.24,.27,301);face_at=lambda x,z:float(ys[solid(x+0*ys,ys,z+0*ys)<0][-1])
         at=lambda p:along(lathe(p[::-1],28),(0,1,0)).moved((k*.033,.2548,-.017));out+=[('Interior 1',at([(0,.0078),(.0060,.0070),(.0068,.0060),(.0068,0)])),('Hardware',at([(0,.0098),(.0012,.0098),(.0017,.0090),(.0017,.0078)])),
             ('Button',bar([(k*.033,.2618,-.0165),(k*.033,.2618,-.0112)],(1,0,0),(0,1,0),.0010,.0006)),('Button|print',label('TC' if k>0 else 'ABS',(k*.033,face_at(k*.033,-.0020)+.0003,-.0020),(-1,0,0),(0,0,1),.0029))]
-        q=np.linspace(-.05,.055,8);out.append(('Paint 3',plate(np.stack([k*(.075+0*q),.205+0*q,q+.01],1),np.stack([k*(.138-.25*np.abs(q)),.207+0*q,q+.01],1),.004,(0,1,0))))
+        # The fork that carries the pin of a shift paddle.
+        for z in (-.0065,.0305):out.append(('Hardware',bar([(k*.034,PIVOT[1],z),(k*(PIVOT[0]+.006),PIVOT[1],z)],(0,1,0),(0,0,1),.011,.004)))
+    out.append(('Interior 1',skin(box((0,.206,.012),(.040,.028,.024),.008),(-.05,.17,-.02),(.05,.24,.05),.005,False)))      # the box with the switches of the paddles
     out.append(('Badge',along(lathe([(.004,0),(.004,.013),(.002,.016),(0,.016)],32),(0,1,0)).moved((0,.255,.010))));out.append(('Interior 1',along(lathe([(.245,0),(.245,.020),(.05,.022),(0,.030)],24),(0,1,0))))
     return out
+# The shift paddles hang behind the wheel on pins along its z axis and turn a little towards the driver. The curled fingers reach 58 mm behind the rim, so the blades stand 66 mm behind it.
+PIVOT=(.056,.184,.012)
+def paddle(k):
+    """[(material, Mesh)] of the left (k 1) or right (k -1) paddle, from its pin. Pulled, its outer edge comes 5 mm towards the driver."""
+    x=np.concatenate([np.linspace(0,.066,12),.066+.012*np.sin(np.linspace(0,np.pi/2,8)[1:])]);w=ease(.004,.050,x);end=np.sqrt(np.clip(1-((x-.066).clip(0)/.0125)**2,0,1));mid=.0+.001*w
+    low,high=mid-(.0105+.0265*w)*end,mid+(.0105+.0315*w)*end;y=.0015*np.sin(np.pi*w);A,B=np.stack([k*x,y,low],1),np.stack([k*x,y,high],1)
+    blade=plate(A,B,.0030,(0,1,0),6,.0010);blade=blade if (blade.N[blade.P[:,1]>y.max()*.5+.001,1].mean()>0) else blade.turned()
+    hub=along(lathe([(.0165,0),(.0165,.0052),(-.0165,.0052),(-.0165,0)],24),(0,0,1));pin=along(lathe([(.0222,0),(.0222,.0034),(.0205,.0042),(-.0205,.0042),(-.0222,.0034),(-.0222,0)],20),(0,0,1))
+    c=np.array([k*.040,.0033,.003]);signs=[bar([c-[.007,0,0],c+[.007,0,0]],(0,0,1),(0,1,0),.0028,.0006)]+([bar([c-[0,0,.007],c+[0,0,.007]],(1,0,0),(0,1,0),.0028,.0006)] if k<0 else [])
+    return [('Paint 3',join([blade,hub])),('Hardware',pin),('Button|print',join(signs))]
 def tubed(P,V,U,r,h,b):
     R=P[:,None]+V[:,None]*np.cos(b)[None,:,None]*r+U*np.sin(b)[None,:,None]*h;m,n=R.shape[:2];i=np.arange(m)[:,None];j=np.arange(n);a_,b_=(i*n+j).ravel(),(i*n+(j+1)%n).ravel();c,d=(((i+1)%m)*n+j).ravel(),(((i+1)%m)*n+(j+1)%n).ravel();F=np.concatenate([np.stack([a_,b_,c],1),np.stack([b_,d,c],1)]);Q=R.reshape(-1,3)
     v=np.einsum('ij,ij->i',Q[F[:,0]],np.cross(Q[F[:,1]],Q[F[:,2]])).sum();return Q,(F if v>0 else F[:,[0,2,1]])

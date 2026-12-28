@@ -25,6 +25,8 @@ export function translator(book){
   // Units, names of things that are the same in every language, and figures.
   if((s.toLowerCase().match(/[a-zà-ž]+/g)||[]).every(w=>w.length<2||keep.has(w)))return s
   if(deep>6)return null
+  // The mechanic names a screw with its number in the parts list, which stays: front wheel nut rim.fl.nut2.
+  const id=/^(.+?) ([a-z_]+[\ue000-\uefff]?(?:\.[a-z_\ue000-\uefff]+)+)$/i.exec(s);if(id){const t=whole(id[1],deep+1);if(t!==null)return t+' '+id[2]}
   const near=[];for(const w of new Set(s.toLowerCase().match(/[a-zà-ž]{2,}/g)))if(byWord.has(w))near.push(...byWord.get(w))
   near.sort((a,b)=>a.at-b.at)
   for(const p of near.concat(loose)){
@@ -36,6 +38,8 @@ export function translator(book){
   }
   return null
  }
+ // The book need not have a sentence twice, with its full stop and without.
+ const sentence=s=>{const t=whole(s);if(t!==null||!s.endsWith('.'))return t;const u=whole(s.slice(0,-1));return u===null?null:/[\u4e00-\u9fff）”]$/.test(u)?u+'。':u+'.'}
  // Several sentences, or facts with dots between them. What is unknown stays English.
  const miss=s=>{if(missing.size<5000)missing.add(hash(s))}
  function parts(s,quiet){
@@ -44,7 +48,7 @@ export function translator(book){
   if(many){
    // The longest run of sentences that the book has as one.
    let out='',i=0,known=false
-   while(i<l.length){let j=l.length;for(;j>i;j-=2){const t=whole(l.slice(i,j).join(''));if(t!==null){out+=t;known=true;break}}
+   while(i<l.length){let j=l.length;for(;j>i;j-=2){const t=sentence(l.slice(i,j).join(''));if(t!==null){out+=t;known=true;break}}
     if(j<=i){const t=list(l[i]);if(t===null){if(quiet)return null;miss(l[i]);out+=l[i]}else out+=t;j=i+1}
     const gap=l[j];if(gap!==undefined)out+=gap.trim()||/\n/.test(gap)||/[A-Za-z]$/.test(out)||/[.!?;:]$/.test(out)?gap:'';i=j+1}
    return known||!quiet?out:null
@@ -108,7 +112,7 @@ function textNode(t){
 function attribute(e,k){
  let v=getAttribute.call(e,k);if(v===null)return
  const all=named.get(e)||{},was=all[k];if(was&&was.out===v){if(was.lang===now)return;v=was.en}
- const out=now==='en'?v:translate(v,e)
+ const out=now==='en'?v:translate(v,e.matches('textarea')?e.parentElement:e)     // what stands in it was written by a person
  if(out===null||out===v){if(was){delete all[k];if(getAttribute.call(e,k)!==v)e.setAttribute(k,v)}return}
  all[k]={en:v,out,lang:now};named.set(e,all);e.setAttribute(k,out)
 }
@@ -149,6 +153,7 @@ const LOOK=`
 #tongue button[aria-pressed=true]{background:#fff;color:#0b1016}
 :root:lang(zh) :is(body,button,input,textarea,select,dialog,svg text){font-family:Saira,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC",sans-serif}
 :root:lang(zh) body{line-break:strict}
+:root:lang(zh) #bar button{word-break:keep-all}:root:lang(zh) #bar.open #settings{width:max-content;max-width:calc(100vw - 24px)}
 `
 /* ---------- what a player says ---------- */
 // Orders for the pit wall and the driver are understood by rules in the server, in English. A usual Chinese order goes out as the English one;

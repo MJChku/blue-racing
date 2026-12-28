@@ -16,7 +16,7 @@ BREAK_ANGLE=.5                           # rad of kink at which a cold steel or 
 KINDS=('bent','cracked','broken','burst','blown','scored','burnt','lost','repaired')
 # Energy that each kind of part takes up before it is destroyed, J per kg, and how it fails. Estimates: crash boxes and castings of
 # alloy take 8 to 20 kJ/kg when they fold well; thin panels, glass and lamps break with far less.
-EXPOSED={**{k:(e,'panel') for k,e in dict(front_clam=600,rear_clam=600,splitter=800,canard_lower=800,canard_upper=800,vents=600,diffuser=800,floor=800,skirt=1000,wing=800,endplate=800,gurney=800,
+EXPOSED={**{k:(e,'panel') for k,e in dict(front_clam=600,rear_clam=600,splitter=800,canard_lower=800,canard_upper=800,vents=600,diffuser=800,floor=800,floor_hatch=800,skirt=1000,wing=800,endplate=800,gurney=800,
                                          mirror=500,arch=800,fin=800,wheel_arch=400,headlight=400,rear_lights=300,brake_duct=500).items()},
          **{k:(e,'glass') for k,e in dict(window=150,windscreen=150,rear_window=150).items()},
          **{k:(e,'core') for k,e in dict(radiator=2000,intercooler=1500,oil_cooler=1500).items()},
@@ -27,7 +27,7 @@ FLANGE=.02                              # depth of a dent that has flattened the
 ELASTIC=.02                              # share of the destroying energy that a part springs back from
 FELT=300.                                # J, below this a touch only marks the paint
 CARBON={k for k,(e,m) in EXPOSED.items() if m=='panel' and k not in('mirror','headlight','rear_lights')}|{'tub','roof','door'}
-UNDER={'floor','splitter','skirt','diffuser','crash_front','crash_rear','subframe_front','subframe_rear','tub'}      # what the road can reach from below
+UNDER={'floor','floor_hatch','splitter','skirt','diffuser','crash_front','crash_rear','subframe_front','subframe_rear','tub'}      # what the road can reach from below
 MOST_DENTS=40
 def kind_of(i):return i.split('.')[0]
 LINKS={f'{l}.{c}' for l in geo.LINK for c in CORNERS}
@@ -161,7 +161,7 @@ class Damage:
         gone={i}
         for p in BOOK.order:
             if p in gone or not self.on[p] or not any(n in gone for n in PARTS[p]['needs']):continue
-            if all(SCREWS[f]['onto'] in gone or SCREWS[f]['onto']==p for f in PARTS[p]['fasteners']):gone.add(p)
+            if all(SCREWS[f]['onto'] in gone or SCREWS[f]['onto']==p or not self.holds(f) for f in PARTS[p]['fasteners']):gone.add(p)
         for f,s in SCREWS.items():
             if s['part'] in gone or s['onto'] in gone:
                 stub=self.on[s['onto']] and s['onto'] not in gone or s['part'] not in gone
@@ -211,7 +211,7 @@ class Damage:
         pad_wear, disc_wear  depth lost per face in m, per corner, as in state.def
         coolant_temp, oil_temp  highest;  engine_health, fuel (kg)  as at the end
         Returns {changed, damage:[{part, text}]}."""
-        old=self.snapshot();r=report;per=lambda n:[number(x) for x in (r.get(n) or [0.]*4)];health=self.spec()['engine_health'][0]
+        old=self.snapshot();r=report;per=lambda n:[number(x) for x in (r.get(n) or [0.]*4)];health=self.engine_health()
         loads=self.by_joint(r['joints']) if r.get('joints') is not None else self.loads
         for name,row in loads.items():
             if name not in JOINED:continue

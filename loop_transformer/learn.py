@@ -132,7 +132,7 @@ def follow(car,kmh,seconds,react=1.):
     v=kmh/3.6;road=Plain();road.add(car,0.,v);road.add(car,v*seconds+road.long,v);road.hold(v,1.);t0=road.t;rows=[];hit=None
     while road.t-t0<30:
         t=road.t-t0;b=road.go([(0.,1.) if t>=react else (.15,0.),(0.,1.)]);gap=b[1]['s']-b[0]['s']-road.long;rows.append([road.t-t0,b[0]['s'],b[0]['velocity'][2]*3.6,b[1]['s'],b[1]['velocity'][2]*3.6])
-        if max(b[0]['damage'])>0 or gap<=0:hit=(rows[-2][2]-rows[-2][4],rows[-2][2]) if len(rows)>1 else (0.,kmh);break
+        if gap<=0 or any(e[1]>=0 for e in road.world.world_events()):hit=(rows[-2][2]-rows[-2][4],rows[-2][2]) if len(rows)>1 else (0.,kmh);break
         if t>react and max(x['velocity'][2] for x in b)<.2:break
     zero=rows[0][1];end=rows[-1]
     return dict(numbers=dict(kmh=kmh,gap_s=seconds,gap_m=v*seconds,left_m=max(0.,end[3]-end[1]-road.long),hit=float(bool(hit)),closing=hit[0] if hit else 0.,at_kmh=hit[1] if hit else 0.,react_m=v*react,long=road.long),trace=thin([[r[0],r[1]-zero,r[2],r[3]-zero,r[4]] for r in rows]))
@@ -182,7 +182,7 @@ shorter=lambda a,b:1 if abs(a['metres']-b['metres'])<.02*a['metres'] else 0 if a
 TRIALS=dict(
     speed=dict(run=braking,choices=('50 and 100','30 and 60','100 and 200'),unit='km/h',answer=lambda a,b:near(b['metres']/a['metres'],(1.,2.,4.,8.))),
     distance=dict(run=distance,choices=('100','50','130'),unit='km/h',answer=lambda a,b:3 if not a['hit'] and not b['hit'] else 0 if a['hit'] and b['hit'] else 1 if a['hit'] else 2),
-    nuts=dict(run=nuts,choices=('10','20','50'),unit='%',answer=lambda a,b:0 if not b['lost'] else 2 if b['lost_m']<1200 else 1),
+    nuts=dict(run=nuts,choices=('5','20','50'),unit='%',answer=lambda a,b:0 if not b['lost'] else 2 if b['lost_m']<1200 else 1),
     rain=dict(run=rain,choices=('1','0.5','2'),unit='mm',answer=lambda a,b:near(b['metres']/a['metres'],(1.,1.2,1.5,3.))),
     grooves=dict(run=grooves,choices=('100','60','130'),unit='km/h',answer=shorter),
     balance=dict(run=balance,choices=('130','100','200'),unit='km/h',answer=shorter))
@@ -357,7 +357,7 @@ def because(first,kind,w,limit,skill,worn):
     pairs=[(a,b) for (a,_),(b,_) in zip(before,before[1:]) if a[T]>t0-2];road=math.degrees(abs(sum(ARC[index(a[S])]*(b[S]-a[S]) for a,b in pairs)));car=math.degrees(abs(sum(a[SIDE]/max(3.,a[V])*(b[T]-a[T]) for a,b in pairs)))
     if first['kind'] in ('off','hit') and road>4 and car<.6*road:out.append(dict(id='straight',road=round(road),car=round(car),wheel=round(max((abs(a[WHEEL]) for a,_ in pairs),default=0)),kmh=round(first['v']*3.6),react=round(first['v'])))
     still=[x for x in w if t0-4<=x[T]<=t0]
-    if first['kind'] in ('off','hit') and not any(c['id']=='straight' for c in out) and still[-1][T]-still[0][T]>2 and max(x[WHEEL] for x in still)-min(x[WHEEL] for x in still)<6 and abs(still[-1][Y])-abs(still[0][Y])>.8:
+    if first['kind'] in ('off','hit') and not any(c['id']=='straight' for c in out) and still and still[-1][T]-still[0][T]>2 and max(x[WHEEL] for x in still)-min(x[WHEEL] for x in still)<6 and abs(still[-1][Y])-abs(still[0][Y])>.8:
         out.append(dict(id='still',seconds=round(still[-1][T]-still[0][T]),side=round(abs(still[-1][Y]-still[0][Y]),1),kmh=round(first['v']*3.6)))
     # Braking or lifting while the car turns: both by the sideways force that was measured, as a share of what these tyres hold.
     turning=[(abs(x[SIDE])/max(1.,skill.corner(x[V])*skill.left(x[WATER],x[V])),x) for x in late if x[SLIDE]<8]

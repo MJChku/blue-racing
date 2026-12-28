@@ -1,6 +1,13 @@
 #pragma once
+#include <cmath>
 
 namespace phys {
+// Air that holds some water vapour, kg/m^3: both are ideal gases, and vapour is the lighter one (molar masses 28.96 and 18.02). Pressure of the vapour
+// over water after Magnus, Pa, for -40 to 50 C.
+inline double vapour_pressure(double kelvin){const double t=kelvin-273.15;return 611.2*std::exp(17.62*t/(243.12+t));}
+// Pressure h metres higher in air of one temperature (Halley).
+inline double pressure_above(double pressure,double height,double kelvin){return pressure*std::exp(-9.81*height/(287.05*kelvin));}
+inline double moist_density(double kelvin,double pressure,double humidity){return (pressure-.378*humidity*vapour_pressure(kelvin))/(287.05*kelvin);}
 
 struct GasProperties { double gas_constant, gamma; }; // J/(kg K), cp/cv
 struct GasVolume { double volume, mass, internal_energy; }; // m^3, kg, J
@@ -36,7 +43,15 @@ double wake_deficit(double speed, double thrust_coefficient, double diameter,
                     double downstream_distance, double expansion); // m/s, inside wake
 double air_density(double temperature, double altitude, double relative_humidity = 0.0);
 
-// Solid-supported normal fraction under a flooded footprint. SI, Pa gauge.
-double solid_support(double speed,double gauge,double film,double groove_depth,
-                     double groove_area_fraction);
+// A pressed surface that runs onto a wet one. Its ribs must push the water aside before they touch.
+struct Drainage {
+ double length,width,rib;    // m: of the contact along the motion, across it, and of one rib between two grooves
+ double groove;              // m^3 per m^2 that the grooves can take: their depth times their share of the area
+ double hollow;              // m^3 per m^2 that stays in the hollows of the ground below the pressed surface
+};
+// Share of the contact length that is still afloat, and the film behind it, m.
+struct Wedge {double share=0,left=0;};
+Wedge water_wedge(double film,const Drainage& d,double speed,double gauge);
+// Share of the load that rests on solid ground when that part floats: the water takes .644 of the ram pressure (Horne), at most the gauge pressure.
+double solid_support(double speed,double gauge,double wedge);
 } // namespace phys

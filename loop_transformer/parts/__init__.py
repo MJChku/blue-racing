@@ -1,8 +1,11 @@
 """The parts catalogue of the car. `BOOK` is built once on import."""
+import json
+from pathlib import Path
 from .book import Book,CORNERS
 from .running import running
 from .chassis import chassis
 from .power import power
+from .service import service
 def tools(b):
     every=[7,8,10,11,12,13,16,18,19,21,22,24,27,30,32,46,75]
     b.tool('spanners','Open and ring spanners',['hex','nut'],every,180,False)
@@ -16,11 +19,15 @@ def tools(b):
     b.tool('torque_small','Torque wrench, 1 to 25 N m',['hex','nut','socket','torx','cross'],sizes,25,True)
     b.tool('torque_mid','Torque wrench, 15 to 150 N m',['hex','nut','socket','torx'],sizes,150,True)
     b.tool('torque_large','Torque wrench, 140 to 1000 N m',['hex','nut','socket'],sizes,1000,True)
-def build():
-    b=Book();tools(b);chassis(b);running(b);power(b)
+def build(placed=True):
+    """`placed`: with every head on its metal, as tools/places.py found it."""
+    b=Book();tools(b);chassis(b);running(b);power(b);service(b)
     for p in b.parts.values():
         p.pop('on',None);p['needs']=[n for n in dict.fromkeys(p['needs']) if n!=p['id']]
-    check(b);return b
+    check(b)
+    if placed:
+        for i,at in json.loads(Path(__file__).with_name('places.json').read_text(encoding='utf-8')).items():b.screws[i]['pos']=at
+    return b
 def check(b):
     for p in b.parts.values():
         for n in p['needs']:

@@ -3,8 +3,10 @@
 One node per part and set of versions. extras.part is the part of the catalogue, extras.only the versions of the part that show the node;
 without it every version does. Model space is car space + SHIFT.
 """
-import sys,time
+import sys,time,os
 import numpy as np
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../loop_transformer'))
+from parts.chassis import HATCH
 from surface import *
 from pieces import plate,bar,lathe,tube,along,smooth,foil,loft,turn
 import through as t,panels as p,cabin,glb
@@ -90,7 +92,7 @@ def wipers():
     for ax,az,a in ARMS:
         r=np.linspace(.0,.52,30);x,z=ax-r*np.cos(a),az-r*np.sin(a);y=top_y(x,z);out.append(plate(np.stack([x[4:],y[4:]+.002,z[4:]],1),np.stack([x[4:],y[4:]+.012,z[4:]],1),.004,(0,0,1)));q=np.stack([x,y+.016,z+.012*(1-r/.52)],1)[:20];out.append(tube(q,.005,.004));out.append(along(lathe([(.02,0),(.02,.011),(.012,.014),(-.01,.014)],20),(0,1,.3)).moved((ax,y[0],az+.012)))
     return join(out)
-ARMS=[(.40,1.335,.13),(.08,1.470,.34)]      # pivots of the wipers and how they park, car space; race/rain.js has them in model space
+ARMS=[(.40,1.292,.13),(.08,1.409,.34)]      # pivots of the wipers, through the foot of the screen so that the bonnet opens, and how they park, car space; race/rain.js has them in model space
 def tail():
     """The line of light in its slot, two reflectors, the pipes."""
     d=t.lamps();return d
@@ -104,7 +106,7 @@ def build(cell):
         if m is None or not len(m.F):return
         out.append((part,mat,m,only));out.append((part.replace('.l','.r'),mat,m.mirrored(),only))
     def cutter(i):
-        part,region,mat,back,frit=p.SKINS[i];return panel(S,region,f,frit,.030 if part=='door.l' and back else .005 if mat=='Glass' else p.FLANGE)
+        part,region,mat,back,frit=p.SKINS[i];return panel(S,region,f,frit,.005 if part=='door.l' else .005 if mat=='Glass' else .008 if part=='front_clam' else p.FLANGE)
     for (part,_,mat,back,frit),d in zip(p.SKINS,share(cutter,range(len(p.SKINS)))):
         give=side if part.endswith('.l') else add;edge_='Frit' if mat=='Glass' else mat;skin_=join([d['outer'],d['roll'],d['flange']] if mat!='Glass' else [d['outer']])
         give(part,mat,skin_)
@@ -113,13 +115,14 @@ def build(cell):
     say('panels')
     # ---------- openings: walls, nets and radiators ----------
     reg={k:true(v) for k,v in p.HOLES.items() if k!='arches'}
-    jobs=dict(mouth=lambda:walls(t.mouth,lo=(0,.08,1.88),hi=(.62,.30,2.30)),corner=lambda:walls(t.corner_duct,lo=(.5,.08,1.78),hi=(1.,.34,2.25)),duct=lambda:walls(t.duct,lo=(.6,.15,-1.05),hi=(1.05,.75,-.4)),void=lambda:walls(t.rear_void,.011,lo=(0,.02,-2.36),hi=(.95,.72,-1.88)),
+    jobs=dict(mouth=lambda:split(walls(t.mouth,lo=(0,.08,1.88),hi=(.62,.30,2.30)),lambda x,y,z:z-2.180)[0],corner=lambda:walls(t.corner_duct,lo=(.5,.08,1.78),hi=(1.,.34,2.25)),duct=lambda:walls(t.duct,lo=(.6,.15,-1.05),hi=(1.05,.75,-.4)),void=lambda:walls(t.rear_void,.011,lo=(0,.02,-2.36),hi=(.95,.72,-1.88)),
       recess=lambda:walls(t.recess,.006,lo=(0,.62,-2.38),hi=(1.0,.80,-1.95)),gill=lambda:walls(t.gill,.005,lo=(.64,.44,-2.36),hi=(.92,.62,-1.95)),ggill=lambda:grille(reg['gill'],.022),foot=lambda:skin(t.foot,(.55,.15,-2.35),(1.0,.46,-1.75),.0055,False),lamp=lambda:walls(t.channel,.006,lo=(.55,.34,1.55),hi=(.90,.75,2.30)),outlet=lambda:walls(t.outlet,.006,start=.008,lo=(0,.50,1.45),hi=(.55,.76,1.75)),
-      gmouth=lambda:grille(reg['mouth'],.030),gcorner=lambda:grille(reg['corner'],.026),gduct=lambda:grille(reg['duct'],.020),cover=lambda:cut_out(S,lambda x,y,z:reg['lamp'](x,y,z)+.0008,f),red=lambda:shift(cut_out(S,lambda x,y,z:reg['recess'](x,y,z)+.0008,f),.0015),
+      gmouth=lambda:grille(reg['mouth'],.012),gcorner=lambda:grille(reg['corner'],.026),gduct=lambda:grille(reg['duct'],.020),cover=lambda:cut_out(S,lambda x,y,z:reg['lamp'](x,y,z)+.0008,f),red=lambda:shift(cut_out(S,lambda x,y,z:reg['recess'](x,y,z)+.0008,f),.0015),
       shut=lambda:panel(S,lambda x,y,z:np.where(y>.45,reg['outlet'](x,y,z),-1.),f),liner_f=lambda:liner(t.AXLE),liner_r=lambda:liner(-t.AXLE),lip_f=lambda:arch_lip(t.AXLE),lip_r=lambda:arch_lip(-t.AXLE),wide_f=lambda:arch_wide(t.AXLE,.045),wide_r=lambda:arch_wide(-t.AXLE,.050),
       under=lambda:under(cell),mirror=mirrors,camera=camera,scoop=scoop,louvre=louvres,fin=lambda:(fin(False),fin(True)),wiper=wipers,blade=lambda:skin(t.lamp_blade,(.58,.37,1.70),(.88,.72,2.30),.0045,False),light=t.lamps,box=lambda:skin(t.blade,(0,.20,-2.26),(.80,.62,-1.9),.0055),cabin=cabin.nodes,wheels=cabin.column)
     names=list(jobs);g=dict(zip(names,share(lambda i:jobs[names[i]](),range(len(names)))));say('pieces')
-    add('front_clam','Duct',g['mouth']);side('front_clam#.l','Duct',g['corner']);add('front_clam','Grille',g['gmouth']);side('front_clam#.l','Grille',g['gcorner']);side('rear_clam#.l','Duct',g['duct']);side('rear_clam#.l','Grille',g['gduct']);add('rear_clam','Duct',g['void']);net_,frame=cabin.outlet();add('rear_clam','Grille',net_);add('rear_clam','Interior 1',frame)
+    add('front_clam','Duct',g['mouth']);side('front_clam#.l','Duct',g['corner']);add('front_clam','Grille',g['gmouth']);side('front_clam#.l','Grille',g['gcorner']);open_=lambda x,y,z:np.minimum.reduce([y-.545,z+.985,-.690-z,t.side(y,z,False)-.045-x]);net,solid=split(g['duct'],open_);side('rear_clam#.l','Duct',solid);side('rear_clam#.l','Grille',net)       # its roof lets the air on to the radiator behind it
+    side('rear_clam#.l','Grille',g['gduct']);add('rear_clam','Duct',g['void']);net_,frame=cabin.outlet();add('rear_clam','Grille',net_);add('rear_clam','Interior 1',frame)
     core=lambda x0,x1,y0,y1,z:plate(np.array([[x0,y0,z],[x1,y0,z]]),np.array([[x0,y1,z],[x1,y1,z]]),.012,(0,0,1));add('#dummy','Core',core(-.44,.44,.125,.215,2.085),both=False);add('#dummy','Core',core(.62,.84,.13,.27,1.90))
     side('headlight.l','Bezel',g['lamp']);side('headlight.l','Paint 3',g['blade']);side('headlight.l','Cover',g['cover']);side('headlight.l','Lamp',g['light']['lamp']);side('headlight.l','Lens',g['light']['chrome'])
     add('rear_lights','Bezel',g['recess']);add('rear_lights','Lens',g['light']['gloss']);side('rear_clam#.l','Duct',g['gill']);side('rear_clam#.l','Grille',g['ggill']);side('rear_clam#.l','Paint 3',g['foot']);add('rear_lights','Brakelight',g['light']['tail']);add('rear_lights','Cover',g['red'])
@@ -135,7 +138,7 @@ def build(cell):
     bed,s=g['louvre'];add('front_clam','Duct',bed,['louvred']);add('front_clam','Paint 1',s,['louvred']);hood,duct=g['scoop'];add('roof','Paint 3',hood,['scoop'],False);add('roof','Duct',duct,['scoop'],False)
     add('fin','Paint 1',g['fin'][0],['short'],False);add('fin','Paint 1',g['fin'][1],['tall'],False)
     pad=[on_top(skin(box((0,0,0),(.034,.003,.035),.0025),(-.05,-.01,-.05),(.05,.01,.05),.0035,False),0.,z) for z in (-.86,-1.62)];add('fin','Paint 2',join(pad),['blank'],False)
-    a,b=split(g['under'],lambda x,y,z:np.minimum(y-.066,np.abs(x)-.745));add('floor','Paint 3',a);add('floor','Paint 2',b);add('#wipers','Interior 1',g['wiper'],both=False)
+    add('floor','Paint 2',g['under'],both=False);add('#wipers','Interior 1',g['wiper'],both=False)
     add('rear_window','Paint 3',join([slat(z,w,.016,.105) for z,w in ((-.62,.36),(-.80,.33),(-.98,.29),(-1.16,.25),(-1.34,.21),(-1.52,.17))]),both=False)
     # ---------- small things ----------
     pin=lambda:join([along(lathe([(.0025,.0),(.0025,.011),(.001,.0125),(.001,.0175),(-.002,.0185)],40),(0,1,0)),along(lathe([(.007,0),(.0065,.003),(.002,.0042)],20),(0,1,0))]);add('front_clam','Hardware',join([on_top(pin(),.50,1.93)]));add('rear_clam','Hardware',join([on_top(pin(),.62,-2.02)]))
@@ -147,7 +150,11 @@ def under(cell):
     U=skin(t.under,(0,.05,-1.75),(1.02,.45,2.30),.010)
     for w in AXLES.values():U=split(U,lambda x,y,z:np.minimum(.400-np.hypot(z-w,y-t.RW),x-.60))[1]
     U=split(U,lambda x,y,z:np.minimum.reduce([.80-x,z+.86,1.32-z,y-.070,np.maximum(.664-x,y-.300)]))[1]       # inside the tub
-    return U
+    U=split(U,lambda x,y,z:np.minimum(np.minimum(.585-x,y-.075),np.maximum(z-1.30,-.86-z)))[1]            # and between the wheel houses, where engine, rack and pedals are
+    for w in AXLES.values():U=split(U,lambda x,y,z:np.minimum(t.room(w)(np.abs(x),y,z)+.006,y-.040))[1]      # the tyre at full lock and full travel
+    U=split(U,lambda x,y,z:np.minimum(y-.100,z-1.64))[1]                    # the nose ends below the clamshell
+    x0,x1,z0,z1=HATCH;h=lambda x,y,z:np.minimum.reduce([x-x0,x1-x,z-z0,z1-z,.075-y])
+    U=split(refine(U.both_sides(),h,.02,.03,t.under),h)[1];return U
 def write(path,out,wheels):
     by={}
     for part,mat,m,only in out:
@@ -166,6 +173,7 @@ def write(path,out,wheels):
     c,s=.3694,.9293;A=np.eye(4);A[:3,:3]=[[1,0,0],[0,c,s],[0,-s,c]];A[:3,3]=cabin.COLUMN;w={}
     for k,m in wheels:w.setdefault(k,[]).append(m)
     nodes.append(('column',[(k,join(v)) for k,v in w.items()],dict(part='steering_wheel'),A))
+    for k,sd in ((1,'l'),(-1,'r')):M=np.eye(4);M[:3,3]=np.array(cabin.PIVOT)*[k,1,1];nodes.append((f'paddle_{sd}',cabin.paddle(k),dict(part='paddle.'+sd),A@M))
     for k,n in (('f','Front'),('r','Rear')):
         m,at=wheel(k)
         for sd,q in (('L',m),('R',m.mirrored())):M=np.eye(4);M[:3,3]=[at[0]*(1 if sd=='L' else -1),at[1],at[2]];nodes.append((f'Wheel{n}{sd}',[('Tire',q)],None,M))

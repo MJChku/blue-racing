@@ -1,7 +1,7 @@
 """Puts every screw on metal. The drawn shapes are simpler than real castings, so a part gets a boss, with a web to its nearest metal,
 wherever one of its screws would otherwise pass it by. Each head then sits on the surface it clamps.
 
-Only drawings and head positions change here. Joints, masses and torques do not.
+tools/places.py keeps the places of the heads in places.json, which the engine and the page read. The bosses are drawings only.
 """
 import numpy as np
 from .solids import Solid
@@ -91,16 +91,41 @@ def blocked(book,solids):
             if housed(p,id) or id not in (p,s['onto']) and (at[id]>at[p] or id in later(p)):continue
             out.append((s['id'],id,float(room[hit[i].argmax()])))
     return out
-def place(book):
-    solids={i:Solid(p) for i,p in book.parts.items()};new={}
+def panel_seat(s,faces,most):
+    """The same against a panel of the car model, which is an open sheet or a closed skin: the head goes where its axis leaves the metal, `most` m away if it is
+    buried, 12 mm if it floats. A face that the axis leaves through counts +1, one that it enters by -1. More out than in ahead of the head: it is buried."""
+    p,a=np.array(s['pos']),np.array(s['axis']);A,u,v=faces[:,0],faces[:,1]-faces[:,0],faces[:,2]-faces[:,0]
+    h=np.cross(a,v);det=(u*h).sum(1);ok=np.abs(det)>1e-13;A,u,v,h,det=A[ok],u[ok],v[ok],h[ok],det[ok]
+    w=p-A;x=(w*h).sum(1)/det;k=np.cross(w,u);y=k@a/det;t=(v*k).sum(1)/det;hit=(x>=0)&(x<=1)&(y>=0)&(x+y<=1)&(t>-.03)
+    cross=sorted(zip(t[hit].tolist(),np.where(det[hit]<0,1,-1).tolist()));inside=sum(w for t,w in cross if t>1e-4);behind=max((t for t,w in cross if t<=1e-4 and w>0),default=-1.);go=0.
+    if inside>0:
+        for t,w in cross:
+            if t>1e-4:
+                inside-=w
+                if inside<=0:go=t if t<most else 0.;break
+    elif -.012<behind<-.0008:go=behind
+    if go:s['pos']=[round(float(x),5) for x in p+a*go]
+def settle(book,panels,borne=()):
+    """Puts every head on its metal: the one rule behind places.json. `panels`: the triangles of the parts that come from the car model, by part.
+    `borne`: screws that hold a hinge leaf, a striker or a strap. They sit on that, and the panel round it only covers them."""
+    solids={i:Solid(p) for i,p in book.parts.items()}
     def seats(last):
         for s in book.screws.values():
             if not turned_from_side(s['id']):seat(s,[solids[i] for i in {s['part'],s['onto']} if not housed(s['part'],i)],last)
-    seats(False)
+    seats(False);bosses(book,solids);seats(True)
+    for s in book.screws.values():
+        if s['id'] in borne:continue
+        # Out of its own panel like out of any other part. What stands inside the panel that it is screwed to, as a speaker in a door, stays there.
+        if s['part'] in panels:panel_seat(s,panels[s['part']],.04)
+        elif s['onto'] in panels:panel_seat(s,panels[s['onto']],.012)
+def bosses(book,solids):
+    new={}
     for s in book.screws.values():
         part,onto=s['part'],s['onto'];own,other=misses(s,solids[part],solids[onto]);L=s['length']/1000
         if own is not None:new.setdefault(part,[]).extend(boss(book,solids,part,s,0,max(.004,min(.4*L,.012))))
         if other is not None and onto!=part:new.setdefault(onto,[]).extend(boss(book,solids,onto,s,.55*L,L))
     for id,shapes in new.items():
         m=book.parts[id]['mesh'];book.parts[id]['mesh']=dict(shape='group',parts=(m['parts'] if m['shape']=='group' and 'at' not in m else [m])+shapes);solids[id]=Solid(book.parts[id])
-    seats(True);return solids
+def place(book):
+    """The metal round every screw, for the page. The heads already stand where places.json has them."""
+    solids={i:Solid(p) for i,p in book.parts.items()};bosses(book,solids);return solids

@@ -1,0 +1,2 @@
+/* What sits on what, face on face, for car_hold(): X(name, count). Rows of hold_piece. */
+X(piece,1) X(on,1)

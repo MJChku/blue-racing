@@ -67,8 +67,8 @@ def body(x,y,z):
     return both(both(f,-.95*aft(x,y,z),.012),y-FLOOR(z),.012)
 # ---------- hollows ----------
 def opening(w):
-    """The painted edge round a wheel: 32 mm off the tyre. More over a front wheel and low behind it, where it swings out at full lock."""
-    return lambda x,y,z:ARCH+(.036*ease(.10,.40,w-z)*ease(.50,.16,y)+.018*ease(.22,.38,y-RW) if w>0 else 0)-np.hypot(z-w,y-RW)
+    """The painted edge round a wheel: 32 mm off the tyre. More over a front wheel and low behind it, where it swings out at full lock and where the opening bonnet passes it, and low before it, where it hangs at full droop."""
+    return lambda x,y,z:ARCH+(.052*ease(.10,.40,w-z)*ease(.50,.16,y)+.018*ease(.22,.38,y-RW)+.024*ease(.05,.25,z-w)*ease(.27,.15,y) if w>0 else 0)-np.hypot(z-w,y-RW)
 def room(w):
     """What the tyre sweeps through between the ends of rack and damper, see envelope.py. The skin stays 5 mm thick over it."""
     inner,ahead,behind=(.485,.392,.396) if w>0 else (.575,.362,.362)
@@ -114,7 +114,7 @@ def foot(x,y,z):
 SILL=C([(-1.1,.945),(-.7,.962),(-.2,.935),(.4,.895),(.8,.868),(1.1,.850)],.12)
 _z=np.linspace(-1.2,1.2,61);_DOOR=C(list(zip(_z,side(FLOOR(_z)+.012,_z)-.0)),.03)
 def under(x,y,z):
-    x=np.abs(x);s=SILL(z);q=soft(s-x,.006);wall=_DOOR(z)-.004;reach=np.maximum(s-wall,.03);k=np.minimum(q/reach,1.4);blade=both(both(.090+.05*k+(FLOOR(z)-.134)*k**2.4-y,y-.058,.006),np.minimum(s-x,1.04-np.abs(z)),.008)
+    x=np.abs(x);s=SILL(z);q=soft(s-x,.006);wall=_DOOR(z)-.004;reach=np.maximum(s-wall,.03);k=np.minimum(q/reach,1.);blade=both(both(.090+.05*k+(FLOOR(z)-.134)*k**2.4-.4*np.clip(q/reach-1,0,.03)-y,y-.058,.006),np.minimum(s-x,1.04-np.abs(z)),.008)
     tub=both(both(.60-x,.40-y,.02),np.minimum(y-.058,both(1.62-z,z+1.60,.02)),.02);f=either(blade,tub,.03)
     front=both(np.minimum(FLOOR(z)+.03-y,y-LIP-.004),np.minimum(side(.16*O(y),z)-.022-x,both(_NOSE(.13*O(y))-.02-plan_front(x)-z,z-1.60,.01)),.01);return either(f,front,.005)
 RAMP=lambda z:.060+np.tan(np.radians(9))*.02*np.logaddexp(0,(-1.62-np.asarray(z,float))/.02)      # rises by the 9 degrees that the adjuster shows as delivered; race/look.js turns it from there

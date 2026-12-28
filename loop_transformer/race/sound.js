@@ -2,7 +2,7 @@
 import {createShopSound} from './shop/sound.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),step=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 // Shared state layout for the page and its audio worklet.
-export const FIELDS=['rpm','gas','boost','gear','v','brake','on','kerb','grass','scrape','miss','limit','steam','slip0','slip1','slip2','slip3','load0','load1','load2','load3','slide0','slide1','slide2','slide3','temp0','temp1','temp2','temp3','wet','kerb0','kerb1','flat0','flat1','flat2','flat3','turn0','turn1','turn2','turn3','buffet','stop','abs','blow0','blow1','blow2','often0','often1','often2','size0','size1','size2','side0','side1','side2']
+export const FIELDS=['rpm','gas','boost','gear','v','brake','on','kerb','grass','scrape','miss','limit','steam','slip0','slip1','slip2','slip3','load0','load1','load2','load3','slide0','slide1','slide2','slide3','temp0','temp1','temp2','temp3','wet','kerb0','kerb1','flat0','flat1','flat2','flat3','turn0','turn1','turn2','turn3','buffet','stop','abs','blow0','blow1','blow2','often0','often1','often2','size0','size1','size2','side0','side1','side2','click']
 const RATIOS=[3.08,2.19,1.63,1.29,1.03,.84,.69],G=9.81,AIR=343,RIVALS=4
 // Loudness of exhaust, engine bay and road, then the cut-off in Hz for each, then the room. Inside, the exhaust comes through the body.
 const PLACES={
@@ -61,7 +61,7 @@ export function values(c,track,out,memory,dt,wet=0){
  for(let i=0;i<2;i++)o['kerb'+i]=over?0:blows?clamp(Math.max(blows[i],blows[i+2])/6500,0,1.7):under?clamp(Math.max(under[i]===1?o['load'+i]:0,under[i+2]===1?o['load'+(i+2)]:0)*.6,0,1.7):o.kerb&&(c.y>0?1:0)===i?.8:0
  if(blows||under)o.kerb=Math.min(1,Math.max(o.kerb0,o.kerb1))
  for(let i=0;i<4;i++){o['flat'+i]=flat&&!over?Math.min(1.4,Math.sqrt(Math.max(0,flat[i])/.00025)):0;o['turn'+i]=(spin?Math.abs(spin[i]):v/.343)/Math.PI/2}
- o.buffet=over?0:clamp(num(c.wake_buffet,0)/3,-1.5,1.5);o.stop=stops&&!over?clamp((Math.max(...stops)-400)/4600,0,1.5):0;o.abs=valves&&v>2&&o.brake>.05?1-clamp(Math.min(...valves),0,1):0
+ o.buffet=over?0:clamp(num(c.wake_buffet,0)/3,-1.5,1.5);o.stop=stops&&!over?clamp((Math.max(...stops)-400)/4600,0,1.5):0;o.click=c.clicks||0;o.abs=valves&&v>2&&o.brake>.05?1-clamp(Math.min(...valves),0,1):0
  // Loose things that strike, as the engine says: energy of a blow in J, blows a second, kg, and the side they are on. Loudness goes with the root of the energy.
  for(let i=0;i<3;i++){const k=over?null:c.feel?.knocks?.[i];o['blow'+i]=k?Math.min(1.2,Math.sqrt(k[3]/Math.max(.5,k[4])/.02)):0;o['often'+i]=k?clamp(k[4],.5,60):1;o['size'+i]=k?k[5]:1;o['side'+i]=k?clamp(-k[0],-1,1):0}
  for(let i=0;i<FIELDS.length;i++)out[i]=Number.isFinite(o[FIELDS[i]])?o[FIELDS[i]]:0

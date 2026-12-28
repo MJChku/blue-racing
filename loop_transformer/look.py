@@ -5,6 +5,8 @@ know, so nothing is sent twice. race/look.js draws it.
 """
 import hashlib,json
 from assembly import ADJUST,Assembly,CORNERS,JOINTS,JOINED,PARTS
+from engine import PART_ROW
+from parts.holding import IDLE,OWNER,NAMES as HELD_NAMES
 SHOWN={'front_clam','rear_clam','arch','fin','skirt','canard_lower','canard_upper','mirror','wing','endplate','gurney','splitter','diffuser','vents','roof','seats','driver_seat','exhaust','rim','tyre','disc','caliper','window','rear_window'}
 PLAIN={'fibreglass','aluminium'}         # under paint nobody sees the material of a panel
 SETTINGS=('wing_angle','wing_height','splitter_reach','diffuser_angle')
@@ -12,10 +14,11 @@ SETTINGS=('wing_angle','wing_height','splitter_reach','diffuser_angle')
 OUTSIDE={'arch','fin','splitter','canard_lower','canard_upper','diffuser','wing_post','wing','endplate','gurney','skirt',
          'rim','tyre','disc','bell','caliper'}
 HUB={'upright','hub','bearing','brake_hose','wheel_sensor','brake_duct','pad_inner','pad_outer'}
-INTERNAL=set('core_plug oil_plug head_dowel sump_gasket drain_washer cam_cover_gasket timing_cover_gasket chain_tensioner chain_guide header_gasket intake_gasket water_pump_gasket piston con_rod rod_cap rod_shell main_shell thrust_washer crank_seal oil_jet oil_pickup engine_oil_type wrist_pin pin_clip ring_top ring_second ring_oil crankshaft main_cap gear input_shaft output_shaft shift_forks diff diff_plates diff_carrier crown_wheel clutch flywheel valve valve_seat valve_seal spring_seat valve_spring retainer keeper shim tappet cam_cap_intake cam_cap_exhaust head_bolts cam_intake cam_exhaust head_gasket plug oil_pump speaker insulation headliner gear_oil_type driver_seat harness infotainment airbags door_beam window_lift'.split())
+INTERNAL=set('core_plug oil_plug head_dowel sump_gasket drain_washer cam_cover_gasket timing_cover_gasket chain_tensioner chain_guide header_gasket intake_gasket water_pump_gasket piston con_rod rod_cap rod_shell main_shell thrust_washer crank_seal oil_jet oil_pickup engine_oil_type wrist_pin pin_clip ring_top ring_second ring_oil crankshaft main_cap gear input_shaft output_shaft shift_forks diff diff_plates diff_carrier crown_wheel clutch flywheel valve valve_seat valve_seal spring_seat valve_spring retainer keeper shim tappet cam_cap_intake cam_cap_exhaust head_bolts cam_intake cam_exhaust head_gasket plug oil_pump speaker insulation headliner gear_oil_type driver_seat harness infotainment airbags door_beam door_strap door_latch window_lift'.split())
 EXTERIOR=frozenset(i for i,p in PARTS.items() if (p['mesh'].get('glb') and p['group'] in ('chassis','aero','body')) or i.split('.')[0] in OUTSIDE)
+FITTED=frozenset(o for o,n in zip(OWNER,HELD_NAMES) if o!=n)      # what the page draws as `fittings` of the catalogue: hinge leaves, strikers, straps
 def visible(car,i):
-    if i in EXTERIOR:return True
+    if i in EXTERIOR or i in FITTED:return True
     kind,_,corner=i.partition('.')
     if kind in HUB and corner in CORNERS:
         return not car.on['rim.'+corner] or not car.on['front_clam' if corner[0]=='f' else 'rear_clam']
@@ -56,12 +59,16 @@ def stance(car):
     try:s=car.inspect()['sheet'];return {k:s[k] for k in ('camber','toe','ride_front','ride_rear') if k in s}
     except (ValueError,ArithmeticError,KeyError):return {}
 NAMES=list(JOINTS)
-def fallen(joint,places,first):
-    """The joint that let go, and where on the car the body that broke off has its origin."""
-    k=joint-first
-    if not 0<=k<16:return dict(joint=joint)
-    at=[round(float(x),4) for x in places[3*k:3*k+3]]
-    return dict(joint=joint,at=at)
+LOOSE_JOINTS={n for n,j in enumerate(NAMES) if j.startswith('aero') or j.split('.')[0] in IDLE}
+def PANELS_OF(parts):
+    """The outer panels of the car, as joints of the engine, that these parts were."""
+    return [n for n,j in enumerate(NAMES) if j.startswith('aero.') and any(p in parts for p,_ in JOINED.get(j,()))]
+def fallen(row,at):
+    """What broke off: the joint that let go, or the part with the place on the car that its body has its origin at."""
+    if row<PART_ROW:return dict(joint=row)
+    i=OWNER[row-PART_ROW];own=HELD_NAMES[row-PART_ROW]
+    if own!=i:return dict(joint=row,part=PARTS[i]['name']+', '+own.split(':')[1],id=own,at=at)      # a hinge leaf, a striker: not the door itself
+    panel=PANELS_OF([i]);return dict(joint=panel[0] if panel else row,part=PARTS[i]['name'],id=i,at=at)
 def held():
     """The parts on each aero joint, by the number of the joint in the engine."""
     return {n:sorted({p for p,_ in JOINED[j]}) for n,j in enumerate(NAMES) if j.startswith('aero.') and j in JOINED}

@@ -48,7 +48,7 @@ export class Voice{
   this.pipes=[new Pipe(.0031*vary,.42,.36),new Pipe(.0037*vary,.42,.36)];this.tail=new Pipe(.0021*vary,.35,.5)
   this.mufflers=[new Band(1500,.6),new Band(1650,.6)];this.throat=new Band(250*vary,.7);this.steady=0
   this.intake=new Band(290,2.2);this.hiss=new Band(1700,.8);this.whoosh=new Band(2300,.9);this.steam=new Band(5200,.6)
-  this.spool=this.valve=this.flutter=this.whistle=this.gearA=this.gearB=this.shift=this.lastGear=this.pop=this.lastGas=this.bark=0;this.popFilter=new Band(900,.8)
+  this.spool=this.valve=this.flutter=this.whistle=this.gearA=this.gearB=this.shift=this.lastGear=this.pop=this.lastGas=this.bark=this.snap=this.snapA=this.snapB=0;this.popFilter=new Band(900,.8)
   this.roll=[new Band(150,.7),new Band(150,.7)];this.tread=[new Band(900,.8),new Band(900,.8)];this.wind=[new Band(500,.5),new Band(560,.5)];this.gust=0
   this.scrub=[0,1,2,3].map(()=>new Band(1300,.7));this.howl=[0,1,2,3].map(()=>new Band(800,5))
   this.grip=new Float32Array(4);this.full=new Float32Array(4);this.sing=new Float32Array(4);this.drift=new Float32Array(4)
@@ -64,6 +64,8 @@ export class Voice{
   // Once per block.
   const speed=t[F.v],vn=speed/70,moving=Math.min(1,speed/12),gear=clamp(Math.round(t[F.gear]),1,7)
   if(gear!==this.lastGear){if(this.lastGear&&speed>3){this.shift=.085;if(gear>this.lastGear)this.bark=t[F.gas]}this.lastGear=gear}
+  // The switch of a shift paddle, at the end of its stroke: a snap of its magnet in the carbon of the wheel.
+  if(t[F.click]!==this.clicked){if(this.clicked!==undefined&&!rival)this.snap=1;this.clicked=t[F.click]}
   const load=t[F.gas],lift=this.lastGas-load;this.lastGas+=(load-this.lastGas)*Math.min(1,block/.09)
   const goal=t[F.boost]>=0?clamp(t[F.boost],0,1.4):load*step(1800,5200,t[F.rpm])
   this.spool+=(goal*t[F.on]-this.spool)*Math.min(1,block/(goal>this.spool?.42:.22))
@@ -132,6 +134,7 @@ export class Voice{
     m+=(wave(SINE,this.gearA)*.030+wave(SINE,this.gearB)*.022+wave(SINE,this.gearB*2)*.008)*whine
     // Low firing orders reach the body through the engine mounts.
     m+=(wave(SINE,this.phase*4)*.10+wave(SINE,this.phase*8+.2)*.055+wave(SINE,this.phase*12+.4)*.03)*on*(.3+.7*charge)
+    if(this.snap>.002){this.snapA+=2650/sr;this.snapB+=4300/sr;m+=this.snap*(wave(SINE,this.snapA)*.10+wave(SINE,this.snapB)*.07+n2*.10*this.snap);this.snap*=Math.exp(-1/(.0045*sr))}
     if(this.shift>.07)m+=n1*.22*(this.shift-.07)/.015
     m+=n2*flow*.02
     // Brake pads: a rub that follows the disc, and a squeal near standstill.

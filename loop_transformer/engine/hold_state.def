@@ -1,0 +1,3 @@
+/* What car_held() says of one part: still on the car, in motion, how far from its place (m, rotation vector in rad), and its speed in m/s. */
+X(on,1) X(loose,1) X(moved,3) X(turned,3) X(pace,1) X(margin,1) /* m/s2 of its base at which its first screw would let the faces slide */
+X(beaten,1) X(beats,1) X(mass,1) /* of what moves as one with it, only given on the part that leads: J lost so far to what it strikes, blows so far, kg */

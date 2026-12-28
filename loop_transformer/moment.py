@@ -151,7 +151,7 @@ def knocks(a):
     out={}
     for i in range(4):
         w=sum(float(a.blows_w[j]) for j in _corner(i))
-        w+=sum(x[0] for p,x in a.assembly.noise.items() if p.endswith('.'+CORNERS[i]))
+        w+=sum(x[1] for p,x in a.assembly.knocks.items() if p.split(':')[0].endswith('.'+CORNERS[i]))
         if w>HEARD:out[i]=w
     return [[SIDES[i],'hub.'+CORNERS[i],round(w,3)] for i,w in sorted(out.items(),key=lambda q:-q[1])]
 def lost(j):

@@ -1,10 +1,11 @@
 """A person at the wheel.
 
-The page (or a phone) sends what hands and feet do: how hard the hands push the steering wheel, throttle, brake and gear. `Pilot` holds
+The page (or a phone) sends what hands and feet do: how hard the hands push the steering wheel, throttle, brake, clutch, starter button and gear. `Pilot` holds
 the last of it for the car and passes it to the engine, which knows nothing of who drives. There is no help: nothing here knows the road,
-the slide or the grip. A key has no angle, so it says only which way: arms, steering wheel, feet and pedals are bodies in the engine
-(engine/hands.cpp). With `firm` the hands stay on the wheel: they turn it until they feel the front tyres begin to slide, and back to the
-middle when no key is down. Without it `steer` is a bare push, as from a program that has hands of its own. What the person feels comes from the
+the slide or the grip. The gearbox opens the clutch before the wheels can stop the engine; one that stands wants the starter. A key has no angle, so it says
+only which way: arms, steering wheel, feet and pedals are bodies in the engine (engine/hands.cpp). With `firm` the hands stay on the wheel: they turn it
+until they feel the front tyres begin to slide, and back to the middle when no key is down. Without it `steer` is a bare push, as from a program that has
+hands of its own. What the person feels comes from the
 engine too (engine/feel.cpp); this file passes both on.
 Traction control and ABS are systems of the car. The driver can switch them off, and they never do more than what is fitted.
 When nothing arrives for HOLD seconds, or the person lets go, the built-in driver takes the car over from where it is, and says so.
@@ -21,15 +22,15 @@ CAREFUL=.85                # its pace then, as a share of its usual one
 TOLD=dict(signal='No signal from your controls · your driver has the car',hidden='You looked away · your driver has the car',asked='Your driver has the car',pit='Your driver takes the car into the box')
 class Pilot:
     def __init__(self):
-        self.on=False;self.why='start';self.hand=(0.,0.,0.,0);self.at=-math.inf;self.wish=None
+        self.on=False;self.why='start';self.hand=(0.,0.,0.,0);self.clutch=0.;self.starter=False;self.at=-math.inf;self.wish=None
         self.tc=self.abs=True;self.firm=False;self.angle=None;self.log=None;self.seq=0;self.holding=False
     # ---------- from the person; any thread ----------
     def hear(self,d,now):
         """Take in one message. The room acts on it at its next tick."""
-        values=[float(d.get(k,0.)) for k in ('steer','throttle','brake')];gear=d.get('gear',0)
-        if not all(map(math.isfinite,values)):raise ValueError('Steering, throttle and brake must be finite numbers')
+        values=[float(d.get(k,0.)) for k in ('steer','throttle','brake','clutch')];gear=d.get('gear',0)
+        if not all(map(math.isfinite,values)):raise ValueError('Steering and pedals must be finite numbers')
         if type(gear) is not int or not -1<=gear<=7:raise ValueError('gear is -1 for reverse, 0 for automatic, or 1 to 7')
-        for k in ('tc','abs','firm'):
+        for k in ('tc','abs','starter','firm'):
             if type(d.get(k,False)) is not bool:raise ValueError(f'{k} must be true or false')
         angle=d.get('angle')
         if angle is not None and (type(angle) not in (int,float) or not math.isfinite(angle)):raise ValueError('angle is where the steering wheel should stand, in rad')
@@ -38,7 +39,7 @@ class Pilot:
         if type(seq) is not int:raise ValueError('seq is a whole number that grows')
         if seq and seq<=self.seq:return                                  # overtaken on the way by a newer one
         self.seq=seq or self.seq;self.tc,self.abs=(d.get(k,True) for k in ('tc','abs'));self.firm=d.get('firm',False);self.angle=None if angle is None else clip(float(angle),-9.,9.)
-        self.hand=clip(values[0],-1.,1.),clip(values[1],0.,1.),clip(values[2],0.,1.),gear;self.at=now
+        self.hand=clip(values[0],-1.,1.),clip(values[1],0.,1.),clip(values[2],0.,1.),gear;self.clutch=clip(values[3],0.,1.);self.starter=d.get('starter',False);self.at=now
         if do:self.wish=do
     # ---------- the room, once per tick ----------
     def hold(self,room,a):
@@ -51,7 +52,7 @@ class Pilot:
             if a.stop['state']=='called':room.approach(a,math.inf,0.,0.)      # is it time to slow down for the box?
             if a.stop and a.stop['state']!='called':self.give(a,'pit')
         if not self.on:self.let_go(room,a);return None
-        push,gas,brake,a.driver.gear=self.hand;room.world.car_hands(a.car,(push,gas,brake,float(self.firm)) if self.angle is None else (self.angle,gas,brake,2.));self.holding=True
+        push,gas,brake,a.driver.gear=self.hand;room.world.car_hands(a.car,(push,gas,brake,float(self.firm)) if self.angle is None else (self.angle,gas,brake,2.));a.clutch,a.starter=self.clutch,self.starter;self.holding=True
         return a.steering,gas,brake
     def let_go(self,room,a):
         """The car is out of the person's hands: a wreck, or the end of the drive."""

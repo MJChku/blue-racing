@@ -35,3 +35,12 @@ X(ring_scored,8) X(rod_failed,8) /* per cylinder, 0 to 1 */
 X(bearing_worn,13) /* main 1-5 and rod 1-8, 0 to 1: at 1 the overlay is gone and the bearing seizes */
 X(oil_lost,1) X(gear_oil_lost,1) X(brake_fluid_lost,4) /* litres that ran out */
 X(oil_pressure,1) /* Pa in the main gallery */ X(line_air,4) /* 0-1 air in each brake line */ X(gears_scuffed,1) /* 0 to 1: at 1 the teeth are gone */
+X(brake_fluid_temp,4) X(brake_vapour,4) /* ml of vapour in the caliper */ X(pad_temp,4) X(caliper_temp,4) X(pedal_travel,1) /* share of the way of the master cylinders, 1 at the floor */
+X(cooling_air,3) /* m^3/s through radiator, oil cooler and intercoolers */ X(coolant_heat_out,1) X(coolant_heat_in,1) /* W at the radiator; W from the cylinders and the block */ X(charge_temp,1) /* deg C behind the intercoolers */
+X(plug_temp,8) /* deg C of the tips */ X(plug_fouled,8) /* 0 to 1: above a half the spark creeps away over the soot */
+X(air_temp,1) /* deg C at the height of the car */ X(turbine_temp,1) /* deg C of the gas in front of the turbines */ X(turbo_speed,1) /* rad/s */
+X(starter_current,1) X(starter_volts,1) /* A and V at the starter motor; at rest the voltage of the battery */
+X(jolt,1) /* m/s that the speed of the shell has changed within about the last fifth of a second, gravity apart */
+X(change,4) /* the last change of gear that was asked for: from, to (0 is reverse), s since then, s the drive is cut */
+X(change_due,2) /* s until the automatic asks for another gear if the revs go on like this, 99 for never, and which gear */
+X(seat_push,3) /* m/s, all that the seat has done to a person so far: the integral of acceleration less gravity, left, up, ahead */

@@ -1,0 +1,3 @@
+/* A ring on a rod (0), a rope (1), a pad (2) or the bore of a bearing round its shaft (3), which only bears it across, between part b and part a, see physics/holding.hpp. rod: its radius in m; of a rope the N m with which its ends resist turning. */
+X(kind,1) X(b,1) X(a,1) X(at,3) X(to,3) X(axis,3) X(room,1) X(reach,1) X(rate,1) X(yield,1) X(strength,1) X(open,1) X(rod,1) X(bush,1) X(lag,1) X(set,1) X(gone,1)
+X(area,1) X(limit,1) X(used,1) X(by,1) /* the screw whose head or band holds the cable or hose, plus one, or 0; m2 of the section that tires under blows, 0 for one that does not, its endurance for 2 million blows in Pa, and the share of its life that is gone */

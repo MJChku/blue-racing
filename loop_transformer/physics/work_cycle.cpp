@@ -4,6 +4,23 @@ namespace phys {
 double valve_area(double lift,double diameter,double discharge){
  return lift<=0?0:discharge*std::min(pi*diameter*lift*.7071,.72*.25*pi*diameter*diameter);
 }
+Rubbing rubbing(const RubbingInput& e){
+ const double N=std::max(200.,e.rpm),speed=2*e.stroke*1e-3*N/60,volume=e.bore*e.bore*e.stroke*e.bores,per=e.bores*e.stroke,slow=1+1000/N;
+ auto cube=[](double d){return d*d*d;};
+ Rubbing r;
+ r.shaft=1.22e5*e.main_diameter/volume+1.35e-10*e.main_diameter*e.main_diameter*N*N*e.mains/e.bores;
+ r.film=3.03e-4*N*(cube(e.main_diameter)*e.main_length*e.mains+cube(e.pin_diameter)*e.pin_length*e.bores)/volume;
+ r.pistons=294*speed/e.bore+4.06e4*slow/(e.bore*e.bore)+6.89*e.inlet_ratio*(.088*e.compression+.182*std::pow(e.compression,1.33-.0238*speed));
+ r.valves=4.12+244*N*e.cam_bearings/volume+400*slow*e.valves/per+.5*std::pow(e.lift,1.5)*std::sqrt(N)*e.valves/(e.bore*per)+42.8*slow*e.lift*e.valves/per;
+ r.auxiliaries=6.23+5.22e-3*N-1.79e-7*N*N;
+ for(double* x:{&r.shaft,&r.film,&r.pistons,&r.valves,&r.auxiliaries})*x*=1000;     // kPa
+ return r;
+}
+double gas_spring(const Chamber& c,double shut,double pressure,double outside,double angle){
+ const double a=std::remainder(angle,4*pi);if(std::abs(a)>=shut)return 0;
+ const double area=.25*pi*c.bore*c.bore,first=c.clearance+area*c.crank.drop(shut),now=c.clearance+area*c.crank.drop(a);
+ return (pressure*std::exp(1.3*std::log(first/now))-outside)*area*c.crank.slope(a);
+}
 CycleResult work_cycle(const Chamber& c,const double* in,const double* out,const CycleInput& d,int n){
  const double step=4*pi/n,dt=step/std::max(1.,d.speed),area=.25*pi*c.bore*c.bore,R=d.gas.gas_constant,k=d.gas.gamma,cv=R/(k-1),cp=cv+R;
  const double stroke=2*c.crank.r,mean=2*stroke*d.speed/(2*pi);
@@ -20,12 +37,13 @@ CycleResult work_cycle(const Chamber& c,const double* in,const double* out,const
  const int start=int(n*.36);double V=volume(start*step),T=1100,m=1.25*d.outlet_pressure*V/(R*T),fresh=0;
  CycleResult result{};
  for(int turn=0;turn<2;turn++){
+  double knock=0,shut_p=0,shut_T=0;
   double work=0,peak=0,leaked=0,lost=0,total=0,trapped=0,share=0;bool closed=false;double heat=0;
   for(int j=0;j<n;j++){
    const int i=(start+j)%n;const double a=i*step,b=a+step;       // 0 .. 4 pi, firing dead centre at 0
    double p=m*R*T/V;const double next=volume(b);
    const double at=a>2*pi+pi?a-4*pi:a;                            // near firing, angles run from negative
-   if(at<0 && at>=-pi && !closed){closed=true;trapped=fresh;total=m;share=1-fresh/std::max(1e-12,m);heat=fresh*d.heat;}
+   if(at<0 && at>=-pi && !closed){closed=true;shut_p=p;shut_T=T;trapped=fresh;total=m;share=1-fresh/std::max(1e-12,m);heat=fresh*d.heat;}
    const double q=closed || i<start?heat*(burnt(at+step)-burnt(at)):0;
    // Flows, first law and the work of the moving wall, at the state of the step's start.
    const double ai=in[i],ao=out[i];
@@ -43,8 +61,10 @@ CycleResult work_cycle(const Chamber& c,const double* in,const double* out,const
    fresh=std::max(0.,fresh+mi-back*fresh/std::max(1e-12,m)-(i>=start && !closed?mo*fresh/std::max(1e-12,m):0));
    if(i<start && at>=0)fresh=0;                                   // burnt by now
    m=left;T=T2;V=next;
+   // The unburnt rest is squeezed by the flame like by a piston, with an exponent of 1.32, adiabatically.
+   if(d.octane>0 && closed && at>-1 && burnt(at)<.95)knock+=dt/knock_delay(d.octane,p2/101325,shut_T*std::exp(.2424*std::log(std::max(1.,p2/shut_p))));
   }
-  result={work,trapped,peak,leaked/std::max(1e-12,total),share,lost};
+  result={work,trapped,peak,leaked/std::max(1e-12,total),share,lost,knock};
  }
  return result;
 }

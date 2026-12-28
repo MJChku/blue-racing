@@ -109,8 +109,10 @@ DEPTHS=(0.,.12,.3,.6,1.,1.6,2.6,4.5);PACES=(12.,20.,30.,42.,56.,72.)      # mm o
 
 class _Trial(Sensors):
     water=0.                                # metres under every wheel
-    def __init__(self,spec,joints,track,v):
-        self.w=World(track);self.i=self.w.car_add(spec,8.,0.,v)
+    def __init__(self,spec,joints,track,v,air=()):
+        self.w=World(track)
+        if air:self.w.world_air(*air)
+        self.i=self.w.car_add(spec,8.,0.,v)
         for j,x in joints.items():self.w.car_joint(self.i,j,x)
         self.t=0.;self.read(self.w.car_state(self.i))
     def go(self,steer,gas,brake,gear=0,dt=.02):
@@ -120,9 +122,9 @@ class _Trial(Sensors):
 def _keep(c,k,skill,target=0.):
     return steer(c,k,k,target,0.,skill)
 
-def _corner(spec,joints,skill,radius):
+def _corner(spec,joints,air,skill,radius):
     """Speed rises slowly on a skid pad until the car runs wide, spins or will not go faster."""
-    c=_Trial(spec,joints,ring(radius),math.sqrt(6.*radius));k=1/radius;goal=c.v;best=(c.v,5.);under=[];smooth=0.;seen=[]
+    c=_Trial(spec,joints,ring(radius),math.sqrt(6.*radius),air);k=1/radius;goal=c.v;best=(c.v,5.);under=[];smooth=0.;seen=[]
     while c.t<16:
         goal+=.02*min(1.8,.05*radius+.6);c.go(_keep(c,k,skill),clip((goal-c.v)*.5+.15,0,1),clip((c.v-goal-1)*.3,0,1))
         smooth+=(c.v*min(c.v*k,c.rate)-smooth)*.05
@@ -146,31 +148,31 @@ def _tighten(skill,v,slowest,share):
         k=u*skill.corner(v)/(v*v);track.append((x,y,0.,k,0.));plan.append((v,slow))
         h+=k*STEP;x+=STEP*math.cos(h);y+=STEP*math.sin(h);v=max(slowest,math.sqrt(v*v-2*slow*STEP))
     return np.array(track),plan
-def _brake_in(spec,joints,skill,v,slowest,share):
+def _brake_in(spec,joints,air,skill,v,slowest,share):
     """How far the tail comes out, in rad, and how far the car runs wide, in m, when it brakes into such a bend a little too fast."""
-    track,plan=_tighten(skill,v,slowest,share);c=_Trial(spec,joints,track,v);worst=wide=0.
+    track,plan=_tighten(skill,v,slowest,share);c=_Trial(spec,joints,track,v,air);worst=wide=0.
     while c.t<9 and c.s<560:
-        i=int(c.s/STEP);j=int((c.s+c.v*.12)/STEP);goal=1.03*min(plan[i][0],plan[int((c.s+c.v*.18)/STEP)][0]);k=track[i][3];foot=0.
+        i=int(c.s/STEP);j=int((c.s+c.v*.12)/STEP);goal=1.06*min(plan[i][0],plan[int((c.s+c.v*.18)/STEP)][0]);k=track[i][3];foot=0.
         if c.v>goal-1 and c.s>50:foot=min(skill.press(plan[j][1]*clip(c.v-goal+1,0,1)+(c.v-goal-.2)*3.2),skill.press(skill.brakes(c.v)*skill.spare(c,k,goal)),skill.pedal)
         c.go(steer(c,k,track[j][3],0.,0.,skill),0. if foot>0 else clip((goal-c.v)*.3+.22,0,.5),foot)
         worst=max(worst,-c.beta)
         if k:wide=max(wide,-c.y)
         if worst>.4 or abs(c.y)>6:return .5,6.
     return worst,wide
-def _trail(spec,joints,skill):
+def _trail(spec,joints,air,skill):
     """Brake into bends harder and harder, until the tail comes round or the front no longer turns in. The share of the braking to give up, and whether it was the tail in even the gentlest trial."""
-    good=.9;calm=[_brake_in(spec,joints,skill,*x,good)[0] for x in TIGHTEN]
+    good=.9;calm=[_brake_in(spec,joints,air,skill,*x,good)[0] for x in TIGHTEN]
     for share in (.75,.6,.45):
-        found=[(b>c+.065,w>WIDE) for (b,w),c in zip([_brake_in(spec,joints,skill,*x,share) for x in TIGHTEN],calm)]
+        found=[(b>c+.065,w>WIDE) for (b,w),c in zip([_brake_in(spec,joints,air,skill,*x,share) for x in TIGHTEN],calm)]
         if any(map(any,found)):return min(.9,good+.05),good>.85 and any(tail for tail,_ in found)
         good=share
     return good,False
 
-def _key(spec,joints):
-    return hashlib.sha256(_STAMP+np.asarray(spec,float).tobytes()+json.dumps(sorted((_index(j),[float(v) for v in x]) for j,x in joints.items())).encode()).hexdigest()
-def known(spec,joints={}):
+def _key(spec,joints,air):
+    return hashlib.sha256(_STAMP+np.asarray(spec,float).tobytes()+json.dumps(sorted((_index(j),[float(v) for v in x]) for j,x in joints.items())).encode()+(repr(tuple(air)).encode() if air else b'')).hexdigest()
+def known(spec,joints={},air=()):
     """What an earlier trial of this very car showed, from memory or disk, or None."""
-    key=_key(spec,joints)
+    key=_key(spec,joints,air)
     with _lock:
         if key in _known:return _known[key]
     try:data=json.loads((_KEEP/(key+'.json')).read_text(encoding='utf-8'))
@@ -179,39 +181,39 @@ def known(spec,joints={}):
     for k,v in data.items():setattr(skill,k,deep(v))
     with _lock:_known[key]=skill
     return skill
-def learn(spec,joints={}):
+def learn(spec,joints={},air=()):
     """Skid pads, a full stop and a run through the gears. Takes about a second, once per distinct car."""
-    old=known(spec,joints)
+    old=known(spec,joints,air)
     if old:return old
-    key=_key(spec,joints)
+    key=_key(spec,joints,air)
     skill=Skill();skill.lat=((0.,30.),);wide=ring(6000.);lat=[];turns=[];x=np.asarray(spec,float)
     turn=x[SPEC['final'].start]*30/math.pi/max(.2,float(x[SPEC['tyre_radius']][2]))
     skill.ratios=tuple(float(g)*turn for g in x[SPEC['ratio']][:1+int(x[SPEC['gears'].start])]);skill.redline=float(x[SPEC['limiter'].start]) or 8000.;skill.tc=float(x[SPEC['tc_on'].start])
     for radius in (35.,110.,400.):
-        best,under=_corner(spec,joints,skill,radius);lat.append(best);turns.append((best[0],clip(under,-.003,.012)))
+        best,under=_corner(spec,joints,air,skill,radius);lat.append(best);turns.append((best[0],clip(under,-.003,.012)))
         skill.under=((0.,clip(under,-.003,.012)*1.12),)           # the next pad starts from what this one showed
         if radius==110.:skill.peak=clip(skill.__dict__.pop('peak_seen',.12),.05,.25);skill.rear=clip(skill.__dict__.pop('rear_seen',.1),.04,.25)
     skill.under=tuple(sorted(turns))
     skill.lat=tuple(sorted((v,.985*a) for v,a in lat))
     # Press the pedal slowly from 160 km/h to feel how hard it bites, and where more does not help.
-    c=_Trial(spec,joints,wide,45.);feel=[(0.,0.)];part=[]
+    c=_Trial(spec,joints,wide,45.,air);feel=[(0.,0.)];part=[]
     for _ in range(20):c.go(_keep(c,1/6000,skill),.15,0)
     while c.t<4.4 and c.v>10:
         v=c.v;foot=min(1.,(c.t-.4)/3.5);c.go(_keep(c,1/6000,skill),0,foot);part.append((foot,(v-c.v)/.02))
         if len(part)==9:feel.append((sum(p for p,_ in part)/9,max(feel[-1][1]+.01,sum(d for _,d in part)/9)));part=[]
     skill.bite=tuple(feel);most=feel[-1][1]
     skill.pedal=clip(next((p for p,d in feel if d>=.96*most),1.),.2,1.)
-    c=_Trial(spec,joints,wide,78.);marks={}
+    c=_Trial(spec,joints,wide,78.,air);marks={}
     while c.v>8 and c.t<14:
         v=c.v;c.go(_keep(c,1/6000,skill),0,skill.pedal)
         for m in (15,45,72):
             if abs(v-m)<6:marks.setdefault(m,[]).append((v-c.v)/.02)
     skill.stop=tuple((float(m),max(.5,.95*sum(x)/len(x))) for m,x in sorted(marks.items())) or Skill.stop
-    c=_Trial(spec,joints,wide,12.);marks={}
+    c=_Trial(spec,joints,wide,12.,air);marks={}
     while c.t<22:
         v=c.v;c.go(_keep(c,1/6000,skill),1,0);marks.setdefault(round(v/10)*10,[]).append((c.v-v)/.02)
     skill.go=tuple((float(m),max(.05,sum(x)/len(x))) for m,x in sorted(marks.items()))
-    skill.trail,loose=_trail(spec,joints,skill)
+    skill.trail,loose=_trail(spec,joints,air,skill)
     # A car whose tail comes round in all but the gentlest of these trials leaves no time to catch it: its driver keeps some grip in hand. One that runs wide gives time.
     if loose:skill.lat=tuple((v,a*(1-NERVOUS)) for v,a in skill.lat)
     with _lock:
@@ -226,19 +228,19 @@ def _store(key,skill):
         files=sorted(_KEEP.glob('*.json'),key=lambda f:f.stat().st_mtime)
         for f in files[:-400]:f.unlink(missing_ok=True)
     except OSError:pass                          # the cache only saves time
-# What is left of the dry grip on slicks and on wet tyres, as the standard car shows it.
-USUAL=(((1.,)*6,(.99,.97,.94,.84,.75,.57),(.98,.94,.82,.60,.26,.10),(.97,.85,.59,.12,.10,.10),(.94,.74,.28,.10,.10,.10),(.90,.54,.10,.10,.10,.10),(.87,.40,.10,.10,.10,.10),(.87,.40,.10,.10,.10,.10)),
-       ((1.,)*6,(1.,)*6,(1.,)*6,(1.,1.,1.,1.,1.,1.),(.99,.98,.94,.86,.80,.65),(.96,.82,.52,.10,.10,.10),(.89,.48,.10,.10,.10,.10),(.86,.38,.10,.10,.10,.10)))
-def soak(spec,joints={}):
+# What is left of the dry grip on dry and on wet tyres, as the standard car shows it.
+USUAL=(((1.,1.,1.,1.,1.,1.),(.96,.95,.95,.95,.95,.95),(.86,.83,.83,.83,.83,.83),(.79,.75,.69,.68,.65,.65),(.76,.65,.54,.45,.36,.34),(.71,.48,.25,.18,.11,.10),(.66,.26,.10,.10,.10,.10),(.66,.26,.10,.10,.10,.10)),
+       ((1.,1.,1.,1.,1.,1.),(.96,.96,.96,.96,.95,.95),(.90,.88,.88,.86,.86,.86),(.85,.81,.77,.76,.72,.72),(.84,.78,.68,.65,.61,.57),(.82,.73,.60,.52,.44,.36),(.79,.62,.39,.32,.29,.25),(.75,.48,.18,.10,.10,.10)))
+def soak(spec,joints={},air=()):
     """What water does to this car: short jabs at the brake in water of several depths, at several speeds. Under a second, and only when it may rain."""
-    skill=learn(spec,joints)
+    skill=learn(spec,joints,air)
     if skill.wet:return skill
     road=ring(6000.)[:80];feet=(0.,1.) if spec[SPEC['abs_on'].start]>0 else (0.,.45,1.)
     def jab(v,depth):
         # The water's own drag stops the car too, but it does not steer it: take it off.
         best=roll=0.
         for foot in feet:
-            c=_Trial(spec,joints,road,v);c.water=depth/1000
+            c=_Trial(spec,joints,road,v,air);c.water=depth/1000
             for _ in range(6):c.go(_keep(c,1/6000,skill),.1,0)
             for n in range(20):
                 if n==9:a,t=c.v,c.t
@@ -256,7 +258,7 @@ def soak(spec,joints={}):
             most=min(rows[-1][j],row[-1] if row else 1.)
             row.append(most if most<=.1 else clip(min(jab(v,depth)/max(1.,dry[j]),most),.10,1.))
         rows.append(row)
-    skill.wet=tuple(map(tuple,rows));_store(_key(spec,joints),skill)
+    skill.wet=tuple(map(tuple,rows));_store(_key(spec,joints,air),skill)
     return skill
 _known={};_lock=threading.Lock();_KEEP=Path(__file__).resolve().parent/'.cache'/'drivers'
 # A new engine or a new way to learn makes old results useless.
@@ -347,6 +349,7 @@ HANDS=(dict(hold=(1.1,3.1),turning=.16,along=1.1,turn=.177,more=-.022,light=9.,n
        dict(hold=(.8,2.4),turning=.16,along=1.1,turn=.177,more=-.022,light=.8,notice=.12,loose=.5,answer=.2))
 #      1/s for the way to the line and for the course; s of steering against the turning and share along the slide, and what a big slide adds to both;
 #      lock past the self-steering, in front slip at the limit; rad of felt slide at which the driver knows that this is one, and how far the hands then let the wheel go; s in which the car follows the wheel
+COAST=.2           # throttle that about cancels the drag of the engine in a bend
 DARE=(.08,.03)     # the most speed by which a driver overlooks what a bend allows, on a dry and on a wet road. More than 0.08 costs cars: the rails are 3 m away
 FAST,NOTICE=38.,(.955,.975)       # m/s; share of the usual hold of the front and the rear tyres at which a driver feels that something is missing: the front varies more from bend to bend
 ROOM_IN=2.6        # metres to the inner edge that a slide needs to start
@@ -438,13 +441,14 @@ HUMAN=dict(react=.16,expect=.07,slow=.03,stress=.06,least=.12,lead=1.,          
 def judgement(station,seed):
     return random.Random(station*7919+seed).gauss(0,1)
 
+DEAF,TRY,REST,STARTED=.5,6.,4.,600.      # s until a driver has noticed that the engine is silent, s on the starter button and s between two tries, and rpm at which he lets go (estimates)
 class Driver:
     """One driver's plans and moment-to-moment state."""
     def __init__(self,skill,talent=1.,rain=0.):
         self.rain=rain                                          # share of the wheels with rain tyres
         self.skill,self.talent=copy(skill),talent               # its own copy: `damp` belongs to one car
         self.ways={};self.film=None;self.level=0.                            # grip on the wet road and the water depth it was planned for
-        self.plans={};self.feel=1.;self.seed=random.random()*1000;self.sliding=False;self.gear=self.held=0;self.since=0.;self.angle=0.;self.easing=self.resting=False;self.extra=None;self.aim=None
+        self.plans={};self.feel=1.;self.seed=random.random()*1000;self.sliding=False;self.clutch=0.;self.starter=False;self.dead=0.;self.gear=self.held=0;self.since=0.;self.angle=0.;self.easing=self.resting=False;self.extra=None;self.aim=None
         self.mode=self.old=None;self.mix=1.
     def worth(self,car):
         """Pace in the long run, to compare drivers: an attack does not count."""
@@ -469,13 +473,13 @@ class Driver:
         if wet is None or self.level<.05:effort*=1-.16*self.rain
         if wet is None:return plan(self.skill,effort,top)
         s=copy(self.skill);s.damp=s.lean=1.;return flood(s,effort*(HUMAN['care']+(DARING if mode=='Push' and self.ordered else 0.)),top,wet)
-    def expect(self,weather,spec,joints,wet=False):
+    def expect(self,weather,spec,joints,air=(),wet=False):
         """Plan for the water that stands on the road now. Runs beside the race: some 50 ms per mode, and seconds once for a car nobody has tried in the wet."""
         if not self.tried:
-            old=known(spec,joints);self.tried=bool(old and old.wet)
+            old=known(spec,joints,air);self.tried=bool(old and old.wet)
             if self.tried:self.skill.wet=old.wet
             elif not self.skill.wet:self.skill.wet=USUAL[wet]           # what any driver knows; the trial comes next
-            else:self.skill.wet=soak(spec,joints).wet;self.tried=True
+            else:self.skill.wet=soak(spec,joints,air).wet;self.tried=True
         level=self.level=weather.water;wet=film(self.skill,weather.path()) if level>.02 or weather.rain>.1 else None
         plans={m:self.think(m,wet) for m in {self.mode or 'Balanced','Balanced'}};self.film,self.plans,self.level=wet,plans,level;self.skill.wetroad=wet is not None
     def nerve(self):return .45*math.sin(self.seed)             # some gamble on the weather, some do not
@@ -570,6 +574,8 @@ class Driver:
         load=clip(1+car.v**2*CREST[i]/G,.4,1.2)
         used=max(abs(car.ay),car.v*car.v*abs(ARC[i]))/(s.corner(car.v)*self.feel*load*self.believe(car))
         spare=math.sqrt(max(.03,1-min(1,used)**2))
+        # In a bend that takes the grip the foot does not come off all the way: the drag of the engine would act on the rear tyres alone and bring the tail round.
+        if used>.6 and car.v<1.12*goal:gas=max(gas,COAST*min(1.,(used-.6)/.3))
         return min(gas,.12+spare),min(brake,s.press(s.brakes(car.v)*s.spare(car,ARC[i],goal,self.feel*load)),s.pedal)
     def hand(self,car,v):
         """The gear for a slide at speed v: spinning wheels must stay below the limiter. Held until the slide ends."""
@@ -624,13 +630,17 @@ class Driver:
         most=math.radians(h['fling' if self.sliding else 'hands'])/h['rack']*d;self.wheel=clip(wheel,self.wheel-most,self.wheel+most)
         self.gas=clip(gas,self.gas-h['up'][0]*d,self.gas+h['down'][0]*d);self.brake=clip(brake,self.brake-h['up'][1]*d,self.brake+h['down'][1]*d)
         return self.wheel,self.gas,self.brake
+    def restart(self,car):
+        """A finger on the starter once the engine stands: he hears it, presses until it runs by itself, and lets the battery rest between long tries. After three he knows that it is no use."""
+        self.dead=self.dead+self.step if car.rpm<STARTED else 0.
+        tries,since=divmod(self.dead-DEAF,TRY+REST);return 0<=tries<3 and since<TRY
     def think_ahead(self,car,goal,target,heading):
         """Steering, throttle and brake for one control step. `gear` is 0 while the gearbox shifts by itself."""
-        self.gear=0;self.aim=target
-        # The car goes round: off the throttle, on the brake and hands still, until it stands or points down the road again.
+        self.gear=0;self.clutch=0.;self.aim=target;self.starter=self.restart(car)
+        # The car goes round: off the throttle, on the brake and the clutch, so that the wheels cannot stop the engine, and hands still, until it stands or points down the road again.
         round_=car.speed>3 and car.car.gear>=0 and car.ahead<.45*abs(car.side)
         self.spun=car.speed>1.5 and (round_ or self.spun and not(abs(car.beta)<.2 and abs(car.rate)<.5 and car.ahead>0))
-        if self.spun:self.sliding=self.easing=False;self.extra=None;return 0.,0.,1.
+        if self.spun:self.sliding=self.easing=False;self.extra=None;self.clutch=1.;return 0.,0.,1.
         i=index(car.s);self.skill.lean=1.;self.skill.lean=tilt(i,car.y,self.skill.corner(car.v)/G);ahead=ARC[index(car.s+car.v*PREVIEW)] if heading is not None else BEND[index(car.s+car.v*PREVIEW)]
         ahead+=self.bow
         gas,brake=self.pedals(car,goal,i)

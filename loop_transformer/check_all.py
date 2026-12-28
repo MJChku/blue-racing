@@ -67,7 +67,7 @@ def checks(long, memory):
     yield 'room contracts', 1, 2, ['test_rooms.py','--section','lifecycle']
     yield 'host startup', 1, 5, ['test_rooms.py','--section','startup']
     yield 'engine acceptance', 3, 4, ['engine/test_engine.py','--jobs','3']
-    yield 'retired crash energy', 1, 3, ['test_rooms.py','--retired-contact']
+    yield 'retired crash energy', 4, 5, ['test_rooms.py','--retired-contact']
     yield 'native engine and laws',1,4,['engine/check_engine.py','--section','cpp','--short']
     yield 'native car checks',2,3,['engine/check_engine.py','--section','python','--short','--jobs','2']
     yield 'game driving',2,3,['engine/check_engine.py','--section','driving','--short','--jobs','2']
@@ -84,10 +84,13 @@ def checks(long, memory):
     yield 'play on this network', 1, 1, ['test_lan.py']
     yield 'a drive that was left', 1, 1, ['test_left.py']
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
-    for file in ('test_assembly','test_internals','test_careless','test_shells','test_garage_agent','test_human','test_damage','test_private_weights','test_seams'):
+    for file in ('test_assembly','test_internals','test_careless','test_hearing','test_bench','test_wear','test_shells','test_garage_agent','test_mechanic','test_jobs','test_human','test_damage','test_private_weights','test_seams','test_saved','test_shift'):
         yield file, 1, 1, [file+'.py']
+    yield 'moving parts', 3, 3, ['test_moving.py']
     yield 'explanations and experiments', 1, 2, ['test_learn.py']
     yield 'wind tunnel', 1, 2, ['test_tunnel.py','Balance','Joints','Sweeps','Agent']
+    yield 'air on closed shapes', 1, 2, ['test_air.py']
+    yield 'ground beside the road as drawn', 1, 2, ['test_land.py']
     yield 'air around the car', 2, 2, ['test_tunnel.py','Flow']
     yield 'air grid', 8, 6, ['test_tunnel.py','Grid']
     if shutil.which('node'):

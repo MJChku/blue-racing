@@ -48,7 +48,19 @@ def sweep(k,width,lock,up,offset=0.,steps=None):
         for z,c,R,bump in rows:
             if -.052-1e-9<=bump<=up:out.append(((tyre(width)+[offset,0,0])@R.T+c))
     return np.concatenate(out)
-if __name__=='__main__':
+def ends():
+    """Where the left wheels are between the ends of rack and damper, for tools/shop/moving.mjs: [front, rear], each a list of [what, centre, rotation]. The damper goes to
+    full droop and 15 mm into its bump stop."""
+    out=[]
+    for k in (0,2):
+        out.append([])
+        for turn in ((-36.7,-18,0,18,36.7) if k==0 else (0,)):
+            rows,info=poses(k,math.radians(turn)*.1185,np.linspace(-.075,.115,39))
+            for want in (-info['max'],-.02,0,.02,info['gap']+.015):r=min(rows,key=lambda r:abs(r[3]-want));out[-1].append([f'steering {turn:.0f} deg, damper {r[3]*1000:.0f} mm',r[1].tolist(),r[2].tolist()])
+    return out
+if __name__=='__main__' and sys.argv[1:]==['--ends']:
+    import json;print(json.dumps(ends()))
+elif __name__=='__main__':
     for k,n in ((0,'front'),(2,'rear')):
         for turn in ((0,12,36.7,-12,-36.7) if k==0 else (0,)):
             rows,info=poses(k,math.radians(turn)*.1185,np.linspace(-.075,.115,39))

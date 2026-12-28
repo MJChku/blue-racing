@@ -7,8 +7,8 @@ from garage import Garage
 from human import CAREFUL,HOLD,Pilot
 from test_garage_agent import Case,OWNER,OTHER
 import garage_agent
-from talk import take_back
 from assembly import Assembly
+from engine import SPEC
 from engine import FEEL,World,unpack
 HERE=Path(__file__).resolve().parent
 
@@ -23,6 +23,8 @@ class Seat:
             if time.monotonic()>end:raise TimeoutError
             time.sleep(.05)
         self.room.run='racing';self.clock=time.monotonic();self.hands=Driver(self.a.driver.skill,1.);self.hands.seed=1.;self.told=[];self.was=0.
+        # The delay of the built-in driver counts the .06 s in which a muscle takes up its force. Here the arms of the engine take that time themselves (arms::muscle in engine/hands.cpp).
+        slow=self.hands.delay;self.hands.delay=lambda car:slow(car)-.06
     def close(self):self.arena.shutdown() if hasattr(self.arena,'shutdown') else None;self.tmp.cleanup()
     def tick(self,silent=False,**d):
         self.room.wall=self.clock;self.clock+=.025;self.a.last=self.clock
@@ -100,17 +102,51 @@ class Wheel(unittest.TestCase):
     def test_arms_have_limits(self):
         f,_=self.rig(8,1.,.35);self.assertLess(math.degrees(f['wheel_speed']),700);self.assertGreater(math.degrees(f['wheel_speed']),150)
     def test_a_brake_that_pulls_is_felt_in_the_hands(self):
-        """The spare fluid line of one front brake is full of air: the car brakes on the other, and the wheel turns by itself."""
-        def pull(air):
-            car=Assembly();w=World();k=w.car_add({**car.spec(),'brake_air':air},0,0,50.)
+        """Grease on the pads of one front brake: the car brakes on the other, and the wheel turns by itself. Air in one line does not do that:
+        both front brakes hang on one circuit, so they lose their pressure together."""
+        def brake(greasy=1.,air=0.):
+            car=Assembly();s=dict(car.spec());mu=list(s['pad_mu']);n=len(mu)//4;mu[:n]=[x*greasy for x in mu[:n]];w=World();k=w.car_add({**s,'pad_mu':mu,'brake_air':[air,0.,0.,0.]},0,0,50.)
             for j,x in car.joints().items():w.car_joint(k,j,x)
-            w.world_step(.5);w.car_hands(k,(0.,0.,.5));w.car_feel(k);w.world_step(.8);return w.car_feel(k)[FEEL['wheel_angle']][0]
-        self.assertGreater(abs(pull([1.,0.,0.,0.])),5*abs(pull([0.]*4))+.01)
+            w.world_step(.5);w.car_hands(k,(0.,0.,.5));w.car_feel(k);v=w.car_state(k)['velocity'][2];w.world_step(.8);return abs(w.car_feel(k)[FEEL['wheel_angle']][0]),v-w.car_state(k)['velocity'][2]
+        still,slow=brake();self.assertGreater(brake(greasy=.2)[0],5*still+.01)
+        turned,soft=brake(air=1.);self.assertLess(turned,.01);self.assertLess(soft,.7*slow)
     def test_nothing_steers_for_the_person(self):
         """No answer to a slide, the edge of the road or a bend: only the push and the tyres."""
         body=(HERE/'engine'/'hands.cpp').read_text(encoding='utf-8');body=body[body.index('void Car::steer'):]
         for word in ('road','wake','slip','ratio)','body.','c['):self.assertNotIn(word,body)
         with self.assertRaises(ValueError):s=self.seat();s.arena.request(dict(op='road',key=s.key))
+    def test_the_clutch_is_a_foot(self):
+        """The computer of the gearbox opens the clutch before wheels that turn backwards drag the engine down; a foot does it as well. The foot takes its time."""
+        car=Assembly();low={}
+        for foot in(0.,1.):
+            w=World();k=w.car_add(car.spec(),0,0,-30.);low[foot]=9e9
+            for j,x in car.joints().items():w.car_joint(k,j,x)
+            w.car_clutch(k,foot)
+            for _ in range(100):w.car_input(k,(0.,0.,0.,2.));w.world_step(.02);low[foot]=min(low[foot],w.car_state(k)['rpm'])
+        self.assertGreater(low[0.],800);self.assertGreater(low[1.],900)
+        w=World();k=w.car_add(car.spec(),0,0,30.);w.world_step(1.);self.assertGreater(w.car_state(k)['clutch'],.95);w.car_clutch(k,1.)
+        w.world_step(.02);self.assertGreater(w.car_state(k)['clutch'],.95);w.world_step(.2);self.assertEqual(w.car_state(k)['clutch'],0.)
+        w.car_clutch(k,0.);w.world_step(.6);self.assertGreater(w.car_state(k)['clutch'],.95)
+        with self.assertRaises(ValueError):w.car_clutch(k,math.nan)
+        s=self.seat();s.drive(1);s.tick(clutch=1.,throttle=.3);self.assertEqual(s.a.clutch,1.);self.assertEqual(s.a.pilot.clutch,1.)
+        for _ in range(12):s.tick(clutch=1.,throttle=.3)
+        self.assertEqual(s.room.world.car_state(s.a.car)['clutch'],0.);s.tick(do='give');self.assertEqual(s.a.clutch,0.)
+    def test_a_stalled_engine_wants_the_starter(self):
+        """Nobody presses the button for the person: throttle alone leaves the car standing, a finger on the starter brings the engine back, and one that lets go too soon does not."""
+        s=self.seat();s.drive(1);w,k=s.room.world,s.a.car;rpm=lambda:w.car_state(k)['rpm'];whole=s.a.spec.copy();dry=whole.copy();dry[SPEC['limiter']]=0.;w.car_respec(k,dry)
+        for _ in range(400):
+            s.tick(brake=1.,clutch=1.)
+            if rpm()==0:break
+        self.assertEqual(rpm(),0.);w.car_respec(k,whole)
+        for _ in range(40):s.tick(throttle=1.)
+        self.assertEqual(rpm(),0.)
+        for _ in range(4):s.tick(starter=True)
+        self.assertGreater(rpm(),100);self.assertLess(rpm(),400)
+        for _ in range(40):s.tick()
+        self.assertEqual(rpm(),0.);n=0
+        while rpm()<700 and n<80:s.tick(starter=True);n+=1
+        self.assertTrue(12<n<50,n);s.drive(6);self.assertGreater(s.a.v,10)
+        with self.assertRaises(ValueError):s.a.pilot.hear(dict(starter=1),0.)
     def test_bad_messages_change_nothing(self):
         p=Pilot()
         for d in (dict(steer=float('nan')),dict(throttle=float('inf')),dict(gear=9),dict(gear=True),dict(tc=1),dict(do='jump'),dict(seq=1.5)):
@@ -252,24 +288,12 @@ class Words(Case):
         self.owner(op='write',text='a\x00b\x1bc');self.assertEqual(self.owner(op='talk')['messages'][-1]['text'],'abc')
     def test_the_conversation_of_another_garage_stays_closed(self):
         self.garage.request(dict(op='write',owner=OTHER,text='secret'));self.assertNotIn('secret',self.do('messages'))
-    def test_a_whole_job_can_be_undone(self):
-        self.owner(op='write',text='less push please');first=self.garage.car(OWNER).save()
-        self.put('wing_angle',5);self.put('arb_blade.fl',1);self.put('arb_blade.fr',1);self.off('gurney');job=self.owner(op='talk')['job'];self.assertEqual(len(job['changes']),3,job)
-        with self.assertRaises(ValueError):self.garage.request(dict(op='undo',owner=self.key))
-        self.owner(op='undo');now=self.garage.car(OWNER).save()
-        for k in ('parts','adjusters'):self.assertEqual(now[k],first[k])
-        for i,v in first['screws'].items():self.assertAlmostEqual(now['screws'][i][1],v[1],delta=1+.02*abs(v[1]))
-        with self.assertRaises(ValueError):self.owner(op='undo')
-        self.assertIn('undone the last job',self.do('messages'))
-    def test_undo_keeps_what_the_owner_did_since(self):
-        self.owner(op='write',text='go');self.put('wing_angle',5);self.put('arb_blade.fl',1)
-        car=self.garage.car(OWNER);car.set['wing_angle']=11;self.garage.save(OWNER,car)
-        self.owner(op='undo');car=self.garage.car(OWNER);self.assertEqual((car.set['wing_angle'],car.set['arb_blade.fl']),(11,4))
     def test_each_message_starts_a_new_job(self):
-        self.owner(op='write',text='one');self.put('wing_angle',5);self.owner(op='write',text='two');self.put('arb_blade.fl',1)
-        self.owner(op='undo');car=self.garage.car(OWNER);self.assertEqual((car.set['wing_angle'],car.set['arb_blade.fl']),(5,4))
-    def test_taking_back(self):
-        a=dict(parts={},screws={},adjusters=dict(x=1,y=1));b=dict(parts=dict(p=1),screws={},adjusters=dict(x=2,y=1,z=3));self.assertEqual(take_back(a,b,dict(b,wear=5)),dict(parts={},screws={},adjusters=dict(x=1,y=1),wear=5))
+        """The page shows what was done since the last message. Nobody undoes it with a button: what was done by hand is undone by hand."""
+        for text,ops in (('one',[dict(op='adjust',id='map_boost',value=.7)]),('two',[dict(op='adjust',id='pressure.fl',value=1.7)])):
+            self.owner(op='write',text=text);self.crew(*ops,who=self.key);self.assertEqual(len(self.owner(op='talk')['job']['changes']),len(ops))
+        for who in (OWNER,self.key):
+            with self.assertRaises(ValueError):self.garage.request(dict(op='undo',owner=who))
     def test_a_model_without_tools_is_told_apart(self):
         class Answer:
             def __init__(self,m):self.m=m
@@ -280,14 +304,14 @@ class Words(Case):
         self.assertIn('cannot work on the car',self.owner(op='talk')['messages'][-1]['text'])
     def test_a_model_with_tools_answers_the_owner(self):
         call=lambda name,**a:dict(role='assistant',content=None,tool_calls=[dict(id='1',function=dict(name=name,arguments=json.dumps(a)))]);say=lambda t:dict(role='assistant',content=t)
-        l=iter([call('look'),say('ready'),call('loosen',id='wing.l1',turns=.5),call('adjust',id='wing_angle',value=6),call('tighten',id='wing.l1',torque=20),say('I turned the wing down by 2 degrees.')])
+        l=iter([call('look'),say('ready'),call('hands',steps=[dict(do='adjust',id='pressure.fl',value=1.7)]),say('I let the front left tyre up to 1.7 bar.')])
         class Answer:
             def __enter__(self):import io;return io.StringIO(json.dumps(dict(choices=[dict(message=next(l))])))
             def __exit__(self,*_):return False
         from unittest import mock
         self.owner(op='write',text='too much drag')
         with mock.patch.object(garage_agent,'urlopen',lambda *a,**k:Answer()):garage_agent.talk(self.agent,'http://127.0.0.1:9/v1','m',rounds=1)
-        self.assertEqual(self.owner(op='talk')['messages'][-1]['text'],'I turned the wing down by 2 degrees.');self.assertEqual(self.garage.car(OWNER).set['wing_angle'],6)
+        self.assertEqual(self.owner(op='talk')['messages'][-1]['text'],'I let the front left tyre up to 1.7 bar.');self.assertEqual(self.garage.car(OWNER).set['pressure.fl'],1.7)
 
 class Page(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'),'needs Node.js')

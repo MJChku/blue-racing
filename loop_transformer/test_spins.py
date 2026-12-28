@@ -31,7 +31,7 @@ def alone(s=2600.,v=0.,mode='Push'):
     room=Room(True,None);room.log=lambda *_:None;c=Car('alone',2,owner='local');c.study();c.driver.seed=0.;room.cars.append(c);room.place(c);c.mode=mode;room.run='racing';room.t=20.
     room.world.car_remove(c.car);c.car=room.world.car_add(c.spec,s,arena.LINE[index(s)],v)
     for j,x in c.joints.items():room.world.car_joint(c.car,j,x)
-    c.refresh(room.world);return room,c
+    c.assembly.board(room.world,c.car);c.refresh(room.world);return room,c
 
 class Spins(unittest.TestCase):
     def test_physics_spins_the_car(self):
@@ -114,6 +114,23 @@ class Spins(unittest.TestCase):
                     if c.driver.spun:feet.append((c.gas,c.brake))
                 self.assertFalse(c.wrecked,c.note);self.assertGreater(c.v,25,f'still at {c.s:.0f} m, y {c.y:.1f}, {math.degrees(c.yaw):.0f} degrees, {c.back}');self.assertEqual(c.spins,1);self.assertEqual(len(told),1)
                 self.assertTrue(any(g==0 and b>.9 for g,b in feet))
+    def test_a_spin_does_not_stall_the_engine(self):
+        """Five spins that go backwards fast with the gear in. The clutch opens by itself before the wheels stop the crank, also for a driver who forgets the pedal."""
+        def stalls(foot):
+            n=0
+            for seed in(117,152,176,303,324):
+                random.seed(seed);room,c=alone(18800.,24.);spec=c.spec.copy();spec[SPEC['tc_on']]=0.;room.world.car_respec(c.car,spec);press=room.world.car_clutch
+                if not foot:room.world.car_clutch=lambda *_:None
+                for n_ in range(400):
+                    room.world.car_input(c.car,((.2 if n_<12 else -.24),1. if n_<60 else 0.,0. if n_<60 else 1.,2.));press(c.car,float(foot and c.turned>1.1));room.world.world_step(arena.TICK);c.refresh(room.world);room.slide(c)
+                    if c.turned>1.8:break
+                low=9e9
+                until=room.t+15
+                while room.t<until:room.step();low=min(low,room.world.car_state(c.car)['rpm'])
+                n+=low<50
+                if low<50:self.assertGreater(room.world.car_state(c.car)['rpm'],800,seed);self.assertGreater(c.v,5)
+            return n
+        self.assertEqual(stalls(True),0);self.assertEqual(stalls(False),0)
     def test_others_lift(self):
         """A car across the road: the one behind slows down in time and does not hit it."""
         room,a=alone(17000.,0.);b=Car('behind',3,owner='other');b.study();room.cars.append(b);room.place(b);room.world.car_remove(b.car);b.car=room.world.car_add(b.spec,16700.,arena.LINE[index(16700.)],50.)
@@ -125,6 +142,14 @@ class Spins(unittest.TestCase):
             hit+=[e for e in room.world.world_events() if e[1]>=0]
             if b.s<a.s:seen=min(seen,b.v)
         self.assertFalse(hit);self.assertLess(seen,42.);self.assertGreater(b.s,a.s,'the car behind never got past')
+    def test_only_the_jolt_ends_a_drive(self):
+        """Along the rail at 300 km/h: the body feels a hard jolt once, however many small pushes the rail gives after it. Hard braking alone is none."""
+        def most(s,v,controls,seconds):
+            room,a=alone(s,v);steer=room.decide;room.decide=lambda c,ghost=False:controls or (steer(c)[0],0.,1.);room.back_out=lambda c,dt:None;top=0.
+            for _ in range(round(seconds/arena.TICK)):room.step();top=max(top,a.knock)
+            return top
+        rail=most(2000.,85.,(-.5,0.,0.),4.);self.assertGreater(rail,arena.HURT);self.assertLess(rail,32.)
+        self.assertLess(most(17200.,60.,None,1.5),5.)
     def test_any_wreck_can_retire(self):
         """A car that others mark as wrecked retires with a reason and does not stop the room."""
         room,c=alone(2600.,0.);c.wrecked=True

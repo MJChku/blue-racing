@@ -29,11 +29,12 @@ aside=lambda x,y,z:-over(x,y,z)*.72-RAIL
 rail=lambda x,y,z:RAIL-np.abs(over(x,y,z))*.72
 roof_front=lambda x,y,z:z-(.300-.30*x*x)       # + on the windscreen
 roof_back=lambda x,y,z:-(z-(-.455+.25*x*x))    # + on the rear screen
-quarter=lambda x,y,z:-(z-(-.600+.55*(y-.90)))  # + on the dark quarter behind the side window
+quarter=lambda x,y,z:-(z-(-.468+.55*(y-.90)))  # + on the dark quarter behind the side window
 rail_end=lambda x,y,z:-(z+.500)                # + on the clamshell
 door_front=lambda x,y,z:z-(.945-.13*(y-.20))   # + on the front clamshell
 def door_back(x,y,z):                          # + on the rear clamshell
-    c=t.CREASE(z)-y;return -(z-(-.590+(t.lip(y,z)+.112+.590)*ease(.0,.060,c)))
+    c=t.CREASE(z)-y;swing=np.maximum(.885-np.abs(x),0)**2/2.75      # the edge follows the circle that it describes about the hinge
+    return -(z-(-.590+swing+(t.lip(y,z)+.112+.590)*ease(.0,.060,c)))
 nose_line=lambda x,y,z:np.where(z>1.45,y-(.352+.085*np.abs(x)**2.2),1.)       # bumper below, bonnet above
 disc=lambda y0,z0,r:lambda x,y,z:np.where(np.abs(x)>.82,r-np.hypot(y-y0,z-z0),-1.)
 flap=disc(.770,-1.13,.062)
@@ -57,7 +58,7 @@ def rear(x,y,z):return np.maximum(np.minimum(-C_(x,y,z),DB(x,y,z)),np.minimum(L_
 windscreen=rounded(rounded(C_,U_,.05),RF,.04)
 roof_=least(rounded(rounded(U_,neg(RF),.03),neg(RB),.03),lambda x,y,z:y-.7)
 back=rounded(rounded(C_,U_,.04),RB,.03)
-window=rounded(rounded(C_,A_,.03),neg(QU),.03)
+window=rounded(rounded(rounded(C_,A_,.03),neg(QU),.03),neg(DF),.02)      # it ends with the door: the triangle before it stands still, or the wing would hold the glass when the door comes off
 quarter_=rounded(rounded(C_,A_,.03),QU,.03)
 FRIT=lambda g,w=.045:lambda x,y,z:g(x,y,z)-w
 # name: (part, region, outer material, inner material or None, frit)
@@ -65,6 +66,7 @@ SKINS=[('front_clam',least(front,NL),'Paint 1','Paint 2',None),('front_clam',lea
   ('door.l',least(door_all,neg(HA)),'Paint 1','Interior 3',None),('door.l',HA,'Paint 1',None,None),
   ('rear_clam',least(rear,OUT,neg(FL)),'Paint 1','Paint 2',None),('rear_clam',FL,'Paint 1',None,None),
   ('tub',least(L_,C_,neg(RE)),'Paint 1','Interior 2',None),
+  ('tub',least(C_,A_,DF),'Paint 3','Interior 2',None),
   ('roof',roof_,'Paint 3','Interior 2',None),
   ('windscreen',windscreen,'Glass',None,(.038,)),('window.l',window,'Glass',None,(.022,)),('rear_window',quarter_,'Glass',None,(.022,)),('rear_window',back,'Glass',None,(.030,))]
 def cut_out(shell,region,f,fine=.0045):

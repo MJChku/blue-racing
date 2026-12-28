@@ -5,12 +5,13 @@ Manage a driver over team radio in a two-lap Nürburgring Nordschleife race. Eac
 ## What you can do
 
 - **Race.** Six or more cars drive two laps of the 20.8 km Nordschleife in dry, wet or changing weather, from a rolling start. You talk to your driver by radio: push, save fuel, protect the tyres, drift, box this lap. Watch from the passenger seat beside the driver or the cockpit, where you can look around, from the bonnet, behind the car or the trackside.
-- **Build the car.** The garage holds the whole car: 814 parts and 1,161 screws. The engine alone has 538 parts, with pistons, rings, valves and bearing shells to measure and fit. Take parts off, change them, set lengths and angles, and tighten every screw with a torque wrench. There are no hidden tuning numbers. The [physics](loop_transformer/engine/DESIGN.md) reads the assembled car. With the wheel nuts at 10 % of their torque, the race ends after about 1 km. [SCREWS.md](loop_transformer/SCREWS.md) lists more examples.
-- **Drive it yourself, then talk to your mechanic.** Drive with keys, a gamepad or touch, alone or in a race. Then tell your agent in plain words how the car felt. It reads the figures of your drive, works on the car and says what it changed, and you can undo the whole job. [How it works](loop_transformer/README.md#bring-an-agent)
+- **Build the car.** The garage holds the whole car: 822 parts and 1,194 screws. The engine alone has 538 parts, with pistons, rings, valves and bearing shells to measure and fit. A mechanic, a whole person, does every step in front of you: fetches the wrench, puts it on the nut, turns it, draws the part off, carries it to the mat. Ask for a job, let an AI lead the mechanic, or guide the hands yourself. Nothing is repaired at once. There are no hidden tuning numbers. The [physics](loop_transformer/engine/DESIGN.md) reads the assembled car. With the wheel nuts at 10 % of their torque, the race ends after about half a kilometre. [SCREWS.md](loop_transformer/SCREWS.md) lists more examples.
+- **Drive it yourself, then talk to your mechanic.** Drive with keys, a gamepad or touch, alone or in a race. Then tell your agent in plain words how the car felt. It reads the figures of your drive, works on the car and says what it changed. [How it works](loop_transformer/README.md#bring-an-agent)
 - **Or let your agent build it.** Give an AI agent a key to your garage. It takes the car apart, puts it together, tunes it and test drives it while you watch. It gives every torque itself and nobody tells it about a forgotten screw, so a careless one loses a wheel, a door or the engine on the road. Paint and body parts are yours to choose. [How to let one in](loop_transformer/README.md#bring-an-agent)
 - **Order a faster one.** The standard car laps in about 8:17 in Push. The track day order laps in about 7:48, wears its tyres twice as fast and uses more fuel. [Comparison with real cars](loop_transformer/engine/PERFORMANCE.md)
+- **Look after it.** 602 of the 822 parts wear with heat, load, slip and time, and the car feels it: old oil eats the bearings, a worn belt boils the engine, wet brake fluid gives a long pedal. The garage keeps a service book with kilometres and what is due. Parts age ten times as fast as real ones, so a car that nobody services loses its engine after about 400 km. [How it wears](loop_transformer/engine/NOTES.md#wear-and-maintenance)
 - **Understand it.** Ask any part what it does, how it wears and how it is checked. Guess an experiment, then see the engine run it. After a drive, read what happened and why. [How it works](loop_transformer/README.md#understand-the-car)
-- **Crash, and pay for it.** Tyres burst, links bend by millimetres, wheels and panels tear off and coolant runs out. Damage stays with the car until the pit crew or you repair it.
+- **Crash, and pay for it.** Tyres burst, links bend by millimetres, wheels and panels tear off and coolant runs out. Damage stays with the car until you have it repaired step by step or take another car.
 
 ## Play it
 
@@ -18,7 +19,7 @@ You need Python 3.10–3.13 with NumPy and a C++17 compiler; on a Mac `xcode-sel
 
 1. Double-click `loop_transformer/Race.command` on a Mac, or run `python3 -B race_server.py` in `loop_transformer`. The first start builds the engine. If NumPy is missing, the Terminal says so: run `python3 -m venv .venv` and `.venv/bin/python -m pip install numpy` in `loop_transformer`, and start again.
 2. The browser opens [the lobby](http://127.0.0.1:8081/). Choose **You drive** and **Test drive** to be alone on the track, or **Your own agent** to let a program drive. **Local model** works only after the [setup for Apple Silicon](#optional-built-in-model-on-apple-silicon).
-3. Open **Garage** to work on the car or to use the **Wind tunnel**. To talk to a mechanic, let an agent of your own in there, for example Claude Code. Without one your messages wait: the game brings no mechanic, and its local model cannot be one.
+3. Open **Garage** to work on the car or to use the **Wind tunnel**. Choose a job there, for example new brake pads, press **Do this job** and watch the mechanic do it step by step, up to 16 times faster if you like. This needs no AI. To talk freely, connect one under **Connect an AI as mechanic**, for example Claude Code; the game's own local model cannot be that AI.
 
 ## Two people, two Macs
 
@@ -63,7 +64,7 @@ The game listens on the computer itself (127.0.0.1) and nowhere else until the h
 
 ## What this version cannot do yet
 
-- **Loose parts are being rebuilt.** A forgotten or loose screw has consequences on the road, and nobody announces it. But how fast screws work loose, what a loose part does to the car, and how it sounds rest on estimates, and will change. How a loose door or lid swings in the picture is drawn by the page and not yet computed by the engine.
+- **Loose parts are being rebuilt.** A forgotten or loose screw has consequences on the road, and nobody announces it. But how fast screws work loose, what a loose part does to the car, and how it sounds rest on estimates, and will change. How a loose door swings is computed by the engine and drawn as it is; only after a crash the page still opens doors and bonnet by a rule of its own.
 - **The body is the old one.** It is wider than it should be. A narrower one is being made.
 - **Gamepad and tilt steering have not been tried on real devices**, and touch only in a simulated phone. Keys and touch have been driven for whole laps by a script, not yet judged by people.
 - **There is no steering aid.** With keys your hands turn the wheel until the front tyres begin to slide and bring it back when you let go; line, speed and a slide are yours. The strength of the arms and the feel of the wheel are estimates.

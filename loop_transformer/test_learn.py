@@ -65,7 +65,7 @@ class Trials(unittest.TestCase):
     def test_the_gap(self):
         r,a,b=self.go('distance','100');self.assertTrue(a['hit'] and not b['hit']);self.assertEqual(r['answer'],1);self.assertAlmostEqual(b['left_m'],b['gap_m']-b['react_m'],delta=2.5)      # equal brakes: only the reaction counts
     def test_wheel_nuts(self):
-        r,a,b=self.go('nuts','10');self.assertFalse(a['lost']);self.assertTrue(b['lost']);self.assertLess(b['slack_m'],b['lost_m']);self.assertGreater(a['clamp_end'],99);self.assertAlmostEqual(b['clamp_kn']/a['clamp_kn'],.1,delta=.01)
+        r,a,b=self.go('nuts','5');self.assertFalse(a['lost']);self.assertTrue(b['lost']);self.assertLess(b['slack_m'],b['lost_m']);self.assertGreater(a['clamp_end'],99);self.assertAlmostEqual(b['clamp_kn']/a['clamp_kn'],.05,delta=.01)
         r,a,b=self.go('nuts','50');self.assertFalse(b['lost']);self.assertEqual(r['answer'],0)
     def test_water_and_grooves(self):
         _,dry,wet=self.go('rain','1');self.assertGreater(wet['metres'],1.2*dry['metres']);_,bald,cut=self.go('grooves','100');self.assertGreater(bald['metres'],1.1*cut['metres'])

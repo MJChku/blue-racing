@@ -61,15 +61,15 @@ export async function createShop(renderer,scene,{fine=true,data=null,light=true}
  for(const p of wanted){p.i=b.addInstance(ids.get(p.g));p.near=true}
  for(const p of shop.pieces){if(p.home?.on==='floor'&&p.parts.length){const g=p.parts[0].g;g.computeBoundingBox();const {min,max}=g.boundingBox,c=min.clone().add(max).multiplyScalar(.5).applyMatrix4(pose(p.home.at,p.home.turn)),q=p.dark=touch();q.material.opacity=.75;q.position.set(c.x,.003,c.z);q.rotation.y=2*Math.atan2(p.home.turn[2],p.home.turn[0]);q.scale.set((max.x-min.x)*1.35,1,(max.z-min.z)*1.35);root.add(q)}
   if(p.home)p.rest();if(!p.shown)p.show(false)}
- // Who comes nearer than 1.6 m sees every number on a tool; from 2.6 m and from 4 m it needs still fewer corners, and as a shadow the fewest. Bowls and pans of thin sheet stay as they are. Only what the lamp reaches throws a shadow.
+ // Who comes nearer than 1.6 m sees every number on a tool; from 2.6, 4 and 5.5 m it needs still fewer corners, and as a shadow the fewest. Bowls and pans of thin sheet stay as they are. Only what the lamp reaches throws a shadow.
  const plainer=new Map(),sheets=new Set(wanted.filter(p=>p.thin).map(p=>p.g));let lamp=null
- shop.ready=Promise.all([...new Set(wanted.map(p=>p.g))].map(g=>{const q=rough.get(g)||g;return ask(q,[.001,.0025],.94,.004).then(l=>[q,sheets.has(g)?[null,null,l[2]]:l])})).then(l=>{
+ shop.ready=Promise.all([...new Set(wanted.map(p=>p.g))].map(g=>{const q=rough.get(g)||g;return ask(q,[.001,.0025,.005],.94,.006).then(l=>[q,sheets.has(g)?[null,null,null,l[3]]:l])})).then(l=>{
   const made=l.map(([g,l])=>{let n=g.index.count;return [g,l.map(I=>I?.length&&I.length<n*.8?(n=I.length,cut(g,I)):null)]}).filter(([,l])=>l.some(Boolean)),all=made.flatMap(([,l])=>l.filter(Boolean));if(!all.length)return
   b.setGeometrySize(nv+all.reduce((n,q)=>n+q.attributes.position.count,0),ni+all.reduce((n,q)=>n+q.index.count,0));for(const [g,l] of made){let last=ids.get(g);plainer.set(g,l.map(q=>last=q?b.addGeometry(q):last))}shop.dirty=true})
  {const at=V(),eye=V(),m=m4(),frustum=new T.Frustum(),ball=new T.Sphere(),list=[],mid=new Map();for(const g of ids.keys()){g.computeBoundingSphere();mid.set(g,g.boundingSphere)}
   b.onBeforeRender=(r,sc,camera)=>{const shade=!sc;list.length=0;eye.setFromMatrixPosition(camera.matrixWorld);frustum.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
    for(const p of wanted){if(!b.getVisibleAt(p.i))continue;ball.copy(mid.get(p.g)).applyMatrix4(b.getMatrixAt(p.i,m));if(!frustum.intersectsSphere(ball)||shade&&lamp&&!lamp(ball))continue
-    const g=rough.get(p.g)||p.g,d=ball.center.distanceTo(eye);if(!shade)p.near=d<(p.near?1.75:1.6);const far=plainer.get(g);list.push(p.i,far&&(shade||d>2.6)?far[shade?2:d>4?1:0]:ids.get(shade||!p.near?g:p.g))}
+    const g=rough.get(p.g)||p.g,d=ball.center.distanceTo(eye);if(!shade)p.near=d<(p.near?1.75:1.6);const far=plainer.get(g);list.push(p.i,far&&(shade||d>2.6)?far[shade?3:d>5.5?2:d>4?1:0]:ids.get(shade||!p.near?g:p.g))}
    fill(b,list)}}
  // The lamp that throws shadows: what stands still throws one in a plain shape, and only with the faces that light meets from behind; the rest of the room throws none.
  shop.shade=async light=>{const from=light.position.clone(),axis=light.target.position.clone().sub(from).normalize(),wide=Math.cos(light.angle),v=V();lamp=s=>{v.copy(s.center).sub(from);const h=v.length(),a=Math.asin(Math.min(1,s.radius/h));return Math.acos(Math.min(1,v.dot(axis)/h))-a<light.angle}

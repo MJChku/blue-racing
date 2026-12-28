@@ -172,12 +172,12 @@ const MOTOR=/^(block|head|cam_cover|sump|intake_manifold|plenum|header|turbo)$/ 
 // What is bolted to the engine and leaves with it when the bay is open to view.
 const BOLTED=/^(cam_sprocket|coil|injector|fuel_rail|timing|alternator|starter|oil_filter|turbo_oil|wastegate|throttle_body|blow_off)/
 const ROUND=/^(rim|tyre|disc|bell)$/,HELD=/^(caliper|pad_outer|pad_inner)$/,HUB=/^(upright|hub|bearing|brake_hose|wheel_sensor|brake_duct)$/
-const INNER=/^(piston|con_rod|crankshaft|main_cap|gear|input_shaft|output_shaft|shift_forks|diff|diff_plates|diff_carrier|crown_wheel|clutch|flywheel|valve|valve_seat|valve_seal|spring_seat|valve_spring|retainer|keeper|shim|tappet|cam_cap_intake|cam_cap_exhaust|head_bolts|cam_intake|cam_exhaust|head_gasket|plug|oil_pump|speaker|insulation|headliner|gear_oil_type|driver_seat|harness|infotainment|airbags|door_beam|window_lift|cam_cover_gasket|chain_guide|chain_tensioner|core_plug|crank_seal|drain_washer|engine_oil_type|head_dowel|header_gasket|intake_gasket|main_shell|oil_jet|oil_pickup|oil_plug|pin_clip|ring_oil|ring_second|ring_top|rod_cap|rod_shell|sump_gasket|thrust_washer|timing_cover_gasket|water_pump_gasket|wrist_pin)$/
+const INNER=/^(piston|con_rod|crankshaft|main_cap|gear|input_shaft|output_shaft|shift_forks|diff|diff_plates|diff_carrier|crown_wheel|clutch|flywheel|valve|valve_seat|valve_seal|spring_seat|valve_spring|retainer|keeper|shim|tappet|cam_cap_intake|cam_cap_exhaust|head_bolts|cam_intake|cam_exhaust|head_gasket|plug|oil_pump|speaker|insulation|headliner|gear_oil_type|driver_seat|harness|infotainment|airbags|door_beam|door_strap|door_latch|window_lift|cam_cover_gasket|chain_guide|chain_tensioner|core_plug|crank_seal|drain_washer|engine_oil_type|head_dowel|header_gasket|intake_gasket|main_shell|oil_jet|oil_pickup|oil_plug|pin_clip|ring_oil|ring_second|ring_top|rod_cap|rod_shell|sump_gasket|thrust_washer|timing_cover_gasket|water_pump_gasket|wrist_pin)$/
 export const CORNERS=['fl','fr','rl','rr']
 export class Showroom{
  constructor(book,kits){
   // The node #dummy only pretends to be machinery and makes way for the real parts.
-  this.kits=kits;this.drawn=new Set(kits[0]?[...kits[0].body.flatMap(p=>[...p.g.userData.ranges.keys()]),...kits[0].shells.keys()]:[]);this.parts=new Map((book?.parts||[]).map(p=>[p.id,p]));this.joined=book?.joined||{};this.cache=new Map();learnWings(book)
+  this.kits=kits;this.drawn=new Set(kits[0]?[...kits[0].body.flatMap(p=>[...p.g.userData.ranges.keys()]),...kits[0].shells.keys()]:[]);this.parts=new Map((book?.parts||[]).map(p=>[p.id,p]));this.joined=book?.joined||{};this.fittings=book?.fittings||[];this.cache=new Map();learnWings(book)
   this.users=new Map();for(const p of this.parts.values())for(const n of p.needs||[]){if(!this.users.has(n))this.users.set(n,[]);this.users.get(n).push(p.id)}
  }
  // Builds the shapes under the panels a little at a time while nothing else is going on, so that a panel can come off without a pause.
@@ -233,6 +233,8 @@ export class Showroom{
   for(const [i,[,amount]] of list)for(const [s,c] of g.userData.ranges.get(i))for(let k=s;k<s+c;k++)h[I[k]]=.55*amount
   own.setAttribute('harm',new T.BufferAttribute(h,1));return own
  }
+ // Hinge leaves and strikers, bolted to the shell and seen once a door stands open.
+ fitted(look){const all=this.fittings.filter(f=>!look.off.includes(f.id.split(':')[0]));return all.length?[{m:PARTS,rigid:true,g:this.keep('fitted'+all.length+all[0].id,()=>weld(this.placed(all.map(f=>[f,{mesh:f.mesh,move:V(),turn:0}]),true)))}]:[]}
  outside(look,near){return this.shaped(look,near,k=>OUTSIDE.test(k))}
  // What an open car shows: everything in the nose once the front clamshell is off, and the engine bay without the rear one.
  inside(side,look){

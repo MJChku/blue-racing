@@ -48,7 +48,7 @@ class Seams(unittest.TestCase):
 
     def test_flat_spot_follows_its_tyre(self):
         owner='d'*40
-        self.app.garage.request(dict(owner=owner,op='adjust',id='map_abs',value=0))
+        self.app.garage.request(dict(owner=owner,op='adjust',id='map_abs',value=0),crew=('adjust','service','measure'))
         home=self.send('host',owner=owner,external=True)
         room=self.app.rooms[home['room']];car=room.cars[0]
         # Brake the assembled rolling car on a level plate until both front tyres lock.
@@ -74,7 +74,7 @@ class Seams(unittest.TestCase):
         garage=self.app.garage
         reply=garage.request(dict(owner=owner,ops=[
             dict(op='adjust',id='fuel',value=43),
-            dict(op='service',scope=[],variants={'tyre.fl':'soft'},adjusters={'fuel':'invalid'})]))
+            dict(op='service',scope=[],variants={'tyre.fl':'soft'},adjusters={'fuel':'invalid'})]),crew=('adjust','service','measure'))
         self.assertEqual(reply['done'],1)
         self.assertIn('error',reply)
         parked=arena.Garage(self.root/'garage').car(owner)
@@ -182,7 +182,7 @@ class Seams(unittest.TestCase):
                 room.world.car_remove(a.car)
                 a.car=room.world.car_add(a.spec,a.box_s,arena.pit.SIDE,0.)
                 for j,x in a.joints.items():room.world.car_joint(a.car,j,x)
-                a.refresh(room.world)
+                a.assembly.board(room.world,a.car);a.refresh(room.world)
                 room.call(a,arena.pit.check(dict(tyres=False,repair=False,fuel=1)))
                 a.stop['state']='in';room.service(a,arena.TICK)
                 self.assertEqual(a.stop['state'],'work')
@@ -206,7 +206,7 @@ class Seams(unittest.TestCase):
         self.assertEqual(waiting['car']['laps_done'],[])
         with self.assertRaisesRegex(ValueError,'previous race'):
             self.send('action',key=host['agent'],seq=42,race=host['race'],pace=0.)
-        self.send('garage',key=host['agent'],do=dict(op='service',scope='all'))
+        self.app.garage.request(dict(owner=host['owner'],op='service',scope='all'),crew=('service',))
         again=self.send('start',key=host['manager'])
         self.assertEqual(len(again['grid']),6)
         self.assertEqual(again['car']['id'],host['car']['id'])

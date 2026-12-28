@@ -40,7 +40,7 @@ Road Track::at(double s)const{
  if(!n){r.p.z=s;return r;}
  double u=s*.25;if(u<0 || u>=n){u=std::fmod(u,n);if(u<0)u+=n;}
  int i=int(u);if(i==n)i=0;double t=u-std::floor(u);
- const auto& a=stations[i];r.profile=a.changing?this:nullptr;r.index=i;r.frac=t;r.ground_rise=a.ground_rise;const auto& b=stations[(i+1)%n];
+ const auto& a=stations[i];r.profile=a.changing?this:nullptr;r.wild=land?this:nullptr;r.index=i;r.frac=t;r.ground_rise=a.ground_rise;const auto& b=stations[(i+1)%n];
  r.p=a.p+(a.h1+(a.h2+a.h3*t)*t)*t;r.ahead=unit(a.t*(1-t)+b.t*t);
  if(course){r.course=true;r.line=a.line+t*(b.line-a.line);r.bank=a.bank+t*(b.bank-a.bank);
   r.bank_grade=(b.bank-a.bank)/a.d;r.kerb=std::abs(a.bend)>=.0075;}
@@ -100,7 +100,31 @@ static double camber_height(const Road& r,double advance,double right){
  double crossfall=r.bank+advance*r.bank_grade;if(crossfall==0)return 0;
  bool slab;return std::abs(crossfall)*bank_arm(r,advance,crossfall,right,slab);
 }
+// How far behind its rail a place beside the road lies; less than 0 in front of it.
+static double behind_rail(const Road& r,double along,double right){const int k=right>0;return std::abs(right)-r.rail[k]-along*r.rail_grade[k];}
+// From 1.2 m behind the rail on the ground is that of the land; over the half metre before it the verge goes over into it.
+static constexpr double wild_from=.7,wild_full=1.2;
+static double lie(const Road& r,V p,double past,int& surface);
+// Height of the ground on or beside this road, without the fine roughness.
+static double lay(const Road& r,V p,int& surface){
+ const V d=p-r.p;const double u=dot(d,r.ahead),right=-dot(d,r.left);
+ if(const double past=behind_rail(r,u,right);past>wild_from)return lie(r,p,past,surface);
+ surface=std::abs(right)<=r.half+u*r.half_grade?0:2;return bed(r,p);
+}
+static double lie(const Road& r,V p,double past,int& surface){
+ const Land& land=*r.wild->land;
+ // Another part of the road, or the far side of the same bend.
+ if(past>wild_from)if(const int k=land.road(p.x,p.z);k>=0){const int n=int(r.wild->stations.size()),apart=std::abs(k-r.index)%n;
+  if(std::min(apart,n-apart)>6){Road o=r.wild->project(p,4.*k);const double other=behind_rail(o,dot(p-o.p,o.ahead),o.y);
+   if(other<past && other<wild_full){if(other<=wild_from){o.wild=nullptr;return lay(o,p,surface);}
+    o.wild=nullptr;const double t=(other-wild_from)/(wild_full-wild_from),w=t*t*(3-2*t);surface=land.forest(p.x,p.z) && w>.9?3:2;return (1-w)*bed(o,p)+w*land.height(p.x,p.z);}}}
+ const double t=std::min(1.,(past-wild_from)/(wild_full-wild_from)),w=t*t*(3-2*t);surface=w>.9 && land.forest(p.x,p.z)?3:2;
+ const double h=land.height(p.x,p.z);if(w>=1)return h;
+ Road o=r;o.wild=nullptr;return (1-w)*bed(o,p)+w*h;
+}
 V surface_normal(const Road& r,V point){
+ if(r.wild)if(const V d=point-r.p;behind_rail(r,dot(d,r.ahead),-dot(d,r.left))>wild_from){
+  constexpr double e=.1;int s;const double x=lay(r,point+V{e,0,0},s)-lay(r,point-V{e,0,0},s),z=lay(r,point+V{0,0,e},s)-lay(r,point-V{0,0,e},s);return unit(V{-x,2*e,-z});}
  if(!r.profile && !r.course)return r.normal;
  double along=dot(point-r.p,r.ahead),slope=r.slope,ny=r.normal.y,across=0;
  if(r.profile){double t;const auto& seg=profile_segment(r,along,t);slope=seg.slope;ny=seg.normal_y;}
@@ -138,7 +162,9 @@ double terrain(const Road& r,V p,int& surface,bool flat){
    return height+kerb_profile(off-half,k)-.003*joint;
   }
   if(off<=half){surface=0;height+=.035*(1-off*off/(half*half));}
-  else {surface=2;double k;return height+verge_height(r,off-half,k)+.006*roughness_sine(s*1.8+off);}
+  else {
+   if(r.wild)if(const double past=behind_rail(r,u,right);past>wild_from)return lie(r,p,past,surface)+.006*roughness_sine(s*1.8+off);
+   surface=2;double k;return height+verge_height(r,off-half,k)+.006*roughness_sine(s*1.8+off);}
  }else surface=off<=half?0:(off<half+.9 && std::abs(r.bend)>.0075?1:2);
  if(surface==1)return height+.024*(1-std::cos(2*pi*s/.82));
  if(surface==2)return height-.024+.006*roughness_sine(s*1.8+off);
@@ -149,6 +175,7 @@ double bed(const Road& r,V p){
  V delta=p-r.p;const double u=dot(delta,r.ahead),right=-dot(delta,r.left);
  double height=r.profile?profile_height(r,u):r.p.y+u*r.slope;
  if(!r.course)return height;
+ if(r.wild)if(const double past=behind_rail(r,u,right);past>wild_from){int s;return lie(r,p,past,s);}
  height+=camber_height(r,u,right);
  const double off=std::abs(right),half=r.half+u*r.half_grade,past=off-half;
  if(r.kerb && past>=edges[0] && past<edges[3]){double k;return height+kerb_profile(past,k);}

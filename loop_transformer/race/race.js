@@ -81,7 +81,7 @@ let sliding=false,late=false,slow=[]
 function facts(s){
  const angle=Math.abs(s.drift||0)*180/Math.PI;sliding=s.go>(sliding?3:8)&&angle>(sliding?6:9)
  note('drift',sliding&&(angle>90?'Spin':'Drift '+Math.round(angle)+'°'))
- const stop=car.stop;note('pit',stop&&(stop.state==='work'?'In the box '+Math.ceil(stop.left)+' s':stop.state==='in'?'Slowing for the box':'Box this lap'))
+ const stop=car.stop;note('pit',stop&&(stop.state==='work'?'In the box '+Math.ceil(stop.left)+' s, shown simplified':stop.state==='in'?'Slowing for the box':'Box this lap'))
  // A person at the wheel gets what sensors of a real car say. Damage they hear, feel and see.
  const watched=!car.pilot
  note('engine',watched&&s.engine_health<.97&&'Engine health '+Math.round(s.engine_health*100)+'%',s.engine_health<.6)
@@ -300,7 +300,7 @@ import('./learn.js').then(m=>m.attach(d=>post('/garage',{owner:pilot(),...d}),op
  openMenu(true);const who=document.querySelector('[name=who][value=person]');if(!who.checked)who.click();$('test').scrollIntoView({block:'center'});$('test').focus()}))
 // Why the car cannot start, or what the last race did to it, with two ways to put it right.
 let carePart=null
-function showCare(why,part){carePart=part;text('careText',why);$('careWork').replaceChildren();$('care').hidden=false;$('careOpen').parentElement.hidden=false}
+function showCare(why,part){carePart=part;$('careFix').hidden=false;text('careText',why);$('care').hidden=false;$('careOpen').parentElement.hidden=false}
 function endCare(){$('care').hidden=true;if(car)sessionStorage.setItem('careDone',raceId())}
 const raceId=()=>key+':'+state?.race
 async function refused(e){
@@ -308,13 +308,12 @@ async function refused(e){
  if(!part){const {inspect}=await post('/garage',{owner:pilot(),op:'inspect'}).catch(()=>({}));carePart=inspect?.problems?.find(x=>x.part)?.part}
 }
 $('careOpen').onclick=()=>openGarage(carePart)
+// Another car as delivered. It costs everything that was built on this one, so it is asked twice.
 $('careFix').onclick=async()=>{
- const b=$('careFix');b.disabled=$('careOpen').disabled=true;b.textContent='Repairing'
- try{
-  const r=await post('/garage',{owner:pilot(),op:'service',scope:'all',inspect:true}),{workList}=await import('./garage.js'),ready=r.inspect?.ready!==false
-  text('careText',ready?'The car is repaired and ready to race.':'The workshop is finished, but the car still cannot start: '+r.inspect.problems[0].text);$('careOpen').parentElement.hidden=ready
-  showOwn();if(r.work?.length)$('careWork').replaceChildren(workList(r));text('garageNote',ready?'Ready to race':'Repairs needed to start');if(car)sessionStorage.setItem('careDone',raceId())
- }catch(e){text('careText',$('careText').textContent+' The crew couldn’t finish the repair. '+e.message)}finally{b.disabled=$('careOpen').disabled=false;b.textContent='Let the crew repair it'}
+ const b=$('careFix');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='This one is taken away then. Order?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Order another car'},5000);return}
+ delete b.dataset.sure;b.disabled=$('careOpen').disabled=true
+ try{await post('/garage',{owner:pilot(),op:'order',id:'car'});text('careText','Another car is ordered. It comes to your garage by the clock there, and the van takes this one away. Under Car and builds the garage lets that time pass.');b.hidden=true;if(car)sessionStorage.setItem('careDone',raceId())}
+ catch(e){text('careText',$('careText').textContent+' No car was ordered. '+e.message)}finally{b.disabled=$('careOpen').disabled=false;b.textContent='Order another car'}
 }
 async function enter(op){
  text('error','');const alone=op==='test';if(alone)op='practice';const oldKey=key,person=chosen()==='person',external=chosen()==='external',b=$(alone?'test':'practice'),label=b.textContent,inner=[...b.childNodes]
@@ -530,6 +529,9 @@ function moment(clock,from=history){
   if(to.gone&&id!==car.id)continue            // a car that has retired stands there, and can be hit, until the marshals have cleared it
   const was=A.cars.get(id)||to,o={...to}
   for(const k of ['s','y','v','steering','roll','pitch'])o[k]=mix(was[k],to[k],t)
+  // The hands know a little before the picture what the gearbox was asked for.
+  o.clock=clock;const soon=from.at(-1);if(soon.clock-clock<.35){const n=soon.cars.get(id);if(n){o.shift=n.shift;o.due=n.due}}
+  if(id===car.id)o.pulls=human?.running&&car.pilot?.by==='you'?[...human.pulls]:null
   o.yaw=turn(was.yaw,to.yaw,t);if(id===car.id)o.rpm=mix(was.rpm,to.rpm,t);between(o,was,to,t,B.clock-A.clock)
   list.push(o)
  }

@@ -147,8 +147,8 @@ static void rail_stretch(Spec spec,const double joints[][6]){
  check(state.rail_work_j[0]>=0,"unstrained rail cannot pay for permanent roof crush");
 }
 static void rail_bracket_balance(const Spec& s,const double joints[][6],double kmh){
- // Read instantaneous signed reactions at the finest metal-contact step.
- double h=World::impact_step,angle=25*rad;std::vector<double> track(5000);
+ // Read instantaneous signed reactions at a quarter of the step of metal contact.
+ double h=World::contact_step/4,angle=25*rad;std::vector<double> track(5000);
  for(int i=0;i<1000;i++){double d=i*4.,b=std::max(0.,d-400.);
   track[5*i]=std::min(d,400.)+b*std::cos(angle);track[5*i+1]=b*std::sin(angle);}
  World w;w.clock.step=h;w.track=std::make_shared<Track>(track.data(),1000);

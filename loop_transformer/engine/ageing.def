@@ -1,0 +1,21 @@
+/* What driving has put the parts through since the car came into the world: X(name, count). The sums only grow. Laws: physics/ageing.hpp, sums: ageing.cpp. */
+X(run_time,1) X(distance,1) X(crank_turns,1) /* s with the engine turning; m; turns */
+X(oil_heat,1) /* s at 110 C that age the oil as much (Arrhenius, 90 kJ/mol) */
+X(coolant_heat,1) /* s at 95 C, the same, for hoses, seals and the coolant itself */
+X(exhaust_heat,1) /* s at 1100 C, 200 kJ/mol; the exhaust gas of this engine model runs hot */
+X(ring_work,1) /* Pa m: mean gas pressure on the rings times the way of the pistons */
+X(rod_cycles,1) /* turns at 8500 rpm that tire what goes up and down as much */
+X(pressure_cycles,1) /* power strokes at 100 bar that tire what holds the gas as much */
+X(fuel_used,1) X(air_used,1) /* kg */
+X(turbo_slide,1) /* m of slide in the bearings of a turbocharger */
+X(clutch_work,1) /* J, counted higher when the plate is hot */ X(clutch_temp,1) X(clutch_peak,1) /* C */
+X(gear_load,7) /* turns of the input shaft at 600 N m, by gear */ X(shift_work,7) /* J that engaging this gear had to take up */
+X(final_load,1) /* turns of an axle shaft at 3000 N m for both */ X(diff_work,1) /* J */ X(shaft_load,2) /* turns at 1500 N m */
+X(bearing_load,4) X(hub_load,4) /* turns at 5 kN, as a ball bearing and as steel in bending feel them */
+X(joint_work,20) /* J: force times slide in the ends of each link */
+X(damper_work,4) X(damper_slide,4) /* J, m */ X(spring_load,4) /* s at 4 kN, as creep feels them */
+X(rack_work,1) /* J */ X(mount_load,1) /* s at 500 N m */
+X(rubber_heat,4) /* s at 100 C that cure a tread as much (80 kJ/mol) */
+X(disc_swings,4) /* heat swings of 400 K that crack a disc as much */
+X(fluid_heat,4) /* s at 120 C, as the seals and the fluid in a caliper feel them */ X(fluid_temp,4) X(fluid_peak,4) /* C */
+X(line_work,4) /* Pa s of pressure in a brake line */

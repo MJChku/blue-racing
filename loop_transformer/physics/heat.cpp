@@ -47,6 +47,26 @@ double nusselt_rotating_disc(double re, double pr) {
                         *(0.36*std::sqrt(critical)-0.0151*std::pow(critical,0.8));
     return nu*std::cbrt(pr/0.71);
 }
+double nusselt_natural(double ra) { return ra <= 0 ? 0 : ra < 1e7 ? 0.54*std::sqrt(std::sqrt(ra)) : 0.15*std::cbrt(ra); }
+double nusselt_vaned_disc(double re) { return re > 0 ? 0.8609*std::pow(re,0.5836) : 0; }
+double nusselt_tube(double re,double pr){return re>0?.023*std::pow(re,.8)*std::pow(pr,.4):0;}
+double port_heat(double flow,double duty,double d,double length,double gas,double wall){
+ if(flow<=0 || duty<=0)return 0;
+ const double mu=4.5e-5,k=.075,re=4*flow/duty/(3.14159265358979*d*mu);         // of burnt gas at 1100 K
+ return duty*nusselt_tube(re,.7)*(1+std::pow(d/length,.7))*k/d*3.14159265358979*d*length*(gas-wall);
+}
+double crossflow_effectiveness(double ntu,double ratio){
+ if(ntu<=0)return 0;
+ if(ratio<1e-6)return -std::expm1(-ntu);
+ return -std::expm1((std::exp(-ratio*std::pow(ntu,.78))-1)*std::pow(ntu,.22)/ratio);
+}
+double air_conductance(const Core& c,double air){return c.face>0 && air>0?c.air_side*std::pow(air/(10*c.face),.6):0;}
+double inner_conductance(const Core& c,double inner){return inner>0?c.inner_side*std::pow(inner,.8):0;}
+double core_exchange(const Core& c,double air,double inner,double heat){
+ const double a=air_conductance(c,air),b=inner_conductance(c,inner);if(a<=0 || b<=0)return 0;
+ const double x=air*1006,y=inner*heat,least=std::min(x,y);
+ return least*crossflow_effectiveness(a*b/(a+b)/least,least/std::max(x,y));
+}
 double convection_coefficient(double nu, double k, double length) {
     return length > 0 ? nu*k/length : 0;
 }

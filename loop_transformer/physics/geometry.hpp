@@ -158,11 +158,14 @@ inline StripTouch strip_touch(V centre,V axis,double radius,double width,V base,
  double lip=p.y<low?low:high,sign=p.y<low?-1.:1.;
  V edge=base;edge.y=lip;
  // The support height changes monotonically with the tilt of its normal.
- double a=0,b=.5*pi;V n=inward;
+ // Halve the quarter circle 16 times; the angle found so far is kept as its cosine and sine and turned by each half.
+ struct Turn {double c,s;};
+ static const auto half=[](){std::array<Turn,16> t{};for(int k=0;k<16;k++){const double f=.5*pi/double(2<<k);t[k]={std::cos(f),std::sin(f)};}return t;}();
+ double c=1,s=0;V n=inward;
  for(int k=0;k<16;k++){
-  double f=(a+b)*.5;n=inward*std::cos(f)+V{0,sign*std::sin(f),0};support(n,p);
-  V tangent=V{0,sign*std::cos(f),0}-inward*std::sin(f);
-  if(dot(p-edge,tangent)>0)a=f;else b=f;
+  const double cf=c*half[k].c-s*half[k].s,sf=s*half[k].c+c*half[k].s;n=inward*cf+V{0,sign*sf,0};support(n,p);
+  const V tangent=V{0,sign*cf,0}-inward*sf;
+  if(dot(p-edge,tangent)>0)c=cf,s=sf;
  }
  // The support can fall on a whole generator at an axial or radial tie.
  double d=dot(p-edge,n);p=edge+n*d+(p-edge-inward*dot(p-edge,inward)-V{0,p.y-edge.y,0});
@@ -250,12 +253,12 @@ inline V support(Box b,const Body& body,V direction){
 // Separating axis theorem for oriented rectangular solids.
 inline bool overlap(Box a,const Body& A,Box b,const Body& B,V& normal,double& depth){
  V delta=A.point(a.centre)-B.point(b.centre);depth=1e30;
- V axes[]={A.R.x,A.R.y,A.R.z,B.R.x,B.R.y,B.R.z};
+ V axes[]={A.R.x,A.R.y,A.R.z,B.R.x,B.R.y,B.R.z};const M toA=transpose(A.R),toB=transpose(B.R);
  auto axis=[&](V n){
   double l=norm(n);if(l<1e-8)return true;n=n/l;
-  auto radius=[&](const Body& body,V half){V u=transpose(body.R)*n;
+  auto radius=[&](const M& turn,V half){V u=turn*n;
    return std::abs(u.x)*half.x+std::abs(u.y)*half.y+std::abs(u.z)*half.z;};
-  double d=dot(delta,n),pen=radius(A,a.half)+radius(B,b.half)-std::abs(d);
+  double d=dot(delta,n),pen=radius(toA,a.half)+radius(toB,b.half)-std::abs(d);
   if(pen<0)return false;
   if(pen<depth){depth=pen;normal=n*std::copysign(1.,d);}return true;};
  for(auto n:axes)if(!axis(n))return false;

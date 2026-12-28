@@ -9,11 +9,11 @@ PIECES=SPEC['air'].stop-SPEC['air'].start
 
 def piece(kind,holder,at,out,ahead,span,chord,thick=0.,round=1.,extra=0.,share=1.):
     """One piece of what meets the air, in the order of spec.def."""
-    return [kind,holder,*at,*out,*ahead,span,chord,thick,0,0,round,0,0,0,extra,share,0]
+    return [kind,holder,*at,*out,*ahead,span,chord,thick,0,0,round,0,0,0,extra,share,0,0]
 
 
 def air(pieces):
-    return dict(air_n=len(pieces),air=sum(pieces,[])+[0.]*(PIECES-23*len(pieces)))
+    return dict(air_n=len(pieces),air=sum(pieces,[])+[0.]*(PIECES-24*len(pieces)))
 
 
 def blunt(holder,at,area):
@@ -112,4 +112,7 @@ def reference():
              duct_flow=[1.]*4,pad_depth=[.012]*4,abs_on=1.,abs_slip=[.13,.13],
              abs_release=14.,abs_apply=4.,tc_on=1.,tc_slip=[.18]*8,tc_cut=3.,tc_return=1.5,
              esc_gain=.15,esc_threshold=.14,esc_max=.12)
+    s.update(master_stroke=.028,hose_give=[4e-14]*2,line_length=[1.2,3.6],brake_reserve=[1e-4]*2,fluid_boil=503.15,pad_face=[.0093,.0093,.0068,.0068],
+             pad_mass=[.7]*4,caliper_mass=[3.4,3.4,2.5,2.5],piston_rim=[.64,.64,.38,.38],disc_conductivity=[48.]*4,disc_vent=[1.]*4,disc_radius=[.185,.185,.175,.175])
+    s['disc_area']=[2*math.pi*(r*r-.112**2) for r in s['disc_radius']]
     return s

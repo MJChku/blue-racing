@@ -34,7 +34,7 @@
 
 <nav id="bar"><button id="cam" title="Change camera (C)">Chase</button><button id="more" aria-expanded="false" aria-controls="settings">View</button><span id="settings"><button id="displays" title="What is shown while you drive">Car instruments</button><button id="quality" title="Graphics quality">Medium</button><button id="light" title="Time of day">Noon</button><button id="motion" title="Motion blur and camera shake">Film motion</button><span class="sound"><input id="volume" type="range" min="0" max="1" step=".05" aria-label="Volume"><button id="sound">Sound</button></span></span><button id="hand" hidden>Hand over</button><button id="end" hidden>End drive</button><button id="pause">Pause</button><button id="teams">Menu</button></nav>
 
-<div id="touch" hidden aria-label="Touch controls"><div id="tSteer"><i id="tKnob"></i><span>Steer</span></div><button id="tDown" aria-label="Gear down">−</button><button id="tUp" aria-label="Gear up">+</button><div id="tBrake"><i></i><span>Brake</span></div><div id="tGas"><i></i><span>Throttle</span></div></div>
+<div id="touch" hidden aria-label="Touch controls"><div id="tSteer"><i id="tKnob"></i><span>Steer</span></div><button id="tStart" aria-label="Start the engine">Start</button><button id="tClutch" aria-label="Clutch">Clutch</button><button id="tDown" aria-label="Gear down">−</button><button id="tUp" aria-label="Gear up">+</button><div id="tBrake"><i></i><span>Brake</span></div><div id="tGas"><i></i><span>Throttle</span></div></div>
 <div class="cover" id="cover" hidden><strong id="coverText">Paused</strong><p id="coverNote"></p><button id="resume">Resume</button></div>
 
 <section id="result" aria-labelledby="place" hidden><div>
@@ -60,9 +60,9 @@
   <fieldset id="skies"><legend>Weather</legend><label><input type="radio" name="weather" value="Dry" checked><span><b>Dry</b></span></label><label><input type="radio" name="weather" value="Rain"><span><b>Rain</b></span></label><label><input type="radio" name="weather" value="Changing"><span><b>Changing</b></span></label></fieldset>
   </div>
   <div class="start">
-  <div class="l-doors"><button id="garage" type="button"><b>Garage</b><span id="garageNote">Take the car apart and tune it</span></button>
+  <div class="l-doors"><button id="garage" type="button"><b>Garage</b><span id="garageNote">Look after your car with your own hands</span></button>
   <button id="learnIt" type="button"><b>Understand</b><span>How it works, and why</span></button></div>
-  <div id="care" hidden><p id="careText" role="alert"></p><div><button id="careOpen" type="button">Inspect the car</button><button id="careFix" type="button">Let the crew repair it</button></div><div id="careWork"></div></div>
+  <div id="care" hidden><p id="careText" role="alert"></p><div><button id="careOpen" type="button">Inspect the car</button><button id="careFix" type="button">Order another car</button></div><div id="careWork"></div></div>
   <button id="practice" class="go">Start practice</button>
   <button id="test" type="button"><b>Test drive</b><span>Alone on the track, for as long as you like</span></button>
   <div class="online"><button id="host" title="Others can join with the room code">Create room</button><form id="enter"><input id="code" placeholder="Room code" maxlength="6" aria-label="Room code"><button id="join">Join</button></form></div>

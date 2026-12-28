@@ -4,13 +4,14 @@ import {smooth,noise} from './track.js'
 import {geometry,hazy,air,AROUND} from './world.js'
 import {corner} from './effects.js'
 import {RATIO,Driver} from './driver.js'
+import {ANGLE} from './paddles.js'
 import {signs} from './shell.js'
 import {PARTS,hotMaterial,cut,STANDARD,CORNERS,dentsOf,shoved,glaze,glassHarm} from './look.js'
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 
 const WHEELS=['WheelFrontL','WheelFrontR','WheelRearL','WheelRearR']
 // Panels on hinges.
-const FLAP={hood:'front_clam',left:'door.l',right:'door.r'}
+const FLAP={hood:'front_clam',left:'door.l',right:'door.r'},HELD=new T.Vector3(0,.041,.0865)      // the model stands this far from the space of the part list, where the hinges are
 // Every node of the model names its part in userData.part. Nodes that only some versions of the part show (userData.only) go to `shells`: part -> [{only, name, g}].
 // The index of every mesh is sorted by part, and userData.ranges tells where each one is.
 const SHARED=new Map()   // the near and the far model have one material of each name, so that a livery paints and lights both
@@ -45,10 +46,10 @@ export function readCar(gltf){
   const o=root.getObjectByName(name),c=new T.Box3().setFromObject(o).getCenter(new T.Vector3())
   return {c,spin:collect(o,null,new T.Matrix4().makeTranslation(-c.x,-c.y,-c.z)),still:[]}
  })
- const column=root.getObjectByName('column'),same=new T.Matrix4(),shells=new Map();let steer=null
- if(column){const inverse=column.matrixWorld.clone().invert();steer={parts:collect(column,null,inverse),matrix:column.matrixWorld.clone()}}
+ const column=root.getObjectByName('column'),paddles=['paddle_l','paddle_r'].map(n=>root.getObjectByName(n)).filter(Boolean),same=new T.Matrix4(),shells=new Map();let steer=null
+ if(column){const inverse=column.matrixWorld.clone().invert();steer={parts:collect(column,null,inverse),matrix:column.matrixWorld.clone(),paddles:paddles.map(o=>({parts:collect(o,null,o.matrixWorld.clone().invert()),matrix:inverse.clone().multiply(o.matrixWorld)}))}}
  root.traverse(o=>{const {part,only}=o.userData;if(!only)return;if(!shells.has(part))shells.set(part,[]);for(const {g,m} of collect(o,null,same))shells.get(part).push({only,name:m.name,m,g})})
- const body=collect(root,o=>WHEELS.includes(o.name)||o===column||o.userData.only,same)
+ const body=collect(root,o=>WHEELS.includes(o.name)||o===column||paddles.includes(o)||o.userData.only,same)
  const low=Math.min(...wheels.map(w=>w.c.y))-.343,mid=wheels.reduce((a,w)=>a+w.c.z,0)/4
  return {body,wheels,steer,low,mid,shells}
 }
@@ -295,6 +296,14 @@ export function crush(g,from,b,glass=false){
 /* ---------- a car on the track ---------- */
 const ZONE=[[.80,.55,1.75],[-.80,.55,1.75],[.85,.55,-1.65],[-.85,.55,-1.65]]
 const m4=new T.Matrix4(),v3=new T.Vector3(),q4=new T.Quaternion(),turnBack=new T.Quaternion()
+const q3=new T.Vector3()
+// Moves a group as the engine moves the space of the car, seen from o: x is shift and the last three of the quaternion.
+function put(g,x,o,s){
+ if(!x){g.position.set(0,0,0);g.quaternion.identity();return}
+ g.quaternion.set(x[3],x[4],x[5],Math.sqrt(Math.max(0,1-x[3]*x[3]-x[4]*x[4]-x[5]*x[5])));g.position.copy(o).applyQuaternion(g.quaternion).sub(o).multiplyScalar(-s);g.position.x+=x[0];g.position.y+=x[1];g.position.z+=x[2]
+}
+// {'door.l|window.l':[…]} as a map from each part to its motion.
+const spread=l=>{const m=new Map();for(const k in l||{})for(const i of k.split('|'))m.set(i,l[k]);return m}
 const wheelJoint=j=>j>=48&&j<56?(j-48)%4:-1   // wheel and hub joints of joints.def
 export class RaceCar{
  constructor(rooms,color,look=STANDARD){
@@ -312,17 +321,20 @@ export class RaceCar{
  mesh(part,parent,detail){
   const m=new T.Mesh(part.g,this.livery.get(part.m));m.castShadow=!/^Glass|^Cover|^Interior|^Floor|^Dash|^Lining|^Belt/.test(part.m.name);m.receiveShadow=detail;parent.add(m);m.userData.source=part.g;m.userData.rigid=part.rigid;m.userData.kind=part.m.name;return m
  }
+ parts(detail){return [...this.rooms.body(this.look,detail),...(detail?this.rooms.fitted(this.look):[])]}
  assemble(kit,detail){
   const g=new T.Group(),body=new T.Group();g.add(body);g.position.y=-kit.low
-  const panels=this.rooms.body(this.look,detail).map(p=>this.mesh(p,body,detail))
+  const panels=this.parts(detail).map(p=>this.mesh(p,body,detail))
   const wheels=kit.wheels.map((w,i)=>{
-   const steer=new T.Group(),spin=new T.Group(),stay=new T.Group();steer.position.copy(w.c);steer.add(spin);stay.visible=false;g.add(steer,stay)
-   const made={steer,spin,stay,home:w.c,kit:w};this.corner(made,i,detail);return made
+   const steer=new T.Group(),play=new T.Group(),spin=new T.Group(),stay=new T.Group();steer.position.copy(w.c);steer.add(play);play.add(spin);stay.visible=false;g.add(steer,stay)
+   const made={steer,play,spin,stay,home:w.c,kit:w};this.corner(made,i,detail);return made
   })
-  let column
-  if(kit.steer){const base=new T.Group();base.applyMatrix4(kit.steer.matrix);column=new T.Group();base.add(column);kit.steer.parts.forEach(p=>this.mesh(p,column,detail));body.add(base)}
+  let column,paddles=[]
+  if(kit.steer){const base=new T.Group();base.applyMatrix4(kit.steer.matrix);column=new T.Group();base.add(column);kit.steer.parts.forEach(p=>this.mesh(p,column,detail));body.add(base)
+   // The shift paddles turn on their pins and go round with the wheel.
+   paddles=kit.steer.paddles.map(q=>{const at=new T.Group(),blade=new T.Group();at.applyMatrix4(q.matrix);at.add(blade);q.parts.forEach(p=>this.mesh(p,blade,detail));column.add(at);return blade})}
   const driver=detail&&column?new Driver(this.livery.color,column,g):null
-  this.tilt.add(g);return {g,body,panels,wheels,column,driver,kit,detail,done:0}
+  this.tilt.add(g);return {g,body,panels,wheels,column,paddles,driver,kit,detail,done:0,apart:new Map()}
  }
  // The wheel, tyre, disc and caliper of one corner: one mesh that turns and one that does not.
  corner(w,i,detail){
@@ -347,7 +359,7 @@ export class RaceCar{
   for(const m of this.models){
    for(const p of m.panels){if(p.geometry!==p.userData.source)p.geometry.dispose();p.removeFromParent()}
    for(const o of m.body.children.slice())if(o.userData.flap)m.body.remove(o)
-   m.panels=this.rooms.body(this.look,m.detail).map(p=>this.mesh(p,m.body,m.detail));m.done=0;m.wheels.forEach((w,i)=>{w.stay.visible=false;this.corner(w,i,m.detail)})
+   m.panels=this.parts(m.detail).map(p=>this.mesh(p,m.body,m.detail));m.done=0;m.apart.clear();m.wheels.forEach((w,i)=>{w.stay.visible=false;this.corner(w,i,m.detail)})
   }
  }
  // Cuts parts out of a model as they are now. Returns their meshes.
@@ -371,11 +383,11 @@ export class RaceCar{
   for(const i of [...left].filter(i=>!this.rooms.parts.get(i)?.needs?.some(n=>left.has(n)))){const ids=this.rooms.hanging(i,left).filter(x=>left.has(x));if(ids.length){groups.push([null,ids]);for(const x of ids)left.delete(x)}}
   const opened=['front_clam','rear_clam'].some(i=>gone.includes(i))
   for(const [j,ids] of groups){
-   const key=Object.keys(FLAP).find(k=>ids.includes(FLAP[k])&&this.flap[k]),meshes=this.take(near,ids);this.take(this.models[1],ids)
+   const key=Object.keys(FLAP).find(k=>ids.includes(FLAP[k])&&this.flap[k]),holder=near.apart.get(ids.find(i=>near.apart.has(i))),meshes=this.take(near,ids);this.take(this.models[1],ids)
    if(!meshes.length)continue
    const box=new T.Box3(),outer=new T.Group(),inner=new T.Group();for(const m of meshes){m.geometry.computeBoundingBox();box.union(m.geometry.boundingBox);inner.add(m)}
    const c=box.getCenter(new T.Vector3());inner.position.copy(c).negate();outer.add(inner);near.body.add(outer)
-   if(key){const f=this.flap[key];f.pivot.add(outer);outer.position.copy(c).sub(f.pivot.position);f.pivot.updateWorldMatrix(true,false)}else outer.position.copy(c)
+   if(key){const f=this.flap[key];f.pivot.add(outer);outer.position.copy(c).sub(f.pivot.position);f.pivot.updateWorldMatrix(true,false)}else{outer.position.copy(c);if(holder)holder.add(outer)}
    outer.updateWorldMatrix(true,true);const piece=this.release(outer,at,state);if(j!==null&&piece)this.adrift.set(j,{outer,inner,piece})
   }
   for(const [k,f] of Object.entries(this.flap))if(gone.includes(FLAP[k])){f.pivot.removeFromParent();delete this.flap[k]}
@@ -393,6 +405,7 @@ export class RaceCar{
  // so a sudden change of velocity counts as well.
  feel(state,at,dt){
   const h=Math.atan2(at.tz,at.tx)+state.yaw,vx=state.vx,vz=state.vz,f=this.felt
+  if(state.felt){[f.right,f.ahead]=state.felt;f.vx=vx;f.vz=vz;return}                  // the mean between two states, blows included
   f.right=state.ay??state.roll??0;f.ahead=state.ax??state.pitch??0
   const gx=vx-f.vx,gz=vz-f.vz,jump=Math.sqrt(gx*gx+gz*gz);f.vx=vx;f.vz=vz
   if(jump>Math.max(.9,45*dt)&&jump<45&&dt>0){const k=Math.min(1/dt,400/jump);f.ahead=(gx*Math.cos(h)+gz*Math.sin(h))*k;f.right=(gz*Math.cos(h)-gx*Math.sin(h))*k}
@@ -426,11 +439,11 @@ export class RaceCar{
    if(near&&w.disc&&(e||earth>.02||w.hot)){if(!w.hot)w.disc.material=w.hot=hotMaterial();w.hot.heat.setRGB(1.5*e*Math.sqrt(e),.24*e*e*e,.012*e*e*e);w.hot.soil.value=earth}   // dull red at 550 °C, orange near 850
   }
   if(m.column)m.column.rotation.y=(m.driver?m.driver.level:.26)-state.steering*RATIO
-  if(m.driver&&distance<22)m.driver.pose(state,dt,RaceCar.calm,this.felt)
+  if(m.driver&&distance<22){m.driver.pose(state,dt,RaceCar.calm,this.felt);const [up,down]=m.driver.shift.sides;state.clicks=m.driver.shift.clicks;if(m.paddles.length===2){m.paddles[0].rotation.z=down.pull*ANGLE;m.paddles[1].rotation.z=-up.pull*ANGLE}}
   if(this.livery.brake)this.livery.brake.emissiveIntensity=state.brake>.04?9:1.4
   r.updateMatrixWorld(true)
   if(rel)for(let i=0;i<4;i++)if(!this.loose[i]){const s=m.wheels[i].steer,l=m.wheels[i].last||={position:new T.Vector3(),quaternion:new T.Quaternion()};l.position.copy(s.position);l.quaternion.copy(s.quaternion)}
-  this.wear(state,dt);this.swing(state,dt,at)
+  this.stir(state,m,at);this.wear(state,dt);this.swing(state,dt,at)
   // Wheels beside the road throw earth and grass on the body; rain washes it off slowly.
   const soil=this.livery.grime,wide=state.surface?state.surface.reduce((n,x)=>n+(x>=1.5?1:0),0):state.offroad||0
   if(wide)soil.value=Math.min(1,soil.value+dt*wide*Math.min(1,state.go/20)*.16);else if(soil.value)soil.value=Math.max(0,soil.value-dt*air.wet.value.z*.012)
@@ -487,27 +500,43 @@ export class RaceCar{
  unhook(i,how){
   this.loose[i]=how;for(const m of this.models){const w=m.wheels[i];w.stay.position.copy(w.last?.position||w.home);if(w.last)w.stay.quaternion.copy(w.last.quaternion);w.stay.visible=true;this.corner(w,i,m.detail)}
  }
+ // Doors, panels, wings and all else that is not in its place: the engine says where each part is, and the page only draws it there.
+ // The motion is that of the whole space about the car's origin, so whatever moves as one has the same numbers.
+ stir(state,m,at){
+  const all=state.moved instanceof Map?state.moved:spread(state.moved),o=v3.set(0,m.kit.low,m.kit.mid),until=performance.now()+6
+  for(const [id,x] of all){
+   if(m.apart.has(id)||performance.now()>until||!m.panels.some(p=>p.geometry.userData.ranges?.has(id)))continue
+   const meshes=this.take(m,[id]),g=new T.Group();g.userData.flap=true;g.add(...meshes);m.body.add(g);m.panels.push(...meshes);m.apart.set(id,g)
+   for(const k in FLAP)if(FLAP[k]===id&&this.flap[k]){this.flap[k].pivot.removeFromParent();delete this.flap[k]}
+   if(!x&&m.detail&&this.seen){for(const p of meshes)m.panels.splice(m.panels.indexOf(p),1);this.release(g,at,state)}
+  }
+  for(const [id,g] of m.apart){const x=all.get(id);if(x===0){if(g.parent===m.body)g.visible=false;continue}put(g,x,o,1)}
+  for(let i=0;i<4;i++){const w=m.wheels[i],c=CORNERS[i];put(w.play,this.loose[i]?null:all.get('rim.'+c)||all.get('tyre.'+c),q3.copy(w.home).sub(o),-1)}
+  this.seen=true
+ }
  // The bonnet and doors break their latches when they are cracked or their corner is crushed, then hang on their hinges in the wind.
  // They leave the car only when the assembly says that they were torn off.
  swing(state,dt,at){
   const hurt=k=>this.look.harm[FLAP[k]]?.[1]||0,front=Math.max(corner(state,0),corner(state,1)),left=Math.max(corner(state,0)*.8,corner(state,2)*.8),right=Math.max(corner(state,1)*.8,corner(state,3)*.8)
   for(const k in FLAP){
+   if(this.models[0].apart.has(FLAP[k]))continue
    let f=this.flap[k];const hood=k==='hood',s=k==='left'?1:-1
    if(!f){if(!this.near||!((hood?front>.45:(k==='left'?left:right)>.55)||hurt(k)>(hood?.3:.35))||this.look.off.includes(FLAP[k])||!(f=this.hang(k)))continue}
    const v=state.v
    // Wind lifts a bonnet and shuts a door; cornering throws a door out.
-   const push=hood?.018*v*v*Math.cos(f.angle)*(f.angle<.9?1:.3)-7:-.010*v*v*Math.sin(f.angle)+s*-(state.ay??state.roll??0)*.9+(f.angle<.10?2.5:0)
+   // The bonnet hangs at the nose: the low pressure above it lifts its rear edge, until the wind gets hold of it from ahead and presses it down again.
+   const push=hood?.11*v*v*(.10-f.angle)-7:-.010*v*v*Math.sin(f.angle)+s*-(state.ay??state.roll??0)*.9+(f.angle<.10?2.5:0)
    f.rate+=(push-f.rate*3.2)*dt;f.angle+=f.rate*dt
-   const top=hood?1.12:1.05;if(f.angle<.03){f.angle=.03;f.rate=Math.abs(f.rate)*.25}if(f.angle>top){f.angle=top;f.rate*=-.3}
-   if(hood)f.pivot.rotation.x=-f.angle;else f.pivot.rotation.y=-s*f.angle
+   const top=Math.abs(f.most);if(f.angle<.03){f.angle=.03;f.rate=Math.abs(f.rate)*.25}if(f.angle>top){f.angle=top;f.rate*=-.3}
+   f.pivot.quaternion.setFromAxisAngle(f.axis,Math.sign(f.most)*f.angle)
   }
  }
  // Puts a panel and what is bolted to it on a hinge.
  hang(k){
   const m=this.models[0],id=FLAP[k],ids=this.rooms.hanging(id,new Set([...this.rooms.parts.keys()].filter(i=>/^(vents|canard|headlight|window|mirror|arch)/.test(i)))),meshes=this.take(m,ids);if(!meshes.length)return null
-  const box=new T.Box3(),pivot=new T.Group(),inner=new T.Group();for(const p of meshes){p.geometry.computeBoundingBox();box.union(p.geometry.boundingBox);inner.add(p)}
-  const hinge=k==='hood'?new T.Vector3(0,box.max.y,box.min.z):new T.Vector3(k==='left'?box.max.x-.12:box.min.x+.12,box.min.y,box.max.z-.05)
-  pivot.position.copy(hinge);inner.position.copy(hinge).negate();pivot.add(inner);pivot.userData.flap=true;m.body.add(pivot);m.panels.push(...meshes);return this.flap[k]={pivot,angle:.03,rate:0}
+  const pivot=new T.Group(),inner=new T.Group();for(const p of meshes)inner.add(p)
+  const h=this.rooms.parts.get(id).hinge,hinge=new T.Vector3(...h.at).add(HELD)
+  pivot.position.copy(hinge);inner.position.copy(hinge).negate();pivot.add(inner);pivot.userData.flap=true;m.body.add(pivot);m.panels.push(...meshes);return this.flap[k]={pivot,axis:new T.Vector3(...h.axis),most:h.open,angle:.03,rate:0}
  }
  // A part that has come away keeps the speed it had and falls under gravity. The server's own free bodies replace it when it sends them.
  release(object,at,state){
@@ -629,5 +658,11 @@ export function between(o,a,b,t,dt=0){
   const out=o[k]=mine[k],flat=at[0];for(let i=0;i<flat;i++)out[i]=A[i]+(B[i]-A[i])*t
   for(const q of at){let d=0;for(let i=q;i<q+4;i++)d+=A[i]*B[i];const s=d<0?-1:1;for(let i=q;i<q+4;i++)out[i]=A[i]*s*(1-t)+B[i]*t}
  }
+ if(b.moved){const A=a.apart||=spread(a.moved),B=b.apart||=spread(b.moved);o.moved=new Map();for(const [k,y] of B){const x=A.get(k);o.moved.set(k,y&&x?y.map((v,i)=>x[i]+(v-x[i])*t):y)}for(const [k,x] of A)if(!B.has(k)&&x&&t<1)o.moved.set(k,x.map(v=>v*(1-t)))}
  motion(o,a,b,t,dt)
+ // What the seat did to the people between the two states: the engine adds it up, so a cut of the drive that is shorter than the time between them is still in it.
+ if(a.push&&b.push&&dt>.001&&!b.felt){const f=b.push.map((x,i)=>(x-a.push[i])/dt);b.felt=Math.hypot(...f)<600?f:null}
+ o.felt=b.felt||null
+ // The new gear is in when the old one is unloaded, 12 ms after it was asked for (engine/power.cpp), and not from the state before.
+ const g=b.shift;if(g&&b.gear!==a.gear&&o.clock<g[2]+Math.min(.012,.15*g[3]))o.gear=a.gear
 }

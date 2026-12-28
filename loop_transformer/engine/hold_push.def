@@ -1,0 +1,2 @@
+/* What one unit of a signal (hold_signal.def) does to a part about its centre, or to one screw. `air`: only while the part is tight. */
+X(piece,1) X(screw,1) X(signal,1) X(air,1) X(force,3) X(moment,3)

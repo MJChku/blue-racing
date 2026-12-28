@@ -1,6 +1,0 @@
-/* One cluster of slack screws at work, for engine_slack(): X(name, count). SI. */
-X(clamp,1) X(screws,1) /* N of the whole cluster, and how many still hold */
-X(mass,1) X(lever,1) /* kg of the part; how far its centre stands off the screws over the half width of their pattern */
-X(shear,1) X(pull_low,1) X(pull_high,1) X(rate,1) /* its own load on the whole cluster in N, and how often it comes and goes, Hz */
-X(shake,3) X(shake_rate,3) /* m/s2 and Hz of up to three vibrations of what it stands on */
-X(room,1) X(friction,1) X(share,1) /* m of clearance in the holes; friction of the faces; share of a pull that the screws feel */

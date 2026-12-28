@@ -27,10 +27,11 @@ X(tyre_pressure,4) /* gauge Pa at 293.15 K */ X(tyre_carcass_rate,4) X(tyre_temp
 X(tyre_gas_mass,4) /* kg */ X(tyre_balance,4) /* kg m */ X(tyre_burst,4)
 /* What the wind can take away: up to 16 parts with their mass centre, their joint `aero.N` and their mass. */
 X(aero_n,1) X(aero_pos,48) X(aero_joint,16) X(aero_mass,16)
-/* Geometry that meets the air, up to 80 pieces of 23 numbers: kind (0 free, 1 skin, 2 facing the ground, 3 passage, 4 skirt), which of the 16 parts holds it,
+/* Geometry that meets the air, up to 80 pieces of 24 numbers: kind (0 free, 1 skin, 2 facing the ground, 3 passage, 4 skirt, 5 a cover that lies on the skin, whose pull is counted in the skin already), which of the 16 parts holds it,
    centre xyz, direction out xyz, direction ahead xyz, span, chord, thickness m, camber, rough 0-1, round 0-1, height of end plates m,
-   height of the flap m, which part holds the flap (plus one), what the kind needs (2 fins, 3 loss, 4 depth of its lip m), share of the speed of the stream, share open 0-1 */
-X(air_n,1) X(air,1840)
+   height of the flap m, row of the part that is the flap (plus one), what the kind needs (2 fins, 3 loss, 4 depth of its lip m), share of the speed of the stream, share open 0-1,
+   and the part that it belongs to, its row in car_hold() plus one, or 0 */
+X(air_n,1) X(air,1920)
 /* engine */
 X(torque_rpm,16) X(torque_nm,16) /* full throttle at reference boost */
 X(boost_ref,1) X(boost_max,1) X(boost_time,1) X(boost_rpm,1)
@@ -72,7 +73,29 @@ OPTIONAL(rod_open_rpm,8) OPTIONAL(rod_break_rpm,8) /* crank speed at which a rod
 OPTIONAL(bearing_wear,130) /* share of the overlay lost per second at full load: oil at 110 and 150 C, bearings main 1-5 and rod 1-8, 1000 to 9000 rpm by 2000 */
 OPTIONAL(bearing_dry,5) /* the same for any bearing once the oil is gone, by speed */
 OPTIONAL(seal_n,1) OPTIONAL(seals,168) /* up to 24 seals with slack screws: fluid (0 oil under pressure, 1 oil at rest, 2 coolant, 3 fuel, 4-7 brake FL FR RL RR, 8 gear oil), clamp N, area and contact m2, perimeter m, factor, gap m */
+OPTIONAL(engine_inertia,6) /* of engine and gearbox about engine_pos, kg m^2; zero: that of a block of the size of a V8 with its gearbox */
+OPTIONAL(tank_size,3) /* m; then tank_pos is the middle of the floor of the tank and the fuel stands on it */
+OPTIONAL(driver_inertia,6) /* about driver_pos */
+/* The brake system: what the engine needs for its hydraulics and heat. Zeros: a line that never boils, with a pump that never runs out. */
+OPTIONAL(master_stroke,1) /* m, way of the pistons of the master cylinders */ OPTIONAL(hose_give,2) /* m^3/Pa for each line of an axle */ OPTIONAL(pad_back,4) /* m by which play at the wheel pushes the pads back */
+OPTIONAL(line_length,2) /* m from the master cylinder to a caliper */ OPTIONAL(brake_reserve,2) /* m^3 of fluid in the reservoir of each axle */
+OPTIONAL(fluid_boil,1) /* K at one atmosphere, fresh */ OPTIONAL(fluid_wet,1) /* K with 3 % of water in it */ OPTIONAL(fluid_water,2) /* kg/kg in each circuit */ OPTIONAL(pad_face,4) /* m^2 of one pad */ OPTIONAL(pad_mass,4) OPTIONAL(caliper_mass,4) /* kg, both pads; body */
+OPTIONAL(piston_rim,4) /* m, circumference of all pistons together */ OPTIONAL(disc_conductivity,4) /* W/(m K) */
+OPTIONAL(disc_vent,4) /* surface against that of a plain vented disc of this size */ OPTIONAL(disc_radius,4) /* m, outer */
+OPTIONAL(leg_force,1) /* N, greatest force of the foot with what the pump assists; zero: the foot follows at once */ OPTIONAL(leg_speed,1) /* m/s, of a leg that meets nothing */
+OPTIONAL(charge_ref,1) /* K in the plenum to which torque_nm belongs, with boost_ref; zero: 310 */ OPTIONAL(fuel_rate,1) /* kg/s that pump and injectors can give; zero: any */
+OPTIONAL(fill,16) /* charge at torque_rpm over what the plenum's density would give; zero: from torque_nm */
+OPTIONAL(torque_low,16) OPTIONAL(fill_low,16) /* the same with one atmosphere at 20 C in the plenum, where the spark need not wait */ OPTIONAL(cooled,16) OPTIONAL(cooled_low,16) /* share of the fuel's heat that cylinders and ports give to the coolant; zero: .29 of what is not work */ OPTIONAL(boost_reach,16) /* share of the boost that the turbines reach at torque_rpm in the end; zero: all */
+/* Cores of the radiator, the oil cooler and both intercoolers together: W/K of the air side at 10 kg/(m^2 s), face m^2, W/K of the inner side at 1 kg/s. Zero: cool_area, oil_area and intercooler. */
+OPTIONAL(core,9) OPTIONAL(core_heat,1) /* J/K of the intercoolers */ OPTIONAL(water_flow,2) /* kg/s for each rpm; kg/s of an electric pump */ OPTIONAL(water_opens,1) /* K at which the thermostat begins to open */
+OPTIONAL(fan_flow,1) /* m^3/s through the radiator at rest */
+OPTIONAL(plug_rise,8) /* K of a plug's tip over the coolant when its cylinder gives 20 kW to the walls; zero: always sound */
+OPTIONAL(turbo,4) /* m, radius of a compressor wheel; kg/s at which both choke; kg m^2 of both rotors; m^3 from there to the valves. Zero: .026, .78, by boost_time, .02 */ OPTIONAL(turbine_area,1) /* m^2 of both nozzles; zero: a guess from boost_rpm */ OPTIONAL(tyre_used,4) /* share of the tread that earlier drives took; tyre_tread is what is left */ OPTIONAL(tyre_rib,4) /* m between two grooves; zero: none */
+OPTIONAL(tyre_void,4) /* share of the area that is groove */ OPTIONAL(tyre_seal,4) /* grip that goes when water fills the hollows of the road */
 OPTIONAL(steer_ratio,1) OPTIONAL(steer_assist,1) /* turns of the steering wheel per unit of steering; what the motor adds to each N m of the column */
+OPTIONAL(air_hull,1) /* the shape for the air, a number from engine_hull */
+OPTIONAL(battery,3) /* V at rest and ohm inside; ohm of its cables */ OPTIONAL(lug_n,1) OPTIONAL(lugs,6) /* cable lugs in this circuit, and the N with which each is pressed on; 0: it is off. No lugs: nothing is said about how this engine starts, and it comes running */
+OPTIONAL(starter,4) /* N m per A, ohm and N m of drag, all at the pinion; turns of the pinion for one of the crank. Zero: nothing turns the crank */
 #ifdef SPEC_LOCAL_OPTIONAL
 #undef SPEC_LOCAL_OPTIONAL
 #undef OPTIONAL

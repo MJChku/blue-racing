@@ -19,8 +19,8 @@ FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/scene.js":("scene.js","text/javascript"),
          "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript"),
          **{"/"+n:(n,"text/css" if n.endswith("css") else "text/javascript")
-            for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","head.js","car.js","rain.js","light.js","film.js","sight.js","slim.js","forest.js","air.js","gauge.js","pits.js","pulse.js",
-                      "garage.js","garage.css","controls.js","human.js","network.js","qr.js","talk.js","tunnel.js","workshop.js","learn.js","lookback.js","learn.css","partmesh.js","look.js","shell.js","figure.js",
+            for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","paddles.js","reach.js","occupant.js","head.js","car.js","rain.js","light.js","film.js","sight.js","slim.js","forest.js","air.js","gauge.js","pits.js","pulse.js",
+                      "garage.js","garage.css","controls.js","human.js","network.js","qr.js","talk.js","tunnel.js","workshop.js","learn.js","lookback.js","learn.css","partmesh.js","look.js","shell.js","mechanic.js","pose.js","figure.js","glove.js",
                       *("shop/"+n+".js" for n in ("arms","body","figure","hand","kit","noise","room","seat","shop","skin","sound","sound-worklet","thin","thrift","tools")))},
          "/words.js":("words.js","text/javascript"),"/zh.json":("zh.json","application/json"),
          "/shop/tools.json":("shop/tools.json","application/json"),"/shop/hidden.json":("shop/hidden.json","application/json")}
@@ -173,7 +173,7 @@ class Console(BaseHTTPRequestHandler):
         if op in ('drive','tunnel','flow','wait','learn'):return getattr(garage,op)(owner,data)
         if op not in ('look','since','say','talk','write','lastdrive'):self.server.arena.settle(owner)      # a page that comes back to its race asks for the look of the car first
         out=garage.request(data)
-        if op not in ('state','inspect','look','since','say','plan','talk','write','lastdrive'):self.server.arena.prepare(owner)
+        if op not in ('state','inspect','look','since','say','plan','talk','write','lastdrive','around','order') and not (op=='hands' and 'see' in data):self.server.arena.prepare(owner)
         return out
 
     def do_POST(self):

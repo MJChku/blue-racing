@@ -1,6 +1,7 @@
 /* Result of engine_cylinder(): X(name, count) */
+X(late,16) /* rad by which the spark waits for fear of knock */
 X(work,16) /* J net per cycle at each speed, reference charge */
-X(fresh,16) /* kg of charge trapped */
+X(fresh,16) /* kg of charge trapped */ X(wall,16) /* J per cycle to the walls */
 X(leaked,16) /* share of the charge lost past the rings */
 X(leak_area,1) /* m^2 past the rings, warm */
 X(ring_warm,2) /* m, end gaps at full power */

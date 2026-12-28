@@ -1,7 +1,8 @@
 """Shows the whole page in Chinese and lists every English text that is left. Fails when there is one. Run it after new texts, before an upload.
 
 python3 chinese.py                          all pages, the parts catalogue, the messages of the server and the texts in the scripts
-python3 chinese.py garage learn             only these: lobby race crash garage parts tunnel learn pair, and lists for the catalogue, the server and the scripts
+python3 chinese.py garage learn             only these: lobby race crash garage parts tunnel learn pair, turn for a change of the language
+                                       in the middle, narrow for a phone held upright, and lists for the catalogue, the server and the scripts
 python3 chinese.py --game FOLDER            the loop_transformer of another branch, with the words of this one
 python3 chinese.py --pictures FOLDER        keeps a picture of each page, in a window of a Mac and on a phone held sideways
 
@@ -14,7 +15,7 @@ HERE=Path(__file__).resolve().parent;MINE=HERE.parent/'loop_transformer'
 
 def messages(game):
     """What the server says: the texts of its Python files, with sample values in the gaps. Texts for programs and for the terminal are left out."""
-    out=[];quiet=re.compile(r"\\|_|[<>=]|^[a-z]+$|[a-z]\.[a-z]+$|http|\bJSON\b|must be (a boolean|finite)|^[a-z_]+ (is|requires|needs) |Observe |base64|operation or a list|garage operations|^Agent access|loopback|^Port \d|request body|between 1 and|can request inference|Local model|radio acknowledgement|content tokens|true or false$|hexadecimal")
+    out=[];quiet=re.compile(r"\\|_|[<>=]|^[a-z]+$|[a-z]\.[a-z]+$|http|\bJSON\b|must be (a boolean|finite)|^[a-z_]+ (is|requires|needs) |Observe |base64|operation or a list|garage operations|^Agent access|loopback|^Port \d|request body|between 1 and|can request inference|Local model|radio acknowledgement|content tokens|true or false$|hexadecimal|such as {")
     skip={'garage_agent.py','agent_client.py','race_launch.py','check_all.py','example_agent.py','learn.py','race_inference.py','radio_model.py','sight.py','builds.py','native.py'}
     files=[f for f in sorted(game.glob('*.py')) if f.name not in skip and not f.name.startswith(('test_','check_')) and re.search(r'^(from|import) .*\b(assembly|arena|garage|parts|circuit|engine|room_paths)\b',f.read_text(),re.M) or f.name in('pit.py','weather.py','statics.py','paint.py')]
     def text(n):
@@ -52,13 +53,11 @@ def main(args):
     from person import server
     from scenes import staged
     import arena;arena.LiveRoom.grace=1800.
-    try:                                               # another branch gets the lessons of this one
-        import learn;own=learn.HERE
-        if not (own/'zh').is_dir() and (MINE/'learn/zh').is_dir():
-            read=learn.languages;text=Path.read_text
-            learn.languages=lambda:sorted({*read(),'zh'});Path.read_text=lambda p,*a,**k:text(MINE/'learn/zh'/p.name if p.parent==own/'zh' else p,*a,**k)
-    except ImportError:pass
     with tempfile.TemporaryDirectory() as tmp:
+        if (game/'learn').is_dir() and game!=MINE:         # another branch gets the lessons of this one
+            import learn;both=Path(tmp)/'learn';both.mkdir()
+            for f in learn.HERE.iterdir():(both/f.name).symlink_to(f) if f.name!='zh' else None
+            (both/'zh').symlink_to(MINE/'learn/zh');learn.HERE=both
         http=server(Path(tmp));usual=staged(http.RequestHandlerClass)
         class Chinese(usual):
             """This branch's words, also for a page that does not know them yet."""

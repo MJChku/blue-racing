@@ -1,0 +1,3 @@
+/* Moving masses of the machine for its shake and its loads: kg that go up and down with one piston, crank radius and rod length m, N of the clutch spring. */
+X(slide,1) X(throw_,1) X(rod,1) X(clutch,1)
+X(water_area,1) X(water_edge,1) X(oil_area,1) X(oil_edge,1) /* passages that cross the seat of a lid: m2 and m of edge, all together */

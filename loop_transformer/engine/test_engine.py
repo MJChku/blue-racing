@@ -201,7 +201,7 @@ def driving():
     gear = s['ratio'][1]*s['final']
     effective = mass+(sum(s['wheel_spin_inertia'])+s['crank_inertia']*gear**2+
                       s['gear_inertia']*s['final']**2)/r**2
-    q = .5*1.2*v*v
+    q = .5*1.1989*v*v
     net = torque*gear*s['drive_efficiency']/r-q*api.air_areas(s)['drag']-.012*mass*G
     yield band('rolling acceleration', (b['velocity'][2]-a['velocity'][2])/.25,
                .85*net/effective, 1.15*net/effective, 'm/s²')
@@ -623,13 +623,13 @@ def grip_peak():
 
 
 def contact_material():
-    def slide(pressure=215000., camber=0., film=0., tread=.005):
+    def slide(pressure=215000., camber=0., film=0., tread=.005, speed=38., time=.7, foot=.7, **more):
         s=isolated()
-        s.update(tyre_pressure=[pressure]*4,tyre_tread=[tread]*4,wheel_camber=[camber]*4)
-        w=start(s,38.)
+        s.update(tyre_pressure=[pressure]*4,tyre_tread=[tread]*4,wheel_camber=[camber]*4,**{k:[x]*4 for k,x in more.items()})
+        w=start(s,speed)
         before=w.car_state(0)
-        w.car_input(0,[0,0,.7,1]+[film]*4)
-        w.world_step(.7)
+        w.car_input(0,[0,0,foot,1]+[film]*4)
+        w.world_step(time)
         hot=w.car_tread_bands(0)[0].copy()
         speed=w.car_state(0)['velocity'][2]
         w.car_input(0,[0,0,0,1])
@@ -650,11 +650,20 @@ def contact_material():
                  and hot[0,1]>hot[2,1] and cool[0,0]<hot[0,0],
                  f'after 0.7 s {hot[:,0]} °C, wear {hot[:,1]}, after release {cool[:,0]} °C',
                  'inboard strip hotter and more worn, surface cools on release')
-    slick,grooved=slide(film=.001),slide(film=.001,tread=.009)
+    deep=dict(tread=.008,tyre_rib=.025,tyre_void=.35)
+    slick,grooved=slide(film=.001),slide(film=.001,**deep)
     flooded=slide(film=.006)
     yield result('grooves drain a shallow film',grooved[2]<slick[2]-.5,
                  f'slick {slick[2]:.2f}, grooved {grooved[2]:.2f} m/s after braking from 38 m/s',
                  'greater solid support and braking with grooves')
+    # Half a second of braking from 14 m/s: grip as the speed lost against the dry road.
+    walk=lambda **k:14-slide(speed=14.,time=.5,foot=1.,**k)[2]
+    dry,damp,wet=walk(**deep),walk(film=.0002,tyre_seal=.25,**deep),walk(film=.001,tyre_seal=.25,**deep)
+    yield band('sealed water takes grip at 50 km/h',1-wet/dry,.17,.33,'of the dry grip')       # Persson 2005: 20 to 30 %, and a little floats
+    yield result('a damp road lies between',wet<damp<dry,f'lost {damp:.2f} m/s, dry {dry:.2f}, wet {wet:.2f}','between dry and wet')
+    used=walk(tyre_used=.7,**{**deep,'tread':.0024});yield band('a tyre worn by earlier drives grips less',used/dry,.80,.95,'of the new one')
+    full,third,seventy=(38-slide(film=.002,tread=.008*(1-x),tyre_rib=.025,tyre_void=.35)[2] for x in (0,.35,.7))
+    yield result('drainage goes gradually with the tread',.6*full<third<full and seventy<third,f'lost {full:.2f}, {third:.2f}, {seventy:.2f} m/s new, at 35 % and at 70 % wear in 2 mm','less with every millimetre, no cliff at 35 %')
     yield result('full fluid support interrupts abrasion',max(flooded[0][:,1])==0,
                  f'wear {flooded[0][:,1]} at {flooded[2]:.2f} m/s',
                  'zero sliding wear above the flooded pressure-lift threshold')
@@ -1236,8 +1245,8 @@ def wrong_link():
 
 def hydraulics():
     s=isolated()
-    decels=[]
-    for air in [0.,.05]:
+    decels=[];ways=[]
+    for air in [0.,.02,.20]:
         s['brake_air']=[air]*4
         w=start(s,28.)
         w.car_input(0,[0,0,.08])
@@ -1245,12 +1254,13 @@ def hydraulics():
         for _ in range(170):
             w.world_step(.02)
             v.append(w.car_state(0)['velocity'][2])
-        decels.append(((28-v[4])/.1,(v[140]-v[165])/.5))
-    early,late=np.array(decels).T
-    yield result('entrained gas pedal take-up',0<early[1]<early[0],np.round(early,3),
-                 'less early deceleration with 5% gas, m/s²')
+        decels.append((v[140]-v[165])/.5);ways.append(w.car_state(0)['pedal_travel'])
+    # A bubble of 2 % of an 80 ml line takes .02*80 ml*p/(p0+p) more from the pump, Boyle's law. The pedal goes further for the same pressure.
+    pump=s['pedal_ratio'][0] if hasattr(s['pedal_ratio'],'__len__') else s['pedal_ratio'];p=.08*s['pedal_force']*pump*.595/.00031
+    yield band('gas makes the pedal longer',(ways[1]-ways[0])*.00031*.028*1e6,2*.02*80*p/(101325+p)-.02,2*.02*80*p/(101325+p)+.02,'ml more from the master cylinder')
     # At fixed force and ample stroke, equilibrium pressure is Fmaster/Amaster.
-    yield band('entrained gas steady force',late[1]/late[0],.90,1.10,'wet/dry deceleration ratio')
+    yield band('entrained gas steady force',decels[1]/decels[0],.98,1.02,'wet/dry deceleration ratio')
+    yield result('the pedal goes to the floor',ways[2]>.999 and decels[2]<.6*decels[0],[ways[2],decels[2]/decels[0]],'no pressure left with 20 % gas')
 
 
 def coolant():
@@ -1294,24 +1304,22 @@ def strength():
     s=reference()
     # Design force from free-stream q and aero coefficients of the rear element.
     i=2; velocity=40.;air=api.air_areas(s)['panels']
-    expected=.5*1.2*velocity**2*np.linalg.norm(air[i])
+    expected=.5*1.1989*velocity**2*np.linalg.norm(air[i])
     w=start(s,velocity)
     joint=('aero',int(s['aero_joint'][i]))
-    # Four vs three identical tension fasteners, same lever and preload per fastener.
-    per_screw=expected/3.5
     mass,cg=inventory(s)
     axle_z=np.reshape(s['wheel_pos'],(4,3))[[0,2],2]
     load=mass*G*(cg[2]-axle_z[1])/(axle_z[0]-axle_z[1])/2
-    for name,j,loads in [('wing',joint,[(4*per_screw,False),(3*per_screw,True)]),
+    for name,j,loads in [('wing',joint,[(0.,True)]),               # its screws hold it, see test_careless.py; here only what its loss does
                          ('wheel',('wheel',0),[(2*load,False),(.5*load,True)])]:
         for limit,broken in loads:
             trial=w.world_copy()
             trial.car_joints(0)
-            trial.car_joint(0,j,[1,0,limit,limit])
+            trial.car_joint(0,j,[1,0,limit,limit] if name=='wheel' else [0]*4)
             trial.world_step(.04)
             peak,_,flag=trial.car_joints(0)[api.JOINTS[j[0]].start+j[1]]
             ok=bool(flag)==broken and bool(flag)==(peak>limit)
-            yield result(f'{name} {"above" if broken else "below"} strength',ok,
+            if name=='wheel':yield result(f'{name} {"above" if broken else "below"} strength',ok,
                          f'peak={peak:.1f} N, limit={limit:.1f} N, separated={int(flag)}',
                          f'separated={int(broken)} iff peak exceeds strength')
             if broken:
@@ -1385,7 +1393,7 @@ def ground_clearance():
             R=vector(a['quaternion']);p=np.array(a['position']);gap=[]
             for x in (1.395,-1.395):
                 under=p+R@np.array([0,low,x]);gap.append((under[1]-surface(under[2]))/math.hypot(1,np.gradient(h,z)[int(under[2]//4)]))
-            q=.5*1.2*a['velocity'][2]**2;got.append((*(np.array(a['axle_downforce'])/q),*gap))
+            q=.5*1.1989*a['velocity'][2]**2;got.append((*(np.array(a['axle_downforce'])/q),*gap))
         got=np.mean(got,0);share[name]=got[0]/(got[0]+got[1]);total[name]=got[0]+got[1]
         # On blocks over the belt of the tunnel, at the clearances that the car had there.
         still=api.air_areas(s,60.,heights=got[2:4])
@@ -1399,10 +1407,28 @@ def ground_clearance():
                  str({k:(round(total[k],3),round(share[k],4)) for k in shapes}),'crest above level above dip')
 
 
+def six_cars(track,apart,first,speed):
+    """Six standard cars of the game, with their whole skin and all their joints, one behind the other."""
+    game=str(Path(__file__).resolve().parents[1])
+    if game not in sys.path:sys.path.append(game)
+    from assembly import Assembly
+    car=Assembly();s=car.spec();w=api.World(track)
+    for i in range(6):
+        k=w.car_add(s,s=first+apart*i,speed=speed)
+        for j,x in car.joints().items():w.car_joint(k,j,x)
+    return w
+def heap():
+    """All six drive into the rail and into each other: a pile-up must not stop the race for everybody else."""
+    w=six_cars(corner_track(35),7.,90.,42.);worst=total=0.;hit=0
+    for n in range(24):
+        begin=time.process_time()
+        for _ in range(10):
+            for i in range(6):w.car_input(i,(0.,0.,.4))
+            w.world_step(.05);hit+=sum(e[1]>=-1 for e in w.world_events())
+        spent=time.process_time()-begin;total+=spent;worst=max(worst,spent/.5)
+    yield result('six cars pile up at the rail',worst<1 and hit>50,f'{total:.2f} CPU s for 12 s, worst half second {worst:.2f} of real time, {hit} contacts','every half second in less than its own time')
 def budget():
-    s=reference(); radius=155.
-    w=api.World(circle_track(radius))
-    for i in range(6): w.car_add(s,s=25.*i,speed=33.)
+    radius=155.;w=six_cars(circle_track(radius),25.,0.,33.)
     start_cpu=time.process_time()
     for _ in range(600):
         for i in range(6):
@@ -1459,67 +1485,37 @@ def clamp():
 
 
 def crash_attachments():
-    """Full reference assembly: impact loads on a wing include its own inertia.
-    Test the same rail strike with finite and effectively rigid retention.
+    """Test the same rail strike with finite and effectively rigid retention of a wheel. What it does to the bolts of the wing needs the parts and
+    screws of a real car: see Strike in test_careless.py.
     """
     s=reference()
     w=start(s,120/3.6,corner_track(25),152)
-    j=int(s['aero_joint'][2])
-    arm=np.reshape(s['aero_pos'],(-1,3))[2]
-    mass=s['aero_mass'][2]
-    def attachment_speed(a):
-        R=vector(a['quaternion'])
-        # Body velocity is at the sprung-body centre. Bound its lever uncertainty
-        # below when comparing the finite-strength attachment with impulse demand.
-        return speed_world(a)+np.cross(R@a['angular_velocity'],R@(arm-np.array(s['com'])))
     # Sweep 1.5 and 2 times the static corner load plus a rigid control. Check
     # that the mounts survive the approach before checking the shock demand.
     total,cg=inventory(s)
     front_z,rear_z=s['wheel_pos'][2],s['wheel_pos'][8]
     front_load=.5*total*G*(cg[2]-rear_z)/(front_z-rear_z)
     wheel_trials=[]
-    for limit,wheel_limit in [(2200.,1e8),(1e8,1.5*front_load),(1e8,2*front_load),(1e8,1e8)]:
+    for wheel_limit in (1.5*front_load,2*front_load,1e8):
         trial=w.world_copy()
-        trial.car_joint(0,('aero',j),[1.,0.,limit,limit])
         trial.car_joint(0,('wheel',0),[1.,0.,wheel_limit,wheel_limit])
         trial.car_joints(0)
-        before=trial.car_state(0)
-        observed=0; required=0.; since_first=0; intact_on_approach=True
+        observed=0; since_first=0; intact_on_approach=True
         for _ in range(3500):
             trial.world_step(DT)
-            after=trial.car_state(0)
-            if any(e[1]==-1 for e in trial.world_events()):
-                observed+=1
-                # Conservative lower bound: impulse magnitude less aero/gravity,
-                # with 0.4 m uncertainty in the mounted shell's COM offset.
-                dv=np.linalg.norm(attachment_speed(after)-attachment_speed(before))
-                domega=np.linalg.norm(vector(after['quaternion'])@after['angular_velocity']-
-                                      vector(before['quaternion'])@before['angular_velocity'])
-                vmax=max(np.linalg.norm(speed_world(a)) for a in (before,after))
-                aero=.6*(vmax+5)**2*(2*np.linalg.norm(api.air_areas(s)['panels'][2]))
-                required=max(required,mass*(dv-.4*domega)/DT-aero-mass*G)
+            if any(e[1]==-1 for e in trial.world_events()):observed+=1
             elif not observed:
                 approach=trial.car_joints(0)
                 intact_on_approach &= not bool(approach[api.JOINTS['wheel'].start,2])
-            before=after
             if observed: since_first+=1
             if since_first*DT>=.18: break
         joints=trial.car_joints(0)
-        wing=joints[api.JOINTS['aero'].start+j]
         wheel=joints[api.JOINTS['wheel'].start]
-        # If it stayed attached, it had to follow the observed point acceleration.
-        overloaded=required>limit
-        if wheel_limit==1e8:
-            yield result(f'rail wing retention {limit:g} N',observed>0 and
-                         (bool(wing[2]) if overloaded else bool(wing[2])==(wing[0]>limit)),
-                         f'{observed} hits, required≥{required:.0f} N, peak={wing[0]:.0f} N, separated={int(wing[2])}',
-                         f'separate on overload, retain below {limit:g} N')
-        if limit==1e8:
-            wheel_trials.append((wheel_limit,wheel[0],bool(wheel[2])))
-            yield result(f'rail wheel retention {wheel_limit:g} N',observed>0 and intact_on_approach
-                         and bool(wheel[2])==(wheel[0]>wheel_limit),
-                         f'peak={wheel[0]:.0f} N, separated={int(wheel[2])}, intact on approach={intact_on_approach}',
-                         f'separation iff peak >{wheel_limit:g} N')
+        wheel_trials.append((wheel_limit,wheel[0],bool(wheel[2])))
+        yield result(f'rail wheel retention {wheel_limit:g} N',observed>0 and intact_on_approach
+                     and bool(wheel[2])==(wheel[0]>wheel_limit),
+                     f'peak={wheel[0]:.0f} N, separated={int(wheel[2])}, intact on approach={intact_on_approach}',
+                     f'separation iff peak >{wheel_limit:g} N')
     weak,strong=wheel_trials[0],wheel_trials[-1]
     yield result('rail wheel joint thresholds straddle impact demand',
                  weak[0]<strong[1]<strong[0] and weak[2] and not strong[2],
@@ -1615,7 +1611,7 @@ def worker(conn,root,profile):
 
 
 def cases():
-    tasks=[(key,()) for key in ('budget','ground_clearance','drift','top_speed','reproducibility','static','geometry','driving','launch',
+    tasks=[(key,()) for key in ('budget','heap','ground_clearance','drift','top_speed','reproducibility','static','geometry','driving','launch',
                                 'slopes','airborne','coast','skidpad','recovery','throttle_slip','grip_peak',
                                 'joints_and_flat','wrong_link','hydraulics','coolant','antiroll','strength',
                                 'clamp','damage_location','crash_attachments','stock_airborne','contact_material','boost_response','rev_matching','ncap','rollover')]
@@ -1719,7 +1715,7 @@ def main():
         if tasks:
             load_api(root)  # build once before forking workers
             # Time the one-core workload without concurrent test workers competing for cache or bandwidth.
-            for group in ([x for x in tasks if x[0]=='budget'],[x for x in tasks if x[0]!='budget']):
+            for group in ([x for x in tasks if x[0] in('budget','heap')],[x for x in tasks if x[0] not in('budget','heap')]):
                 if group:
                     for row in parallel(root,group,profile,deadline,jobs=options.jobs): emit(row)
     elapsed=time.monotonic()-begin

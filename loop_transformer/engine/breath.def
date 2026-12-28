@@ -1,0 +1,5 @@
+/* What the air and the exhaust pass on their way, for engine_breath(): X(name, count). SI. A loss is a share of the ram pressure in a pipe of that bore. */
+X(rpm,16) X(swept,1) /* m^3 of all cylinders */ X(boost,1) /* Pa gauge that the computer holds in the plenum; zero: the turbos press nothing into it */
+X(filter,2) X(throttle,2) X(runner,2) X(primary,2) X(downpipe,2) X(silencer,2) /* loss, bore m: filters, downpipes and silencers in pairs, runners and primaries one for each of 8 cylinders */
+X(turbo,2) /* m, radius of a compressor wheel; kg/s at which both choke */ X(turbine_area,1) /* m^2 of the nozzles of both turbines; zero: none */
+X(air,2) /* K, Pa outside */ X(cooler,1) /* effectiveness of the intercoolers */

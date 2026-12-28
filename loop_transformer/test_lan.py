@@ -141,6 +141,17 @@ class Rights(Case):
         for op in ('grant','revoke','wait','say','other','__class__',None,5):
             status,d,_=g(op=op);self.assertEqual(status,403,op);self.assertNotIn(str(Path(lan.__file__).parent),json.dumps(d))
         self.assertEqual(g(ops=[dict(op='grant')])[0],403);self.assertEqual(g(ops='x')[0],403)
+    def test_a_guest_works_with_his_own_hands(self):
+        """On the second computer too all work on the car is done by hand: tools, parts from the store, the way out. Lists of steps are for agents, and those stay at home."""
+        self.on();c=self.join();g=lambda **d:self.guest(c,'/garage',dict(owner=GUEST,**d))
+        self.assertEqual(g(op='hands',step=dict(do='take',what='torque_mid',size='21'))[0],200);end=time.monotonic()+60
+        while True:
+            status,d,_=g(op='hands',see=None,boxed=-1);self.assertEqual(status,200,d);self.assertLess(time.monotonic(),end)
+            if any(x['kind']==1 for x in self.game.garage.bay(GUEST).shop.frame()['hands']):break
+            time.sleep(.1)
+        self.assertEqual(g(op='order',id='rim.fl')[0],200);self.assertEqual(g(op='leave')[0],200)
+        for more in (dict(steps=[dict(do='wait',seconds=1)]),dict(go_on=True)):self.assertEqual(g(op='hands',**more)[0],403)
+        self.assertEqual(self.guest(c,'/garage',dict(op='hands',owner=HOST,see=None))[0],403)
     def test_a_list_of_steps_opens_nothing_else(self):
         """A request with `ops` is a list of work on the car. Another `op` beside it goes through the same check as alone."""
         self.on();c=self.join();g=lambda **d:self.guest(c,'/garage',dict(owner=GUEST,**d))

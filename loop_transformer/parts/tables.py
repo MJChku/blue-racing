@@ -30,17 +30,15 @@ MOUNTS={i:[f for f in p['fasteners'] if f not in {x['lock'] for x in ADJUST.valu
 LOOSE=.04                                # share of the specified clamp below which a lock counts as loose
 BACKLASH=.00012                         # m, play of a rod-end thread without its lock nut
 LUG=.008                                 # m, thickness of a pick-up lug
-CLEARANCE,SHAKE=.00015,4.                # m of slide in a bolt hole, and shakes per second near peak load (estimates)
-STATIC_FRICTION=.15                      # clamped dry steel and alloy faces
 # Parts the car cannot roll or steer without.
-VITAL=['tub','subframe_front','subframe_rear','rack','steering_column','steering_wheel','driver_seat','fuel_tank','block','gear_case','battery','ecu']+\
+VITAL=['tub','subframe_front','subframe_rear','rack','steering_column','steering_wheel','paddle.l','paddle.r','driver_seat','fuel_tank','block','gear_case','battery','ecu']+\
       [f'{n}.{c}' for c in CORNERS for n in ('upright','bearing','hub','rim','tyre','damper','spring','perch','lower_front','lower_rear','upper_front','upper_rear','tie')]
-FIRING=['crankshaft','flywheel','clutch','crank_pulley','timing_chain','oil_pump','sump','head.l','head.r','intake_manifold','plenum','throttle_body','fuel_pump','fuel_regulator','loom','starter','diff','crown_wheel','diff_plates','diff_carrier','input_shaft','output_shaft','shift_forks','shifter',
+FIRING=['crankshaft','flywheel','clutch','crank_pulley','timing_chain','oil_pump','sump','head.l','head.r','intake_manifold','plenum','throttle_body','fuel_pump','fuel_regulator','loom','diff','crown_wheel','diff_plates','diff_carrier','input_shaft','output_shaft','shift_forks','shifter',
         'cam_intake.l','cam_exhaust.l','cam_intake.r','cam_exhaust.r','drive_shaft.l','drive_shaft.r']
 
 def seated(s,clamp):
     """The state of a sound screw that carries this clamp."""
-    return [threads.turns_for(clamp,s['turns'],s['clampPerTurn'],1.,s['breakTurns']),clamp,s['nut']*s['diameter']*1e-3*clamp,1.]
+    return [s['turns']+clamp/s['clampPerTurn'],clamp,s['nut']*s['diameter']*1e-3*clamp,1.]
 def clamp_at(s,torque):return torque/(s['nut']*s['diameter']*1e-3)
 RIGHT={i:seated(s,clamp_at(s,s['torque'])) for i,s in SCREWS.items()}    # correctly tightened
 CLAMP={i:v[1] for i,v in RIGHT.items()}

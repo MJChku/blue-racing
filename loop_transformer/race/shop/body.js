@@ -33,7 +33,7 @@ export function stride(u){u-=Math.floor(u);const S=.60,on=.26,way=u=>on-2*STRIDE
  const v=(u-S)/(1-S),a=roll(way(S),.98,true),b=roll(on,-.30,false),t=.5-.5*cos(PI*v)*(1-.12*sin(PI*v));return [mix(a[0],b[0],t),mix(a[1],b[1],ease(v*1.3))+.045*sin(PI*v)**2,mix(a[2],b[2],ease(v*1.05)),a[3]*(1-ease(v*3))]}
 // The two bones from a to c, folding towards `pole`: gives the joint between them.
 const fold=(a,c,A,B,pole)=>{const d=sub(c,a),l=min(hypot(...d),A+B-.002),n=unit(d),p=unit(add(pole,n,-dot(pole,n))),u=(l*l+A*A-B*B)/(2*l);return add(add(a,n,u),p,sqrt(max(0,A*A-u*u)))}
-export function elbow(w,s,left){const d=unit(sub(s,w));let out=cross([0,1,0],d);out=hypot(...out)>1e-3?unit(out).map(x=>left?-x:x):[0,0,0];return fold(w,s,FORE,UPPER,add([0,-1,0],out,.35))}
+export function elbow(w,s,left,turn=0){const d=unit(sub(s,w));let out=cross([0,1,0],d);out=hypot(...out)>1e-3?unit(out).map(x=>left?-x:x):[0,0,0];let p=add([0,-1,0],out,.35);if(turn){const u=unit(add(p,d,-dot(p,d)));p=add(add([0,0,0],u,cos(turn)),cross(d,u),(left?-1:1)*sin(turn))}return fold(w,s,FORE,UPPER,p)}
 // ---------- the whole man
 // body: [x, z between the feet, yaw, height of the middle between the shoulders, how far it is ahead of the feet, metres walked]; hands: right and left, `at` as the engine
 // gives it; going: 0 stands, 1 walks; lie: 0 upright, 1 on his back on the roller board, feet where he would look; reach: how far the heels are from the hips then;
@@ -68,7 +68,7 @@ export function stand({body,hands=[],going=0,lie=0,reach=.50,look=null}){
   if(s&&kneel>0){const h=hypot(A[0]-K[0],A[2]-K[2])||1,l=sqrt(max(0,SHIN**2-(A[1]-K[1])**2))/h;for(const i of [0,2])A[i]=K[i]+(A[i]-K[i])*l}
   T['hip.'+n]=frame(sub(H,K),add(T.pelvis[2],pole,1.5));T['knee.'+n]=frame(sub(K,A),pole);T['ankle.'+n]=about(yaw+side*mix(.12,.05,going),a[2]);T['toes.'+n]=about(yaw+side*mix(.12,.05,going),a[2]-a[3]);J['toes.'+n]=add(A,turned(T['ankle.'+n],BOOT[1]));feet.push(a)}
  // Arms: the shoulder turns by the shortest way; the cloth takes half of it.
- for(const s of [0,1]){const n=s?'left':'right',S=J['shoulder.'+n]=add(C,turned(T.chest,[(s?1:-1)*SHOULDER,0,0])),h=hands[s];const W=J['wrist.'+n]=h?wrist(h.at):add(S,turned(Y,[(s?1:-1)*.05,-.53,.10])),E=J['elbow.'+n]=elbow(W,S,s),d=within(T.chest,unit(sub(E,S)));T['shoulder.'+n]=times(T.chest,swing([0,-1,0],d));T['arm.'+n]=times(T.chest,swing([0,-1,0],d,.5))}
+ for(const s of [0,1]){const n=s?'left':'right',S=J['shoulder.'+n]=add(C,turned(T.chest,[(s?1:-1)*SHOULDER,0,0])),h=hands[s];const W=J['wrist.'+n]=h?wrist(h.at):add(S,turned(Y,[(s?1:-1)*.05,-.53,.10])),E=J['elbow.'+n]=elbow(W,S,s,h?.turn),d=within(T.chest,unit(sub(E,S)));T['shoulder.'+n]=times(T.chest,swing([0,-1,0],d));T['arm.'+n]=times(T.chest,swing([0,-1,0],d,.5))}
  // The neck and the head share the way to what he looks at.
  {const N=J.neck=add(C,turned(T.chest,[0,.035,-.01])),eye=add(N,turned(T.chest,[0,.18,.09])),idle=hands.every(h=>!h||h.kind===0),mid=hands[0]&&hands[1]?lerp(hands[0].at.slice(0,3),hands[1].at.slice(0,3),.5):null,ahead=add(add(C,f,3),up,-.25);let p=look||(mid?lerp(mid,ahead,idle?1:ease(going)):ahead);const d=within(T.chest,unit(sub(p,eye))),r=clamp(atan2(d[0],max(.05,hypot(d[2],.25*d[1]))),-1.05,1.05),b=clamp(atan2(-d[1],hypot(d[0],d[2])),-.95,.80)
   T.head=times(T.chest,about(r,b));T.neck=half(T.chest,T.head);J.head=add(N,turned(T.neck,[0,.11,.01]));J.eye=add(J.head,turned(T.head,[0,.075,.085]))}

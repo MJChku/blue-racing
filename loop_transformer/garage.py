@@ -1,4 +1,4 @@
-"""Saved cars, one per owner. Every change goes through Assembly.act; see engine/DESIGN.md."""
+"""Saved cars, one per owner. Work on them is done by hand (bay.py), and every change goes through Assembly; see engine/DESIGN.md."""
 import gzip, hashlib, json, os, secrets, subprocess, sys, tempfile, threading, time, zlib
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -8,20 +8,27 @@ from assembly import Assembly, PARTS, SCREWS, catalogue, short
 from room_paths import data_path
 from look import look, stance, held
 from builds import plan, target
+from weather import dry_shod
+from wear import shelved
+from parts.tables import CORNERS
+from parts.holding import fittings
 from talk import Talk
+from bay import Hands
+from parts.handtools import PLACES,listed
 import sight
 
 HOME=Path(__file__).resolve().parents[1]/'.cache'/'garage'
 MOST_BUILDS=20
-OPS={'turn','torque','remove','fit','adjust','measure','service','repair','build','reset','strip','paint'}
+OPS={'flush','turn','torque','remove','fit','adjust','measure','service','repair','build','reset','strip','paint'}
+# None of them can be ordered from outside: all work is done by hand, see bay.py.
+NOBODY={'paint':'Paint is sanded, masked, sprayed and dried in a booth. That cannot be done by hand in this garage yet, so the car keeps the paint it has'}
 MOST_KEYS=5                              # agents one owner can let in at the same time
-CREW={'service','build','reset','strip'}    # whole jobs that the workshop's crew does for the owner, never for an agent
 KEY='garage-'                            # how an agent's key starts; it opens one garage and nothing else
 
 @lru_cache(1)
 def drawings():
     """The catalogue as JSON, built once per process in a thread: placing the screws takes seconds and must not hold up the server."""
-    pool=ThreadPoolExecutor(1);job=pool.submit(lambda:json.dumps(dict(catalogue(),joined=held()),separators=(',',':')).encode());pool.shutdown(wait=False);return job
+    pool=ThreadPoolExecutor(1);job=pool.submit(lambda:json.dumps(dict(catalogue(),joined=held(),fittings=fittings(),handtools=listed(),places=PLACES,order=list(PARTS)),separators=(',',':')).encode());pool.shutdown(wait=False);return job
 
 @lru_cache(1)
 def packed():
@@ -34,15 +41,15 @@ class Counted(Assembly):
     def __init__(self,saved=None,seed=0,tally=None,who='you'):
         self.tally={k:dict(v) for k,v in (tally or {}).items()};self.who=who;super().__init__(saved,seed)
     def count(self,what,n=1):
-        t=self.tally.setdefault(self.who,dict.fromkeys(COUNTS,0));t[what]=round(t[what]+n,3)
-    def turned(self,op,do):
+        t=self.tally.setdefault(self.who,dict.fromkeys(COUNTS,0));t[what]=round(t.get(what,0)+n,3)
+    def noted(self,op,do):
         """A screw is tightened when its torque passes four fifths of what is specified, by whatever tool and in however many pulls."""
         v=self.screws.get(op.get('id'));was=tuple(v) if v else None;out=do(op);v=self.screws[op['id']];enough=.8*SCREWS[op['id']]['torque']
         self.count('turns',abs(v[0]-was[0]))
         if was[2]<enough<=v[2] and v[3]>0:self.count('tightened')
         return out
-    def do_turn(self,op):return self.turned(op,super().do_turn)
-    def do_torque(self,op):return self.turned(op,super().do_torque)
+    def do_turn(self,op):return self.noted(op,super().do_turn)
+    def do_torque(self,op):return self.noted(op,super().do_torque)
     def do_fit(self,op):
         out=super().do_fit(op)
         if op['id'] in PARTS:self.count('fitted')
@@ -52,6 +59,7 @@ class Counted(Assembly):
         if op['id'] in PARTS:self.count('removed')
         return out
     def do_adjust(self,op):out=super().do_adjust(op);self.count('adjusted');return out
+    def do_flush(self,op):out=super().do_flush(op);self.count('adjusted');return out
     def do_measure(self,op):
         f=getattr(super(),'do_measure',None)
         if not f:raise ValueError('Nothing to measure')
@@ -67,9 +75,9 @@ class Counted(Assembly):
     def do_reset(self,op):
         who,out=self.who,super().do_reset(op);self.tally,self.who={},who;return out
 
-class Garage(Talk):
+class Garage(Talk,Hands):
     def __init__(self,home=None):
-        self.begin_talk()
+        self.begin_talk();self.begin_hands()
         self.legacy=HOME if home is None else Path(home)
         self.home=data_path(HOME,"garage") if home is None else Path(home);self.lock=threading.RLock();self.open=OrderedDict()
         self.pending_sync=False
@@ -99,6 +107,12 @@ class Garage(Talk):
                 saved=json.loads(source.read_text()) if source.is_file() else None;car=Assembly(saved,zlib.crc32(f.name.encode()));self.tallies[f.name]=(saved or {}).get('steps') or {}
             self.open[f.name]=car
             while len(self.open)>16:self.open.popitem(last=False)
+            return car
+    def counted(self,owner):
+        """The same car, as one that counts what is done to it."""
+        with self.lock:
+            car=self.car(owner);name=self.file(owner).name
+            if not isinstance(car,Counted):car=Counted(car.save(),car.seed,self.tallies.get(name));self.open[name]=car
             return car
     def version(self,owner):
         with self.lock:return self.versions.get(self.file(owner).name,0)
@@ -170,8 +184,9 @@ class Garage(Talk):
         """What was done to this car since it was last delivered or taken apart, by who did it."""
         return self.tallies.get(self.file(owner).name,{})
     def drive(self,owner,d):
-        """A test drive with a copy of the car, in a process of its own so that races on this host keep their pace."""
-        mode=d.get('mode','Balanced');weather=d.get('weather','Dry');laps=d.get('laps',1)
+        """A test drive with a copy of the car, in a process of its own so that races on this host keep their pace.
+        With `counts` it is the car itself: its wear, damage and kilometres stay on it."""
+        counts=bool(d.get('counts'));mode=d.get('mode','Balanced');weather=d.get('weather','Dry');laps=d.get('laps',1)
         if mode not in ('Balanced','Push','Save fuel','Protect tyres','Drift','Slow down'):raise ValueError('mode is one of Balanced, Push, Save fuel, Protect tyres, Drift, Slow down')
         if weather not in ('Dry','Rain'):raise ValueError('weather is Dry or Rain')
         if laps not in (1,2):raise ValueError('laps is 1 or 2')
@@ -181,12 +196,19 @@ class Garage(Talk):
         if not self.driving.acquire(blocking=False):raise ValueError('Two test drives are already running. Try again in a few seconds')
         try:
             self.tell(owner,say=f'Test drive, {mode}, {weather.lower()} road')
-            r=subprocess.run([sys.executable,str(Path(__file__).with_name('testdrive.py'))],input=json.dumps(dict(car=saved,mode=mode,weather=weather,laps=laps)),capture_output=True,text=True,encoding='utf-8',timeout=240,env=dict(os.environ,OPENBLAS_NUM_THREADS='1',PYTHONUTF8='1'))
+            r=subprocess.run([sys.executable,str(Path(__file__).with_name('testdrive.py'))],input=json.dumps(dict(car=saved,mode=mode,weather=weather,laps=laps,counts=counts)),capture_output=True,text=True,encoding='utf-8',timeout=240,env=dict(os.environ,OPENBLAS_NUM_THREADS='1',PYTHONUTF8='1'))
             if r.returncode:raise RuntimeError('The test drive failed: '+(r.stderr.strip().splitlines() or ['no message'])[-1])
             out=json.loads(r.stdout)
         except subprocess.TimeoutExpired:raise RuntimeError('The test drive took too long') from None
         finally:self.driving.release()
-        with self.lock:self.tell(owner,say=out['summary'])
+        with self.lock:
+            back=out.pop('car',None)
+            if back is not None:
+                out['counted']=self.car(owner).save()==saved
+                if out['counted']:
+                    if weather=='Rain':back=shelved(dry_shod(back,saved),saved,['tyre.'+c for c in CORNERS if saved['parts'].get('tyre.'+c,{}).get('variant')!='wet'])
+                    old=self.car(owner);car=Assembly(back);car.set['fuel']=old.set['fuel'];self.save(owner,car);self.tell(owner,None)
+            self.tell(owner,say=out['summary'])
         return dict(drive=out)
     def wind(self,job,seconds):
         if not self.blowing.acquire(blocking=False):raise ValueError('The wind tunnel is in use. Try again in a few seconds')
@@ -240,27 +262,38 @@ class Garage(Talk):
         b=next((b for b in self.mine(owner) if b['name']==d['own']),None)
         if not b:raise ValueError('No saved build has this name')
         return dict(variants=b['variants'],adjusters=b['adjusters'],**({'paint':b['paint']} if 'paint' in b else {}))      # builds from before there was paint leave it alone
+    def exchange(self,owner,b):
+        """Another car has come, as it is delivered. What was fitted, set and painted on the old one goes with it; what else was ordered stays."""
+        with b.lock:
+            if b.work:raise ValueError('The mechanic is at work on this car')
+            with self.lock:
+                name=self.file(owner).name;new=Counted(None,self.car(owner).seed);self.tallies[name]=new.tally;self.bays.pop(name,None);self.save(owner,new);self.write(owner,'bay',{k:v for k,v in b.shop.keep().items() if k=='boxes'});self.tell(owner)
+        self.post(owner,'garage','The other car is here, as delivered. The old one is gone.')
     def request(self,d,agent=False,crew=()):
-        """One operation in `op`, or a list in `ops` that stops at the first refusal. `agent` says that a program asks, also without a garage key; `crew` has the whole jobs that it may still order."""
+        """One request from the page or a mechanic. Work on the car is `hands` (bay.py). `crew` has the operations of assembly.py that the caller may use directly;
+        requests from outside never have any, only the game itself and its tests do."""
+        owner=d.get('owner');op=d.get('op');key=str(owner).startswith(KEY);agent=agent or key
+        if key:self.heard[self.file(owner).name]=time.monotonic()
+        # The hands take their time, so they must not hold the lock of all garages.
+        if op=='hands':return self.hands(owner,d,agent)
+        if op=='order':return self.order_parts(owner,d,agent)
+        if op=='job':return self.job(owner,d,agent)
+        if op=='around':return dict(around=self.around(owner))
+        if op=='leave':return self.leave(owner)
         with self.lock:
-            owner=d.get('owner');car=self.car(owner);op=d.get('op');out={}
-            if op=='state':return dict(state=sight.state(car),steps=self.steps(owner),inspect=sight.report(car),mine=[b['name'] for b in self.mine(owner)])
+            car=self.car(owner);out={}
+            if op=='state':return dict(state=sight.state(car,agent),steps=self.steps(owner),inspect=sight.moves(car),mine=[b['name'] for b in self.mine(owner)])
             if op=='since':return dict(self.since(owner,d.get('mark')),mechanic=self.presence(owner))
-            key=str(owner).startswith(KEY);agent=agent or key
-            if key:self.heard[self.file(owner).name]=time.monotonic()
             if op=='talk':return self.talk(owner,d)
             if op=='write':return dict(message=self.post(owner,'agent' if agent else 'you',d.get('text'),**({'lang':'zh'} if d.get('lang')=='zh' and not agent else {})))
             if op=='lastdrive':return dict(drive=self.read(owner,'drive',None))
-            if op=='undo':
-                if agent:raise ValueError('Only the owner can undo a whole job')
-                return self.undo(owner)
             if op=='say':
                 self.file(owner);self.tell(owner,say=' '.join(str(d.get('text','')).split())[:240]);return dict(said=True)
             if op=='look':name,d=look(car);return dict(name=name,look=d,stance=stance(car))
-            if op=='inspect':return dict(inspect=sight.report(car))
+            if op=='inspect':return dict(inspect=sight.moves(car))
             if op=='keep':return self.keep(owner,d.get('name'),car)
             if op=='drop':return self.keep(owner,d.get('name'))
-            if op=='plan':return dict(plan=plan(car,self.order(owner,d)))
+            if op=='plan':return dict(plan={k:v for k,v in plan(car,self.order(owner,d)).items() if k in ('id','parts','adjusters')})      # what to do, not how the car is
             if op=='build' and d.get('own') is not None:d={k:v for k,v in d.items() if k!='own'}|{'id':self.order(owner,d)}
             many='ops' in d;ops=d['ops'] if many else [{k:v for k,v in d.items() if k not in ('owner','inspect')}]
             if not isinstance(ops,list) or not 0<len(ops)<=2000:raise ValueError('Choose between 1 and 2,000 garage jobs')
@@ -269,7 +302,7 @@ class Garage(Talk):
             for x in ops:
                 try:
                     if not isinstance(x,dict) or x.get('op') not in OPS:raise ValueError('Unknown garage operation')
-                    if agent and x['op'] in CREW-set(crew):raise ValueError('Only the owner can call the crew. Do it by hand')
+                    if x['op'] not in set(crew):raise ValueError(NOBODY.get(x['op'],'Nobody does that for you. All work on the car is done by hand'))
                     # Service and builds perform several workshop operations. A
                     # later adjustment may fail after a part has been replaced.
                     candidate=Counted(car.save(),car.seed,car.tally,who) if x['op'] in ('service','build') else car
@@ -289,7 +322,7 @@ class Garage(Talk):
                 try:self.save(owner,car,any(x['op']!='measure' for x in ops[:done]) or car.save()!=before)
                 except BaseException:self.tallies[name]=old or {};raise
                 if agent and car.save()!=before:self.worked(owner,before,car.save())
-                more['steps']=self.steps(owner);self.tell(owner,changed if len(json.dumps(changed))<200000 else None,**more)
+                more['steps']=self.steps(owner);more['log']=car.record();self.tell(owner,changed if len(json.dumps(changed))<200000 else None,**more)
             out.update(changed=changed,done=done,**(dict(pulls=pulls) if pulls else {}),**more)
-            if d.get('inspect'):out['inspect']=sight.report(car)
+            if d.get('inspect'):out['inspect']=sight.report(car) if crew else sight.moves(car)
             return out

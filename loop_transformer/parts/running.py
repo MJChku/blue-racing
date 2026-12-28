@@ -10,10 +10,13 @@ def add(a,b):return [a[i]+b[i] for i in range(3)]
 def mid(a,b,t=.5):return [a[i]+(b[i]-a[i])*t for i in range(3)]
 
 # Compounds: peak friction at reference load, best temperature C, wear, cornering and braking stiffness factors. Typical figures, estimates.
-COMPOUNDS=[('hard','Hard',0.,'Lasts longest, needs less heat',dict(mu=1.20,best=82.,width=52.,wear=.62,stiff=1.04)),
-           ('medium','Medium',0.,'All-round compound',dict(mu=1.29,best=90.,width=44.,wear=1.,stiff=1.)),
-           ('soft','Soft',-.2,'Most grip, wears quickly',dict(mu=1.37,best=98.,width=38.,wear=1.65,stiff=.95)),
-           ('wet','Wet',.3,'Deep tread for standing water',dict(mu=1.08,best=60.,width=34.,wear=2.3,stiff=.72,tread=.008))]
+# Hard, Medium and Soft are track tyres that may go on the road: 5 mm of tread (4.5 to 6.5 are usual) with three grooves of 10 mm around it and some slots across. A slick would grip with 1.5 and more.
+# `rib` is the rubber between two grooves in m, `void` the share of the area that is groove, `seal` what grip goes when water fills the texture of the road.
+ROAD=dict(tread=.005,rib=.040,void=.15,seal=.25)
+COMPOUNDS=[('hard','Hard',0.,'Lasts longest, needs less heat',dict(mu=1.20,best=82.,width=52.,wear=.62,stiff=1.04,**ROAD)),
+           ('medium','Medium',0.,'All-round compound',dict(mu=1.29,best=90.,width=44.,wear=1.,stiff=1.,**ROAD)),
+           ('soft','Soft',-.2,'Most grip, wears quickly',dict(mu=1.37,best=98.,width=38.,wear=1.65,stiff=.95,**ROAD)),
+           ('wet','Wet',.3,'Deep tread for standing water',dict(mu=1.08,best=60.,width=34.,wear=2.3,stiff=.72,tread=.008,rib=.025,void=.35,seal=.20))]
 def disc_mass(m,r,inner,w,void):return density(m)*math.pi*(r*r-inner*inner)*w*(1-void)
 def springs(front):
     # (wire, mean coil diameter, active coils)
@@ -50,25 +53,26 @@ def corner_parts(b,k,c):
     b.part(f'hub.{c}',f'Hub, {place}',group,rod_mass('chromoly',.028,.11,.016)+rod_mass('chromoly',.074,.011,.03),[at(-.035),.343,w[2]],
            dict(shape='group',parts=[dict(shape='shaft',radius=.027,length=.11,axis='x',joints='none',at=[-.03*s,0,0],finish='steel'),dict(shape='disc',radius=.074,inner=.028,width=.011,axis='x',finish='steel')]),[f'bearing.{c}'],explode=away(.70),body=wh)
     b.screw(f'hub.{c}',f'bearing.{c}',[at(-.121),.343,w[2]],[-s,0,0],'M30x1.5',24,name='Hub nut',grade='8.8',head='nut',lock='pin',load=.45,joint=f'hub.{k}',id=f'hub.{c}.nut')
-    ro=.19 if front else .18;width=.034 if front else .030
+    # The disc runs outboard of the upright and of the ends of the lower links and the tie rod, 28 mm inside the centre plane of the wheel; bell, caliper and pads stand by it.
+    ro=.19 if front else .18;width=.034 if front else .030;dx=-.028
     discs=[('steel','Vented iron',disc_mass('iron',ro,.112,width,.42),'Heavy, holds heat',dict(area=1.,heat=460.,radius=ro,spare=.001)),
            ('drilled','Drilled iron',disc_mass('iron',ro,.112,width,.46),'Cools better, cracks sooner',dict(area=1.16,heat=460.,radius=ro,spare=.001)),
            ('ceramic','Carbon ceramic',disc_mass('carbon ceramic',ro+.008,.112,width+.002,.36),'Very light and dear. Half the wear depth',dict(area=1.05,heat=1100.,radius=ro+.008,spare=.0005))]
-    b.part(f'disc.{c}',f'Brake disc, {place}','brakes',0,[at(-.058),.343,w[2]],dict(shape='disc',radius=ro,inner=.112,width=width,axis='x',vents=True,drilled=True,finish='iron'),explode=away(.80),body=wh,variants=discs,default='steel')
-    b.part(f'bell.{c}',f'Disc bell, {place}','brakes',plate_mass('alloy 7075',.21,.21,.045,.17),[at(-.04),.343,w[2]],dict(shape='ring',radius=.108,inner=.036,width=.02,axis='x',finish='black'),[f'hub.{c}'],explode=away(.76),body=wh)
-    b.ring(f'bell.{c}',f'hub.{c}',[at(-.027),.343,w[2]],out,.048,2,'M6x1',14,name='Bell screw',grade='8.8',head='torx',system=f'bell.{k}',load=.5)
-    b.ring(f'disc.{c}',f'bell.{c}',[at(-.035),.343,w[2]],out,.113,10,'M8x1.25',26,name='Disc bobbin bolt',grade='12.9',head='torx',lock='nyloc',joint=f'disc.{k}',load=.55)
+    b.part(f'disc.{c}',f'Brake disc, {place}','brakes',0,[at(dx),.343,w[2]],dict(shape='disc',radius=ro,inner=.112,width=width,axis='x',vents=True,drilled=True,finish='iron'),explode=away(.80),body=wh,variants=discs,default='steel')
+    b.part(f'bell.{c}',f'Disc bell, {place}','brakes',plate_mass('alloy 7075',.21,.21,.045,.17),[at(dx+.006),.343,w[2]],dict(shape='ring',radius=.108,inner=.036,width=.02,axis='x',finish='black'),[f'hub.{c}'],explode=away(.76),body=wh)
+    b.ring(f'bell.{c}',f'hub.{c}',[at(dx+.019),.343,w[2]],out,.048,2,'M6x1',14,name='Bell screw',grade='8.8',head='torx',system=f'bell.{k}',load=.5)
+    b.ring(f'disc.{c}',f'bell.{c}',[at(dx+.023),.343,w[2]],out,.113,10,'M8x1.25',26,name='Disc bobbin bolt',grade='12.9',head='torx',lock='nyloc',joint=f'disc.{k}',load=.55)
     # Caliper: leading at the rear, trailing at the front.
-    ang=2.55 if front else .60;rp=ro-.028;cy,cz=math.sin(ang)*rp,math.cos(ang)*rp;pos=[at(-.058),.343+cy,w[2]+cz]
+    ang=2.55 if front else .60;rp=ro-.028;cy,cz=math.sin(ang)*rp,math.cos(ang)*rp;pos=[at(dx),.343+cy,w[2]+cz]
     pistons=[('six','Six pistons',3.4,'',dict(bores=(.030,.034,.038),handed=6)),('four','Four pistons',2.8,'Lighter, less pad area',dict(bores=(.038,.044),handed=4)),('ten','Ten pistons',4.4,'Even pad pressure, heavy',dict(bores=(.026,.028,.030,.030,.032),handed=10))]
     if not front:pistons=[('four','Four pistons',2.5,'',dict(bores=(.028,.032),handed=4)),('two','Two pistons',1.9,'Light',dict(bores=(.038,),handed=2)),('six','Six pistons',3.1,'More force at the rear',dict(bores=(.024,.028,.030),handed=6))]
     b.part(f'caliper.{c}',f'Brake caliper, {place}','brakes',0,pos,dict(shape='caliper',size=[.13,.09,.24 if front else .19],pistons=6 if front else 4,radius=round(rp,4),finish='gold'),[f'upright.{c}',f'disc.{c}'],rot=[-ang+math.pi/2,0,0],explode=away(.66,.28),body=up,variants=pistons)
     t=[0,cz/rp,-cy/rp]
     rim_side=lambda turn,x,r:([at(x),.343+math.sin(ang+turn)*r,w[2]+math.cos(ang+turn)*r],[0,math.sin(ang+turn),math.cos(ang+turn)])     # a place on the caliper's back and the way out from the wheel centre
     for j,e in enumerate((-1,1)):
-        b.screw(f'caliper.{c}',f'upright.{c}',*rim_side(e*.40,-.102,rp+.051),'M12x1.5',60,name='Caliper bolt',lock='wire',load=.62,joint=f'caliper.{k}',id=f'caliper.{c}.mount{j+1}')
-        b.screw(f'caliper.{c}',f'caliper.{c}',[at(.0065),pos[1]+t[1]*e*.055,pos[2]+t[2]*e*.055],out,'M10x1.5',80,name='Caliper bridge bolt',grade='12.9',head='socket',lock='patch',system=f'caliper.{k}',id=f'caliper.{c}.bridge{j+1}')
-        b.screw(f'caliper.{c}',f'caliper.{c}',*rim_side(.15,-.058+.045*e,rp+.051),'M10x1',16,name='Bleed screw',grade='A4-70',load=.28,system=f'fluid.{k}',id=f'caliper.{c}.bleed{j+1}',size=11)
+        b.screw(f'caliper.{c}',f'upright.{c}',*rim_side(e*.40,-.075,rp+.051),'M12x1.5',60,name='Caliper bolt',lock='wire',load=.62,joint=f'caliper.{k}',id=f'caliper.{c}.mount{j+1}')
+        b.screw(f'caliper.{c}',f'caliper.{c}',[at(dx+.0645),pos[1]+t[1]*e*.055,pos[2]+t[2]*e*.055],out,'M10x1.5',80,name='Caliper bridge bolt',grade='12.9',head='socket',lock='patch',system=f'caliper.{k}',id=f'caliper.{c}.bridge{j+1}')
+        b.screw(f'caliper.{c}',f'caliper.{c}',*rim_side(.15,dx+.045*e,rp+.051),'M10x1',16,name='Bleed screw',grade='A4-70',load=.28,system=f'fluid.{k}',id=f'caliper.{c}.bleed{j+1}',size=11)
     pads=[('race','Race',.34,'Bites from 250 to 700 C',dict(temp=(20,200,400,600,800),mu=(.34,.44,.50,.49,.38),wear=1.)),
           ('street','Street',.36,'Good when cold, fades early',dict(temp=(20,200,400,600,800),mu=(.42,.45,.41,.29,.18),wear=.8)),
           ('endurance','Endurance',.38,'Lower bite, lasts',dict(temp=(20,200,400,600,800),mu=(.30,.39,.43,.43,.36),wear=.55))]
@@ -78,31 +82,37 @@ def corner_parts(b,k,c):
                  dict(temp=(20,200,400,600,800),mu=(.34,.54,.54,.54,.54),wear=1.)))
     for j,e in enumerate((1,-1)):
         pd=f'pad_{"outer" if e>0 else "inner"}.{c}'
-        b.part(pd,f'{"Outer" if e>0 else "Inner"} brake pad, {place}','brakes',0,[at(-.058+e*.030),pos[1],pos[2]],dict(shape='pad',size=[.018,.062,.15 if front else .11],finish='iron'),[f'caliper.{c}'],rot=[-ang+math.pi/2,0,0],explode=away(.66+e*.05,.38),body=up,variants=pads)
-        b.screw(pd,f'caliper.{c}',rim_side(-.1,-.058+e*.0650,rp+.042)[0],[e*s,0,0],'M5x0.8',60,name='Pad pin',grade='A4-70',head='socket',lock='tab',load=.4,system=f'pad.{k}',id=f'{pd}.pin')
-    b.part(f'brake_hose.{c}',f'Brake hose, {place}','brakes',.16,[.585*s,.40,w[2]-.10],dict(shape='hose',path=[[-.135*s,.02,.02] if front else [-.193*s,.08,0],[-.05*s,.05,0],[.065*s,.06,.10+cz/2],[at(-.134)-.585*s,pos[1]-.40,cz+.10]],radius=.005,finish='black'),[f'caliper.{c}',frame],explode=away(.4,.1),size=[.33,.06,.05],com=[.58*s,.425,w[2]-.08],
+        b.part(pd,f'{"Outer" if e>0 else "Inner"} brake pad, {place}','brakes',0,[at(dx+e*.030),pos[1],pos[2]],dict(shape='pad',size=[.018,.062,.15 if front else .11],finish='iron'),[f'caliper.{c}'],rot=[-ang+math.pi/2,0,0],explode=away(.66+e*.05,.38),body=up,variants=pads)
+        b.screw(pd,f'caliper.{c}',rim_side(-.1,dx+e*.0650,rp+.042)[0],[e*s,0,0],'M5x0.8',60,name='Pad pin',grade='A4-70',head='socket',lock='tab',load=.4,system=f'pad.{k}',id=f'{pd}.pin')
+    b.part(f'brake_hose.{c}',f'Brake hose, {place}','brakes',.16,[.585*s,.40,w[2]-.10],dict(shape='hose',path=[*([[-.135*s,.02,.02],[-.05*s,.05,0],[.065*s,.06,.10+cz/2]] if front else [[-.18*s,.215,.230],[-.06*s,.150,.230],[.075*s,.10,.235]]),[at(dx-.076)-.585*s,pos[1]-.40,cz+.10]],radius=.005,finish='black'),[f'caliper.{c}',frame],explode=away(.4,.1),size=[.33,.06,.05],com=[.58*s,.425,w[2]-.08] if front else [.55*s,.51,w[2]+.12],      # behind it runs ahead of the damper, which comes out sideways
+          
            variants=[('braided','Steel braided',.16,'Swells very little',dict(swell=.35)),('rubber','Rubber',.20,'Softer pedal',dict(swell=1.))])
-    b.screw(f'brake_hose.{c}',f'caliper.{c}',[at(-.132),pos[1],pos[2]],[-s,0,0],'M10x1',22,name='Banjo bolt',grade='A4-70',load=.45,system=f'fluid.{k}',id=f'brake_hose.{c}.banjo')
-    b.screw(f'brake_hose.{c}',frame,[.45*s,.42,w[2]-.08] if front else [.394*s,.48,w[2]-.10],[-s,0,0],'M10x1',14,name='Hose union',grade='brass',load=.45,system=f'fluid.{k}',id=f'brake_hose.{c}.union')
+    b.screw(f'brake_hose.{c}',f'caliper.{c}',[at(dx-.074),pos[1],pos[2]],[-s,0,0],'M10x1',22,name='Banjo bolt',grade='A4-70',load=.45,system=f'fluid.{k}',id=f'brake_hose.{c}.banjo')
+    b.screw(f'brake_hose.{c}',frame,[.45*s,.42,w[2]-.08] if front else [.405*s,.615,w[2]+.13],[s if front else -s,0,0],'M10x1',14,name='Hose union',grade='brass',load=.45,system=f'fluid.{k}',id=f'brake_hose.{c}.union')
     b.part(f'wheel_sensor.{c}',f'Wheel speed sensor, {place}','brakes',.06,[at(-.125),.31,w[2]+.05],dict(shape='rod',radius=.008,length=.04,axis='x',finish='plastic'),[f'upright.{c}'],com=[at(-.09),.31,w[2]+.05],explode=away(.5,-.1),body=up)
     b.screw(f'wheel_sensor.{c}',f'upright.{c}',[at(-.116),.328,w[2]+.05],[-s,0,0],'M6x1',16,name='Sensor screw',grade='8.8',head='socket',load=.4,system=f'sensor.{k}')
-    b.part(f'brake_duct.{c}',f'Brake duct, {place}','brakes',.55,[at(-.18),.36,w[2]+.02],dict(shape='group',parts=[dict(shape='tube',**{'from':[-.22*s,-.02,.16],'to':[.04*s,0,.02]},radius=.038,inner=.036,finish='carbon'),*extra(dict(shape='ring',radius=.066,inner=.050,width=.006,axis='x',at=[.062*s,-.017,-.02],finish='carbon'))]),[f'upright.{c}'],explode=away(.35,-.15),body=up,
+    # A scoop on the upright below the hub, ahead of it. It is no ring round the hub: that could not come off without the drive shaft.
+    b.part(f'brake_duct.{c}',f'Brake duct, {place}','brakes',.55,[at(-.155),.262,w[2]+.085],dict(shape='group',parts=[dict(shape='tube',**{'from':[-.05*s,.012,.06],'to':[.026*s,-.006,-.045]},radius=.030,inner=.028,finish='carbon'),*extra(dict(shape='plate',size=[.006,.050,.037],at=[.0565*s,-.014,-.0635],finish='carbon'),dict(shape='plate',size=[.034,.006,.030],at=[.040*s,-.008,-.0635],finish='carbon'))]),[f'upright.{c}'],explode=[-.10*s,-.05,.35],body=up,
            variants=[('standard','Standard duct',.55,'',dict(flow=1.)),('large','Large duct',.75,'Cools more, adds drag',dict(flow=1.6)),('blank','Blanking plate',.2,'Keeps heat in',dict(flow=.15))])
-    b.spots(f'brake_duct.{c}',f'upright.{c}',[[at(-.122),.343+y,w[2]+z] for y,z in ((.0585,0),(0,.0585),(0,-.0585))],[-s,0,0],'M5x0.8',14,name='Duct screw',grade='8.8',head='torx',load=.4,system=f'duct.{k}')
-    b.adjust(f'duct_shutter.{c}',f'Duct shutter, {place}',f'brake_duct.{c}',[at(-.38),.34,w[2]+.17],[0,0,1],'hole','',0,4,1,4)
-    # Links with left and right handed rod ends: a turn moves both threads.
+    b.spots(f'brake_duct.{c}',f'upright.{c}',[[at(-.1015),y,w[2]+z] for y,z in ((.231,.010),(.231,.029),(.265,.010))],[-s,0,0],'M5x0.8',14,name='Duct screw',grade='8.8',head='torx',load=.4,system=f'duct.{k}')
+    b.adjust(f'duct_shutter.{c}',f'Duct shutter, {place}',f'brake_duct.{c}',[at(-.205),.274,w[2]+.15],[0,0,1],'hole','',0,4,1,4)
+    # Links with left and right handed rod ends: a turn moves both threads. The upper ones leave upwards and out, past caliper and upright, the toe link behind downwards; the lock nuts stand clear of rack and upright.
+    out4=lambda s:[.4*s,0,0]
+    LEAVES=[(out4,out4),(out4,out4),(lambda s:[.36*s,.46,-.10],out4),(lambda s:[.19*s,.56,-.07],lambda s:[.36*s,.46,-.06]),(out4,lambda s:[.17*s,-.53,.10])]
     for i,l in enumerate(LINK):
         p=f'{l}.{c}';a,o=inner[i],outer[i];n=math.dist(a,o);r=RODS[i];name='Toe link' if i==4 and not front else LINK_NAMES[i];ends=.22 if i<2 else .15
-        b.part(p,f'{name}, {place}',group,0,a,dict(shape='group',parts=[dict(shape='tube',**{'from':sub(mid(a,o,.12),a),'to':sub(mid(a,o,.88),a)},radius=r,inner=r-.002,finish='black'),
-               dict(shape='rod',**{'from':[0,0,0],'to':sub(mid(a,o,.13),a)},radius=.007,ends='ball',finish='steel'),dict(shape='rod',**{'from':sub(mid(a,o,.87),a),'to':sub(o,a)},radius=.007,ends='ball',finish='steel')]),
-               [f'pickup_{l}.{c}',f'upright.{c}'],explode=away(.4),body=f'link.{k}.{i}',
+        b.part(p,f'{name}, {place}',group,0,a,dict(shape='group',parts=[dict(shape='tube',**{'from':sub(mid(a,o,.18),a),'to':sub(mid(a,o,.82),a)},radius=r,inner=r-.002,finish='black'),
+               dict(shape='rod',**{'from':[0,0,0],'to':sub(mid(a,o,.19),a)},radius=.007,ends='ball',finish='steel'),dict(shape='rod',**{'from':sub(mid(a,o,.81),a),'to':sub(o,a)},radius=.007,ends='ball',finish='steel')]
+               # A lug for the foot of the damper, which stands a little behind this link.
+               +(extra(dict(shape='plate',size=[.030,.026,.042],at=sub(add(bottom,[0,0,.049]),a),finish='black')) if front and i==0 else [])),
+               [f'pickup_{l}.{c}',f'upright.{c}'],explode=LEAVES[i][k//2](s),body=f'link.{k}.{i}',
                variants=[('steel','Chromoly tube',rod_mass('chromoly',r,n,r-WALL['steel'])+ends,'',dict(stiff=1.)),('titanium','Titanium tube',rod_mass('titanium',r,n,r-WALL['titanium'])+ends*.8,'Lighter, a little more flexible',dict(stiff=.68))])
         th='M14x1.5' if i<2 else 'M12x1.25'
-        g=1 if i in (1,3) else -1      # the heads face each other in the open bay between the two arms
+        g=1 if i in (1,3) or i==0 and front else -1      # the heads face each other in the open bay between the two arms; in front the tie rod stands before that of the lower front link, so it goes in from ahead
         b.screw(p,f'pickup_{l}.{c}',add(a,[0,0,.026*g]),[0,0,g],th,62,name='Inner link bolt',grade='12.9',lock='nyloc',load=.68,joint=f'link_in.{k*5+i}',id=f'{p}.inner')
         e=-1 if o[2]<w[2] else 1
         b.screw(p,f'upright.{c}',add(o,[0,.024 if i in (2,3) else -.024,0]),[0,1 if i in (2,3) else -1,0],th,55,name='Outer link bolt',grade='12.9',lock='nyloc',load=.68,joint=f'link_out.{k*5+i}',id=f'{p}.outer')
-        for j,t2 in enumerate((.12-.008/n,.88+.008/n)):
+        for j,t2 in enumerate((.18-.008/n,.82+.008/n)):
             b.screw(p,p,mid(a,o,t2),sub(a,o) if j==0 else sub(o,a),'M14x1.25',8,name='Rod end lock nut',grade='8.8',head='nut',load=.4,joint=f'link_{"out" if j else "in"}.{k*5+i}',id=f'{p}.lock{j+1}',size=19)
         b.adjust(f'length_{l}.{c}',f'{name} length, {place}',p,mid(a,o,.5),sub(o,a),'thread','turn',-9,6,1/24,LINK_TURNS[k//2][i],f'{p}.lock1')
     # Shims at the joints. Millimetres.
@@ -115,15 +125,16 @@ def corner_parts(b,k,c):
     # Coilover
     axis=sub(top,bottom);n=math.dist(top,bottom);u=[x/n for x in axis]
     valving=[('standard','Standard shim stack',2.6,'',dict(bump=1.,rebound=1.,knee=.10)),('digressive','Digressive piston',2.6,'Firm at low speed, soft over bumps',dict(bump=1.25,rebound=1.2,knee=.06)),('linear','Linear piston',2.6,'Force follows speed',dict(bump=.85,rebound=.9,knee=.30))]
-    # Upside-down monotube: the body and the perch are at the top, the rod points down.
+    # Upside-down monotube: the body and the perch are at the top, the rod points down. With the cover of its end open it leaves at the top: in front ahead of the frame, behind between air filter and drive shaft.
     lean=turned(u,[0,0,1])
-    b.part(f'damper.{c}',f'Damper, {place}',group,0,mid(bottom,top),dict(shape='damper',radius=.024,rod=.009,length=round(n+.0192,3),reservoir=True,finish='gold'),[f'lower_front.{c}',f'lower_rear.{c}',frame],rot=turned([-x for x in u],[0,0,1]),explode=away(.3,.35),body=f'coil.{k}',variants=valving,size=[.05,n,.05],com=mid(bottom,top))
+    b.part(f'damper.{c}',f'Damper, {place}',group,0,mid(bottom,top),dict(shape='damper',radius=.024,rod=.009,length=round(n+.0192,3),reservoir=True,finish='gold'),[f'lower_front.{c}',f'lower_rear.{c}',frame],rot=turned([-x for x in u],[0,0,1]),explode=[-.072*s,.55,.165] if front else [-.077*s,.55,-.025],body=f'coil.{k}',variants=valving,size=[.05,n,.05],com=mid(bottom,top))
     b.screw(f'damper.{c}',f'lower_front.{c}',add(bottom,[0,0,.032 if front else -.032]),[0,0,1 if front else -1],'M12x1.75',70,name='Lower damper bolt',lock='nyloc',load=.66,joint=f'coil_bottom.{k}',id=f'damper.{c}.lower')
-    b.screw(f'damper.{c}',frame,add(top,[0,0,.032]),[0,0,1],'M12x1.75',70,name='Upper damper bolt',lock='nyloc',load=.66,joint=f'coil_top.{k}',id=f'damper.{c}.upper')
+    b.screw(f'damper.{c}',frame,add(top,[0,0,.032 if front else -.032]),[0,0,1 if front else -1],'M12x1.75',70,name='Upper damper bolt',lock='nyloc',load=.66,joint=f'coil_top.{k}',id=f'damper.{c}.upper')
+    # Soft behind: the tail squats with speed, the nose keeps less of the downforce, and the car no longer swings when the hands are late (engine/NOTES.md, Hands that answer late).
     kinds=springs(front);seat=mid(bottom,top,.445)
     b.part(f'perch.{c}',f'Spring perch, {place}',group,.22,mid(bottom,top,.80),dict(shape='ring',radius=.044,inner=.025,width=.014,finish='blue'),[f'damper.{c}'],rot=lean,explode=away(.3,.55),body=f'coil.{k}')
     b.screw(f'perch.{c}',f'damper.{c}',mid(bottom,top,.817),u,'M60x1.5',9,name='Perch lock ring',grade='7075',head='nut',load=.02,system=f'perch.{k}',id=f'perch.{c}.ring')
-    b.part(f'spring.{c}',f'Spring, {place}',group,0,seat,dict(shape='spring',radius=.0375,wire=kinds[1][4]['wire'],length=round(.68*n,3),coils=8,finish='red'),[f'damper.{c}'],rot=lean,size=[.075,.17,.075],com=mid(bottom,top,.42),explode=away(.3,.45),body=f'coil.{k}',variants=kinds,default='standard')
+    b.part(f'spring.{c}',f'Spring, {place}',group,0,seat,dict(shape='spring',radius=.0375,wire=kinds[1][4]['wire'],length=round(.68*n,3),coils=8,finish='red'),[f'damper.{c}'],rot=lean,size=[.075,.17,.075],com=mid(bottom,top,.42),explode=away(.3,.45),body=f'coil.{k}',variants=kinds,default='standard' if front else 'soft')
     b.parts[f'perch.{c}']['needs'].append(f'spring.{c}')
     b.part(f'bump_stop.{c}',f'Bump stop, {place}',group,.05,mid(bottom,top,.42),dict(shape='tube',radius=.018,inner=.009,length=.045,finish='rubber'),[f'damper.{c}'],rot=lean,com=mid(bottom,top,.70),explode=away(.3,.6),body=f'coil.{k}',
            variants=[('medium','Medium foam',.05,'',dict(rate=1.8e5,height=.045)),('soft','Soft foam',.045,'Progressive catch',dict(rate=9e4,height=.045)),('hard','Hard rubber',.07,'Abrupt',dict(rate=4.5e5,height=.040))])
@@ -175,7 +186,7 @@ def axle_parts(b,a):
 def steering(b):
     _,y,z=FRONT[4][0]
     ratios=[('standard','Standard pinion',5.2,'',dict(travel=.0085)),('quick','Quick pinion',5.2,'Faster, heavier steering',dict(travel=.0102)),('slow','Slow pinion',5.2,'Calmer',dict(travel=.0070)),('drift','Long rack',5.6,'12 mm more travel each way, for large steering angles',dict(travel=.0102,reach=.012))]
-    b.part('rack','Steering rack','steering',0,[0,y,z],dict(shape='group',parts=[dict(shape='tube',radius=.026,inner=.014,length=.60,axis='x',finish='alloy'),dict(shape='rod',radius=.012,length=.74,axis='x',finish='steel')]),['subframe_front'],explode=[0,-.25,.35],variants=ratios)
+    b.part('rack','Steering rack','steering',0,[0,y,z],dict(shape='group',parts=[dict(shape='tube',radius=.026,inner=.014,length=.60,axis='x',finish='alloy'),dict(shape='rod',radius=.012,length=.74,axis='x',finish='steel')]),['subframe_front'],explode=[0,-.25,-.30],variants=ratios)
     b.spots('rack','subframe_front',[[x,y+dy,z-.032] for x in (-.22,.22) for dy in (-.033,.033)],[0,0,-1],'M10x1.5',45,name='Rack clamp bolt',lock='patch',joint='rack.0')
     for s,c in ((1,'fl'),(-1,'fr')):b.parts[f'pickup_tie.{c}'].update(name=f'Rack end, {PLACE[c]}');b.parts[f'pickup_tie.{c}']['needs'].append('rack')
     b.adjust('rack_centre','Rack centre','rack',[0,y,z+.035],[0,0,1],'shim','mm',-6,6,.25,0,'rack.s1')
@@ -190,8 +201,13 @@ def steering(b):
     b.screw('steering_column','rack',[.303,.245,1.49],[1,0,0],'M8x1.25',30,name='Pinion clamp bolt',lock='patch',joint='column.0')
     b.screw('steering_column','steering_column',[.369,.488,1.072],[1,0,0],'M8x1.25',30,name='Universal joint bolt',lock='patch',joint='column.0')
     b.spots('steering_column','tub',[[x,.539,z] for x in (.30,.40) for z in (1.035,1.125)],[0,-1,0],'M8x1.25',28,name='Column bracket bolt',grade='8.8',system='column')
-    b.part('steering_wheel','Steering wheel','steering',1.6,[.35,.612,.80],dict(glb=True),['steering_column'],explode=[0,.2,-.45],size=[.35,.3,.05])
+    b.part('steering_wheel','Steering wheel','steering',1.5,[.35,.612,.80],dict(glb=True),['steering_column'],explode=[0,.2,-.45],size=[.35,.3,.05])
     b.screw('steering_wheel','steering_column',[.35,.612,.795],[0,.4,-.9],'M16x1.5',20,name='Steering wheel nut',grade='8.8',head='nut',lock='nyloc',load=.4,joint='column.0')
+    # The shift paddles behind the wheel, each on a pin of its own (tools/body/cabin.py, PIVOT). The gearbox gets no order without them.
+    for s,k,side in (('l',1,'left'),('r',-1,'right')):
+        b.part('paddle.'+s,'Shift paddle, '+side,'steering',.05,[.35+.095*k,.5916,.8493],dict(glb=True),['steering_wheel'],explode=[.12*k,.1,-.25],size=[.08,.03,.08])
+        b.screw('paddle.'+s,'steering_wheel',[.35+.056*k,.6101,.8576],[0,.9293,.3694],'M4x0.7',36,name='Paddle pin',grade='8.8',head='socket',lock='patch')
+        b.parts['paddle.'+s]['carrier']='steering_wheel'                  # it comes off with the wheel
 
 def hydraulics(b):
     b.part('pedal_box','Pedal box','brakes',4.6,[.35,.20,1.20],dict(glb=True),['tub'],explode=[0,.3,-.3],size=[.32,.20,.15])
@@ -199,7 +215,7 @@ def hydraulics(b):
     b.part('balance_bar','Balance bar','brakes',.42,[.26,.33,1.55],dict(shape='rod',radius=.010,length=.12,axis='x',ends='ball',finish='steel'),['pedal_box'],explode=[0,.35,-.1])
     b.screw('balance_bar','pedal_box',[.33,.33,1.55],[1,0,0],'M10x1.5',12,name='Balance bar lock nut',grade='8.8',head='nut',load=.35,system='balance',id='balance_bar.lock')
     b.screw('balance_bar','pedal_box',[.26,.35,1.55],[0,1,0],'M8x1.25',20,name='Trunnion screw',head='socket',lock='patch',system='pedals')
-    b.adjust('balance_bar','Brake balance bar','balance_bar',[.20,.33,1.55],[-1,0,0],'thread','turn',-6,6,.25,0,'balance_bar.lock')
+    b.adjust('balance_bar','Brake balance bar','balance_bar',[.20,.33,1.55],[-1,0,0],'thread','turn',-6,6,.25,1,'balance_bar.lock')
     b.adjust('pedal_hole','Brake pedal push rod hole','pedal_box',[.26,.34,1.53],[1,0,0],'hole','',0,4,1,2,'balance_bar.s2')
     b.adjust('brake_booster','Brake force limit','pedal_box',[.26,.40,1.50],[0,0,-1],'map','%',60,120,1,100)
     for n,x,bore in (('front',.295,.0206),('rear',.225,.0206)):
@@ -207,9 +223,10 @@ def hydraulics(b):
         b.part('master_'+n,f'Master cylinder, {n} circuit','brakes',0,[x,.33,1.64],dict(shape='rod',radius=.017,length=.15,axis='z',finish='alloy'),['balance_bar'],explode=[0,.4,.35],variants=bores)
         b.spots('master_'+n,'tub',[[x,.30,1.585],[x,.36,1.585]],[0,0,1],'M8x1.25',25,name='Master cylinder nut',grade='8.8',head='nut',lock='nyloc',system='pedals')
         ax=0 if n=='front' else 2
-        b.part('brake_line_'+n,f'Brake line, {n}','brakes',.5,[x,.20,.6 if n=='rear' else 1.5],dict(shape='pipe',path=[[0,.13,.21 if n=='front' else 1.11],[.02,-.04,0],[.15,.10,-.10 if n=='front' else -1.95]],radius=.003,finish='copper'),['master_'+n],explode=[0,-.3,0],size=[.6,.05,1.6],com=[x,.245,1.54 if n=='front' else .165])
+        b.part('brake_line_'+n,f'Brake line, {n}','brakes',.5,[x,.20,.6 if n=='rear' else 1.5],dict(shape='pipe',path=[[0,.13,.21],[-.015,-.042,0],[-.010,0,-.05],[.15,.10,-.10]] if n=='front' else [[0,.13,1.11],[.02,-.04,0],[.15,.10,-1.95]],radius=.003,finish='copper'),['master_'+n],explode=[0,-.3,0],size=[.6,.05,1.6],com=[x,.245,1.54 if n=='front' else .165])
         b.screw('brake_line_'+n,'master_'+n,[x,.33,1.72],[0,0,1],'M10x1',14,name='Pipe union',grade='brass',load=.45,system='fluid.'+n)
-        b.part('reservoir_'+n,f'Brake fluid reservoir, {n}','brakes',.45,[x,.48,1.66],dict(shape='tank',radius=.028,length=.08,finish='plastic'),['master_'+n],explode=[0,.6,.3])
+        for d,y,z in (((-.008,.182,1.55),(-.015,.160,1.50)) if n=='front' else ((.020,.160,.60),(.048,.168,.10),(.078,.204,-.35),(.112,.250,-.80))):b.screw('brake_line_'+n,'tub',[x+d,y-.004,z],[0,-1,0],'M5x0.8',10,name='Pipe clip screw',grade='8.8',head='torx',load=.4,system='fluid.'+n)
+        b.part('reservoir_'+n,f'Brake fluid reservoir, {n}','brakes',.45,[x,.48,1.66],dict(shape='tank',radius=.028,length=.08,finish='plastic'),['master_'+n],explode=[0,.6,.3],data=dict(boil=312.,wet=205.))
         b.screw('reservoir_'+n,'tub',[x,.47,1.63],[0,0,-1],'M6x1',14,name='Reservoir screw',grade='8.8',head='torx',load=.4,system='fluid.'+n)
         b.adjust('brake_fluid_'+n,f'Brake fluid level, {n}','reservoir_'+n,[x,.53,1.66],[0,1,0],'fill','ml',0,120,5,100)
     b.part('abs_unit','ABS hydraulic unit','brakes',2.3,[-.25,.36,1.66],dict(shape='box',size=[.12,.09,.10],finish='alloy'),['brake_line_front','brake_line_rear'],explode=[-.1,.4,.3])

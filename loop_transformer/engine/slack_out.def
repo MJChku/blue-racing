@@ -1,4 +1,0 @@
-/* Result of engine_slack(): X(name, count). */
-X(slide,1) /* m/s that the faces slide, zero while friction holds them */
-X(swing,1) X(bear,1) /* N per screw: how far its pull swings, and the shear that comes on it once the faces slide */
-X(rate,1) /* Hz of that load */ X(faces,1) /* N that still press the faces together at the worst moment */

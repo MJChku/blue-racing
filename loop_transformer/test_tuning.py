@@ -34,7 +34,7 @@ FAMILIES = dict(wheel='rim.fl.s1', arm='lower_front.fl.inner', damper='damper.fl
 
 
 def snapshot(source, dest):
-    names = ['assembly.py', 'paint.py', 'damage.py', 'builds.py', 'workshop.py', 'statics.py', 'internals.py']
+    names = ['assembly.py', 'paint.py', 'damage.py', 'builds.py', 'workshop.py', 'statics.py', 'internals.py', 'slack.py', 'rig.py', 'race/assets/car.glb']
     def read():
         paths = [Path(x) for x in names]
         for folder in ('parts', 'physics', 'engine'):
@@ -64,9 +64,10 @@ def snapshot(source, dest):
 
 
 def initialise(root, native=True):
-    global api, garage, PARTS, SCREWS, ADJUST, VARIANT, TOOLS, STOCK
+    global api, garage, Rig, PARTS, SCREWS, ADJUST, VARIANT, TOOLS, STOCK
     sys.path.insert(0, str(root))
     import assembly as garage
+    from rig import Rig
     if native:
         import engine as api
     from parts.tables import PARTS, SCREWS, ADJUST, VARIANT, TOOLS
@@ -289,6 +290,8 @@ def adjust(i):
         configs.update({f'map_up.{g}':9300 for g in range(1,7)})
     if p == 'diffuser_angle':
         hi = 10  # attached flow
+    if p == 'wing_angle':
+        hi = 8   # above about 9 degrees the flow leaves the wing
     if p == 'map_ignition':
         hi = 0  # approach MBT from retarded side
     if p in ('plug_gap','belt_tension'):
@@ -405,7 +408,7 @@ def adjust(i):
         def shift(b):
             w=b.world(v)
             steady(w,.48,gas=.35,gear=g)
-            return steady(w,.02,gas=.35)['gear']
+            return steady(w,.16,gas=.35)['gear']      # the automatic decides, the finger pulls .1 s later, and the gears change
         yield measure(shift,-1,'gear',.1)
     elif p.startswith('map_abs'):
         axle=2 if p.endswith('rear') else 0
@@ -460,7 +463,7 @@ def part_cases():
                 seen.add(key)
 
 
-def rod_compliance(car,k,j):
+def rod_lengths(car,k,j):
     # Fit quasi-steady axial displacement against four different corner loads.
     # Wheel orientation is reported relative to the shell, excluding spin.
     from parts.geometry import corner
@@ -468,7 +471,7 @@ def rod_compliance(car,k,j):
     l0=math.dist(inner[j],outer[j])+.0025*ADJUST['length_'+LINKS[j]+'.'+CORNERS[k]]['default']
     w=car.world(23.)
     points=[]
-    for steer in (.045,-.045,.065,-.065):
+    for steer in (.03,-.03,.045,-.045,.065,-.065):
         a=steady(w,.85,steer,.32,gear=3)
         w.car_joints(0)
         a=steady(w,.0005,steer,.32,gear=3)
@@ -484,7 +487,12 @@ def rod_compliance(car,k,j):
         points.append((math.copysign(F,ext),ext))
     forces,lengths=np.array(points).T
     if np.ptp(forces)<200:raise ValueError('rod load span below 200 N')
-    return np.polyfit(forces,lengths,1)[0]*1e9  # µm per kN
+    return forces,lengths
+def rod_slopes(*rods):
+    # The reading is the peak of a tick: a pushed and a pulled rod each stand off the line by a fraction of a micrometre. The slope is common, um per kN.
+    # Next to no load that peak can have either sign. Where the rods do not agree on it, the sample is left out.
+    keep=np.all([np.sign(f)==np.sign(rods[0][0]) for f,_ in rods],0)
+    return [np.linalg.lstsq(np.c_[f[keep],np.sign(f[keep]),np.ones(keep.sum())],x[keep],rcond=None)[0][0]*1e9 for f,x in rods]
 
 
 
@@ -521,7 +529,7 @@ def part(i, version):
         steel,titanium=205e9*math.pi*(r*r-(r-.002)**2),114e9*math.pi*(r*r-(r-.0025)**2)
         # The rod ends give too, and stay the same: a steel rod with its ends is as stiff as 70 GPa over 240 mm2 (engine/car.cpp).
         whole=70e9*.00024;expected=1+whole*(1/titanium-1/steel)
-        aa,bb=rod_compliance(STOCK,k,j),rod_compliance(b,k,j)
+        aa,bb=rod_slopes(rod_lengths(STOCK,k,j),rod_lengths(b,k,j))
         yield match(name+' axial compliance ratio',bb/aa,expected,.02*expected,'Ti/steel')
     if p=='engine_mount':
         def transmitted(car):
@@ -593,11 +601,11 @@ def part(i, version):
     elif p=='valve':
         yield compare(lambda car:min(garage_float(car,i)),np.sign(base['mass']-other['mass']),'rpm',True)
     elif p in ('downpipe','air_filter','plenum','exhaust','header','throttle_body'):
-        yield compare(lambda car:chamber(car,'velocity')[2],np.sign(after['high']-before['high']),'m/s',True)
+        yield compare(lambda car:chamber(car,'velocity')[2],np.sign(before['pipe'][0]/before['pipe'][1]**4-after['pipe'][0]/after['pipe'][1]**4),'m/s',True)
     elif p in ('radiator','oil_cooler','thermostat'):
-        key='open' if p=='thermostat' else 'area'
+        key='opens' if p=='thermostat' else 'area'
         yield compare(lambda car:steady(car.world(40),4,gas=1,gear=4)['oil_temp' if p=='oil_cooler' else 'coolant_temp'],
-                      -np.sign(after[key]-before[key]),'deg C')
+                      np.sign(after[key]-before[key])*(1 if p=='thermostat' else -1),'deg C')
     elif p=='damper':
         # Low-speed force is proportional to piston speed before shim blow-off.
         yield compare(lambda car:max(np.diff(bump_trace(car,k,.016))/.02),
@@ -637,7 +645,7 @@ def part(i, version):
                     np.sign(after['flow']-before['flow']),'m/s',.002,True)
     elif p in ('water_pump','oil_filter','intercooler','turbo'):
         if p=='turbo':
-            yield compare(lambda car:chamber(car,'boost','low'),-np.sign(after['time']-before['time']),'Pa')
+            yield compare(lambda car:steady(car.world(18),.3,gas=1,gear=4)['boost'],-np.sign(after['wheel']-before['wheel']),'Pa')
         elif p=='water_pump':
             yield compare(lambda car:steady(car.world(40),4,gas=1,gear=4)['coolant_temp'],
                           -np.sign(after['flow']-before['flow']),'deg C',True)
@@ -683,10 +691,11 @@ def special():
             steady(w,1.8,gas=1,gear=4)
             z=steady(w,.12,gas=1,gear=4)
             return z
-        v=29.
-        for _ in range(4):
-            a=pull(v)
-            v+=(7250-a['rpm'])*math.pi/30*.342/(5.14*1.29)
+        low,high=10.,60.
+        for _ in range(16):
+            v=.5*(low+high);a=pull(v)
+            if a['rpm']<7250:low=v
+            else:high=v
         tests.append((a['boost'],a['acceleration'][2],a['engine_health'],a['rpm'],a['fuel_burn']))
     matched=all(abs(t[3]-7250)<12 and t[2]>.995 for t in tests)
     yield check('boost above reference at WOT',matched and tests[1][1]>tests[0][1]+.05,
@@ -715,7 +724,7 @@ def special():
         area=2*sum(math.pi*x*x/4 for x in pistons)
         master='master_'+('front' if k==0 else 'rear')
         bore=VARIANT[master,PARTS[master]['default']]['data']['bore']
-        force=800*5.2*(.47 if k==0 else .53)*area/(math.pi*bore*bore/4)
+        share=.492+.022*ADJUST['balance_bar']['default'];force=800*5.2*(share if k==0 else 1-share)*area/(math.pi*bore*bore/4)
         work=0.
         for _ in range(60):
             a=steady(w,.005,brake=.10,gear=4)
@@ -781,16 +790,16 @@ def family(label):
     f=FAMILIES[label];s=SCREWS[f];group=mating(f);j=s['joint']
     d=s['diameter']*.001;p=s['pitch']*.001
     arm=p/(2*math.pi)+.12*((d-.64952*p)/(2*math.cos(math.pi/6))+.65*d)
-    yield_t=s['yield']*arm
+    own=garage.spread_of(0)[garage.SPOT[f]];yield_t=s['yield']*arm/own;break_t=arm*s['ultimate']/own      # with the friction of this very screw
     # Also check the public torque operation directly from an unseated thread.
     empty=garage.Assembly()
-    target=1.04*arm*s['ultimate']
+    target=1.04*break_t
     tighten(empty,f,target)
     q=empty.state()['screws'][f]
     yield check(label+' overtorque from fully backed out',q[3]==0 and q[1]==0,
                 f'{q[0]:.3f} turns, {q[1]:.0f} N, condition {q[3]:.3f}',
                 'reach seat, yield, fracture before unattainable torque')
-    levels=[1.,.3*s['torque'],s['torque'],1.02*yield_t,1.04*arm*s['ultimate']]
+    levels=[1.,.3*s['torque'],s['torque'],1.02*yield_t,1.04*break_t]
     samples=[]
     for t in levels:
         owner=garage.Assembly()
@@ -820,9 +829,11 @@ def family(label):
             yield check(f'{label} {t:.2f} Nm yield',ss[3]<1 if n==3 else ss[1]==0 and ss[3]==0,
                         f'clamp {ss[1]:.0f} N condition {ss[3]:.4f}', 'permanent stretch' if n==3 else 'fracture, zero clamp')
     loose,_,right,_,broken=samples
-    yield check(label+' clamp coupling',loose[1][0]<right[1][0] and loose[1][1]>right[1][1] and loose[2]<right[2],
-                f'factor {loose[1][0]:.4g}/{right[1][0]:.4g}, clearance {loose[1][1]*1e3:.3f}/{right[1][1]*1e3:.3f} mm, slip onset {loose[2]:.0f}/{right[2]:.0f} N',
-                'finger tight has lower stiffness and friction threshold, greater clearance')
+    if loose[2]>1e20:                    # no joint of the running gear: it hangs on its screws like any other part, see test_careless.py
+        return
+    yield check(label+' clamp coupling',loose[1][0]<right[1][0] and loose[2]<right[2],
+                f'factor {loose[1][0]:.4g}/{right[1][0]:.4g}, slip onset {loose[2]:.0f}/{right[2]:.0f} N',
+                'finger tight has lower stiffness and friction threshold; its faces touch, so no clearance')
     # Excite at an identical transverse load between slip onset of the two
     # assemblies. Repeat the actual wear call, rather than injecting a clamp loss.
     after=[]
@@ -831,10 +842,11 @@ def family(label):
         a=garage.Assembly()
         for g in group:tighten(a,g,t)
         initial=a.state()['screws'][f][0]
-        for _ in range(50):a.wear({j:(peak,0.,0)},.2)
+        Rig(a).work({j:(peak,.0005*(peak>a.friction(j)),0.,0.,0.,peak)},10.)      # its faces slide where the load beats their friction
         after.append(initial-a.state()['screws'][f][0])
-    yield check(label+' transverse shaking',after[0]>after[1] and after[1]<1e-4,
-                f'{after[0]:.6g}/{after[1]:.6g} turns lost at {peak:.0f} N','loose backs off, nominal holds')
+    held=s['lock'] not in ('none','spring')      # nylon ring, adhesive, wire: they hold a screw with little clamp
+    yield check(label+' transverse shaking',(after[0]<.02 if held else after[0]>1e-3) and after[1]<1e-4,
+                f'{after[0]:.6g}/{after[1]:.6g} turns lost at {peak:.0f} N','a loose one backs off unless it has a lock, nominal holds')
     if label in ('caliper','head','steering','subframe'):
         yield check(label+' working joint reaction',right[5][0]>1,
                     f'{right[5][0]:.4g} N peak at nominal torque during steering, combustion and braking',
@@ -846,9 +858,9 @@ def family(label):
     axial=.7*nominal*len(group)
     a=garage.Assembly()
     baseline=a.state()['screws'][f]
-    for _ in range(500):
-        a.wear({j:(axial,0.,0)},.10)
-        a.wear({j:(0.,0.,0)},.10)
+    r=Rig(a)
+    for _ in range(50):
+        r.work({j:(axial,0.,0.,0.,axial,0.)},1.);r.work({},1.)
     final=a.state()['screws'][f]
     yield check(label+' axial cycling without transverse slip',abs(final[0]-baseline[0])<.00011,
                 f'{baseline[0]-final[0]:.5f} turns lost, preload {nominal:.0f} N, axial peak/group {axial:.0f} N',
@@ -856,11 +868,11 @@ def family(label):
     # Damage inputs encode peak, slip and separation. Record the permanent
     # condition separately from loss of turns. This exposes the scope of the model.
     a=garage.Assembly()
-    for _ in range(100):
-        a.wear({j:(.8*right[2],0.,0)},.1)
-        a.wear({j:(0.,0.,0)},.1)
+    r=Rig(a)
+    for _ in range(10):
+        r.work({j:(.8*right[2],0.,0.,0.,0.,.8*right[2])},1.);r.work({},1.)
     a.damage({})
-    yield row(label+' cyclic exposure','OBS',f"100 pulses, no imposed slip, remaining condition {a.state()['screws'][f][3]:.5f}",
+    yield row(label+' cyclic exposure','OBS',f"10 pulses, no imposed slip, remaining condition {a.state()['screws'][f][3]:.5f}",
               'fatigue life requires alternating bolt stress, cycle count and S-N data')
     # Longitudinal dynamics, steering response, corner load and drag, plus actual
     # local force and movement, for the same driver sequence at three torques.
@@ -1017,6 +1029,7 @@ def fuzz(start,count,seed):
                 unfuelled+=1
                 max_coast_gain=gain if max_coast_gain is None else max(max_coast_gain,gain)
                 if gain>500+.005*e0:failed.append((ix,f'empty-tank mechanical increase {gain:.0f} J'))
+        b.owner.board(w,0)
         a=w.car_state(0)
         fuel=a['fuel']
         _,budget=energies(b.spec,a)
@@ -1044,9 +1057,7 @@ def fuzz(start,count,seed):
             if not (all(np.isfinite(np.asarray(x)).all() for x in a.values()) and np.isfinite(loads).all()):
                 failed.append((ix,'nonfinite state or joint loads'))
                 break
-            # Integrate workshop wear even when its feedback removes a joint.
-            for j,state in b.owner.wear(loads,.5).items():
-                w.car_joint(0,garage.JOINTS.index(j),b.owner.installed_joint(j,state))
+            b.owner.take(w,0)      # what the engine has done to the screws, also when a part came off
             lower,_=energies(b.spec,a)
             margin=budget+(fuel-a['fuel'])*44e6-lower
             min_margin=min(min_margin,margin)

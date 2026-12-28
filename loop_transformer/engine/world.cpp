@@ -63,7 +63,12 @@ static void deform(Car& c,int face,int zone,const CrushLaw& material,double set,
 
 }
 void World::report(Car& c,int other,V point,Impact hit){
- c.struck=true;Event e{{double(c.id),double(other),hit.closing,hit.impulse,point.x,point.y,point.z}};
+ // While both hold each other and while they spring back they push as well. Only an approach counts as a blow to the car (`struck`).
+ if(hit.closing>.15)c.struck=true;
+ Event e{{double(c.id),double(other),std::max(0.,hit.closing),hit.impulse,point.x,point.y,point.z}};
+ // One row for each two that meet, however many points and steps their contact has: the impulses add up, the place is that of the fastest approach.
+ for(int k=0;k<count;k++)if(auto& d=events[(first+k)%events.size()].data;d[0]==e.data[0] && d[1]==e.data[1]){
+  const double impulse=d[3]+hit.impulse;if(hit.closing>d[2])for(int j=0;j<7;j++)d[j]=e.data[j];d[3]=impulse;return;}
  if(count==int(events.size())){first=(first+1)%events.size();count--;}
  events[(first+count++)%events.size()]=e;
 }
@@ -174,7 +179,7 @@ void World::pair_hit(Car& c,Car& other,V normal,double depth){
  panel_set(other,patch.fb,patch.primary[1],patch.backing[1],B,patch.pb,compression.set_b);
  patch.pa=compression.set_a;patch.pb=compression.set_b;
  c.struck=other.struck=true;
- if(vn<-.15)report(c,other.id,point,{-vn,j});
+ report(c,other.id,point,{-vn,j});
 }
 void World::floor_hit(Car& c,int corner,V point,V normal,double depth,bool beam_edge){
  Body& b=c.body;V arm=point-b.p,velocity=b.velocity(arm);
@@ -200,7 +205,8 @@ void World::floor_hit(Car& c,int corner,V point,V normal,double depth,bool beam_
   c.rail_elastic+=contact.elastic;
  }else c.shell_elastic+=contact.elastic;
  deform(c,face,corner,law,set);
- if(closing>.15 || (!beam_edge && !(c.floor_mask&(1u<<corner))))report(c,beam_edge?-1:-2,point,{std::max(0.,closing),contact.impulse});
+ if(!beam_edge && !(c.floor_mask&(1u<<corner)))c.struck=true;      // the ground carries a car that lies on it: named only when it lands
+ if(closing>.15 || beam_edge || !(c.floor_mask&(1u<<corner)))report(c,beam_edge?-1:-2,point,{closing,contact.impulse});
 }
 BeamLoad World::beam(Car& c,V p,V n,double depth,int key,int bay,const BeamLoads& previous){
  auto it=std::find_if(posts.begin(),posts.end(),[key](const RailPost& r){return r.id==key;});
@@ -258,7 +264,7 @@ BeamLoad World::beam(Car& c,V p,V n,double depth,int key,int bay,const BeamLoads
    c.dent[zone]+=inward[face]*std::max(0.,response.set_a-d);
    c.residual[zone]=norm(c.dent[zone]);c.damage[zone]=std::max(c.damage[zone],std::min(1.,response.set_a/skin.stroke));}
  }else deform(c,face,zone,skin,response.set_a);
- if(vn<-.15)report(c,-1,p,{-vn,j});
+ report(c,-1,p,{-vn,j});
  return {key,t,force};
 }
 void World::contacts(Car& c){
@@ -269,7 +275,9 @@ void World::contacts(Car& c){
  // station intervals ground_rise bounds the piecewise-linear profile above that plane.
  double distance=dot(bottom-r.p,normal);
  double crest=r.ground_rise+(r.course?(r.kerb?.073:.037):std::abs(r.bend)>.0075?.048:.00135);
- bool ground=c.dented || (flat?bottom.y<0:distance<=crest*normal.y);
+ // Behind the rail the ground is no strip of road: there every corner asks for its own height.
+ const bool wild=r.wild && std::abs(r.y)+norm(box.half)>r.rail[r.y>0]+.7;
+ bool ground=c.dented || wild || (flat?bottom.y<0:distance<=crest*normal.y);
  if(!ground && r.profile){
   V centre=b.point(box.centre)-r.p,along=transpose(b.R)*r.ahead;
   double span=std::abs(along.x)*box.half.x+std::abs(along.y)*box.half.y+std::abs(along.z)*box.half.z;
@@ -282,7 +290,7 @@ void World::contacts(Car& c){
  if(ground)for(int i=0;i<8;i++){
   V corner={(i&1?-1.:1.)*box.half.x,(i&4?1.:-1.)*box.half.y,(i&2?-1.:1.)*box.half.z};
   V p=b.point(box.centre+corner)+b.R*c.dent[i];
-  if(!r.profile && dot(p-r.p,normal)>(flat?0.:crest)*normal.y)continue;
+  if(!r.profile && !wild && dot(p-r.p,normal)>(flat?0.:crest)*normal.y)continue;
   double height=terrain(r,p,surf,flat);
   if(p.y<height){
    V n=flat?normal:surface_normal(r,p);floor_hit(c,i,p,n,(height-p.y)*n.y);mask|=1u<<i;}
@@ -321,7 +329,7 @@ void World::contacts(Car& c){
   }
  }
  c.edge_stroke={};
- V ring[count][2];double above[count][2];
+ V ring[count][2];double above[count][2],past[count][2];      // `past`: how far a corner is beyond the front of the rail. The ground under it matters only where it, or the other end of an edge, is
  BeamLoads loads{};double total[3]{},penetration[3]{};V patch[3]{};
  bool flank=face_of(c,n)<2;
  auto consider=[&](V p,double height){
@@ -330,18 +338,21 @@ void World::contacts(Car& c){
   patch[bay]+=p*depth;total[bay]+=depth;penetration[bay]=std::max(penetration[bay],depth);
  };
  auto edge=[&](V p,V q,double hp,double hq){
+  if(std::max(hp,hq)<.30 || std::min(hp,hq)>.97)return;
   for(double level:{.30,.38,.455,.53,.61,.66,.74,.815,.89,.97})
    if((hp-level)*(hq-level)<0)consider(p+(q-p)*((level-hp)/(hq-hp)),level);};
  auto& spec=c.setup->s;
  for(int j=0;j<count;j++)for(int k=0;k<2;k++){
   int f=j<=count/2?j:count-j;const double x=belt[2*f]*(j<=count/2?1:-1),z=belt[2*f+1];
-  V p=b.point(V{x,spec.hull[1+3*k],z}-c.cg);ring[j][k]=p;
-  double hp=p.y-terrain(r,p,surf,false);above[j][k]=hp;
-  consider(p,hp);
+  V p=b.point(V{x,spec.hull[1+3*k],z}-c.cg);ring[j][k]=p;past[j][k]=-dot(p-face.base,n);
  }
- for(int j=0;j<count;j++){int next=(j+1)%count;
-  edge(ring[j][0],ring[j][1],above[j][0],above[j][1]);
-  for(int k=0;k<2;k++)edge(ring[j][k],ring[next][k],above[j][k],above[next][k]);
+ for(int j=0;j<count;j++){const int next=(j+1)%count,last=(j+count-1)%count;
+  for(int k=0;k<2;k++)if(past[j][k]>0 || past[j][1-k]>0 || past[next][k]>0 || past[last][k]>0)above[j][k]=ring[j][k].y-terrain(r,ring[j][k],surf,false);
+ }
+ for(int j=0;j<count;j++)for(int k=0;k<2;k++)if(past[j][k]>0)consider(ring[j][k],above[j][k]);
+ for(int j=0;j<count;j++){const int next=(j+1)%count;
+  if(past[j][0]>0 || past[j][1]>0)edge(ring[j][0],ring[j][1],above[j][0],above[j][1]);
+  for(int k=0;k<2;k++)if(past[j][k]>0 || past[next][k]>0)edge(ring[j][k],ring[next][k],above[j][k],above[next][k]);
  }
  c.rail_face=-2;
  for(int bay=0;bay<3;bay++){
@@ -402,7 +413,7 @@ void World::loose_contacts(Car& owner){
  };
  if(owner.motor.im && !owner.motor_supported())
   collide(owner.motor,{{},{.28,.23,.32}},owner.motor_path,true);
- for(auto& p:owner.debris)collide(p.b,{{},{.71,.04,.30}},p.path,true);
+ for(auto& p:owner.debris)collide(p.b,{{},p.half},p.path,true);
  for(int i=0;i<4;i++)if(owner.loose_wheels&(1u<<i)){
   auto& t=owner.c[i];auto& s=owner.setup->s;if(s.wheel_mass[i]<=0)continue;
   FreePath path{t.loose_station,t.loose_seeded,t.left_parent};double r=s.tyre_radius[i];
@@ -467,7 +478,7 @@ bool World::near(const Car& a,const Car& b){
 void World::step(double h){
  flow_time-=h;
  if(flow_time<=0){air_field();flow_time+=.010;}
- auto fine=[h](const Car& c){return c.active && c.impact_window>0 && h>c.contact_h*(1+1e-9);};
+ auto fine=[h](const Car& c){return c.active && c.impact_window>0 && h>contact_step*(1+1e-9);};
  bool any=false;for(auto& c:cars){c.party=0;any|=fine(c);}
  if(any){
   const int n=int(cars.size());
@@ -485,17 +496,14 @@ void World::step(double h){
 void World::step(double h,int party){
  double finest=h;bool any=false;
  for(auto& c:cars){c.stepping=c.active && c.party==party;
-  if(c.stepping){any=true;if(c.impact_window>0)finest=std::min(finest,c.contact_h);}}
+  if(c.stepping){any=true;if(c.impact_window>0)finest=std::min(finest,contact_step);}}
  if(!any)return;
  if(h>finest*(1+1e-9)){
   int count=int(std::ceil(h/finest));double base=clock.step;clock.step=h/count;
   for(int i=0;i<count;i++)step(clock.step,party);
   clock.step=base;return;
  }
- for(auto& c:cars)if(c.stepping){
-  c.impact_window=std::max(0.,c.impact_window-h);
-  c.fine_window=std::max(0.,c.fine_window-h);if(c.impact_window<=0)c.contact_h=contact_step;
- }
+ for(auto& c:cars)if(c.stepping)c.impact_window=std::max(0.,c.impact_window-h);
  for(auto& patch:patches)if(cars[patch.a].stepping)patch.live=false;
  for(auto& a:cars)if(a.stepping){
   a.door_force[0]=a.door_force[1]={};a.shell_elastic=a.rail_elastic=0;a.before_w=a.body.w;a.before_v=a.body.v;a.struck=false;
@@ -505,6 +513,7 @@ void World::step(double h,int party){
   a.tick(h,track->stations.empty(),track.get());if(a.loose_wheels && !track->stations.empty())free_beams(a);
   V before=a.body.v;contacts(a);a.acceleration+=(a.body.v-before)/h;
   if(seat_load)finish_seats(a,h);
+  a.holding(h,track->stations.empty());
  }
  for(auto& a:cars)if(a.stepping && (a.loose_wheels || !a.debris.empty() || (a.motor.im && !a.motor_supported())))loose_contacts(a);
  for(std::size_t i=0;i<cars.size();i++)for(std::size_t j=i+1;j<cars.size();j++){
@@ -517,9 +526,11 @@ void World::step(double h,int party){
    V va=a.body.v,vb=b.body.v;pair_hit(a,b,n,depth);
    a.acceleration+=(a.body.v-va)/h;b.acceleration+=(b.body.v-vb)/h;}
  }
+ // What people in the car go through: how much its speed has changed within about the last fifth of a second, beside what gravity does. As a vector: the push of the
+ // ground and that of the rail on the other side take each other away.
+ for(auto& a:cars)if(a.stepping)a.jolt=a.jolt*(1-h/.2)+(a.body.v-a.before_v-gravity*h);
  if(!tread_contacts.empty())release_treads();
  patches.erase(std::remove_if(patches.begin(),patches.end(),[](const CollisionPatch& p){return !p.live;}),patches.end());
- for(auto& c:cars)if(c.stepping && c.struck)c.shock(h);
 }
 extern "C" {
 World* world_new(const double* data,int n,double h){
@@ -542,7 +553,7 @@ World* world_copy(const World* w){try{return w?new World(*w):nullptr;}catch(...)
 void world_assign(World* dst,const World* src){if(dst&&src&&dst->cars.size()==src->cars.size())*dst=*src;}
 int car_add(World* w,const double* p,double pos,double off,double speed){
  if(!w||!std::isfinite(pos)||!std::isfinite(off)||!std::isfinite(speed)||!valid_spec(p))return -1;
- try{Car a(build(*w,p));if(!a.fit())return -2;a.settle();a.place(w->track->at(pos),off,speed);
+ try{Car a(build(*w,p));a.sea=w->sky;a.sky=w->sky.above(w->track->at(pos).p.y);a.induction.core=a.induction.charge_temperature=w->sky.temperature;for(auto& t:a.c){t.disc.temperature=t.pads.temperature=t.carrier.temperature=t.caliper.temperature=t.fluid.temperature=w->sky.temperature;}if(!a.fit())return -2;a.settle();a.place(w->track->at(pos),off,speed);
   for(std::size_t i=0;i<w->cars.size();i++)if(!w->cars[i].active){a.id=int(i);w->cars[i]=std::move(a);return int(i);}
   a.id=int(w->cars.size());w->cars.push_back(std::move(a));return w->cars.back().id;
  }catch(...){return -1;}
@@ -596,7 +607,13 @@ int car_mount_rates(World* w,int i,const double rates[4]){
  std::copy(rates,rates+4,c->mount_k);c->individual_mounts=true;return 0;
 }
 void car_input(World* w,int i,const double in[8]){if(auto c=get(w,i);c&&in)for(int j=0;j<8;j++)c->input[j]=std::isfinite(in[j])?in[j]:0;}
+int car_starter(World* w,int i,int held){if(auto c=get(w,i)){c->starter_key=held!=0;return 0;}return -1;}
+int car_clutch(World* w,int i,double pedal){if(auto c=get(w,i);c&&std::isfinite(pedal)){c->clutch_foot=clip(pedal,0,1);return 0;}return -1;}
 void car_joint(World* w,int i,int j,const double p[4]){if(auto c=get(w,i);c&&p)c->joint(j,p);}
+int world_air(World* w,double kelvin,double pascal,double humidity){
+ if(!w || !(kelvin>200 && kelvin<340) || !(pascal>3e4 && pascal<1.2e5) || !(humidity>=0 && humidity<=1))return -1;
+ w->sky={kelvin,pascal,humidity,moist_density(kelvin,pascal,humidity)};
+ for(auto& c:w->cars){c.sea=w->sky;c.aero_age=0;}return 0;}
 void world_step(World* w,double dt){if(w){
  for(auto& c:w->cars){for(auto& sample:c.scrapes)sample.load=0;for(auto& t:c.c)t.kerb_load=t.stop_load=0;}
  w->clock.advance(dt,[&](double h){w->step(h);});}}
@@ -612,22 +629,21 @@ int car_state(const World* w,int i,double* out){if(!w || !out || i<0 || std::siz
   double x;int key=2*w->track->rail_span(r,w->cars[i].origin(),x)+(r.y>0);
   for(const auto& post:w->posts)if(post.id==key){state.rail_set[0]=post.section.set;state.rail_broken[0]=post.broken();break;}
  }
+ state.jolt[0]=norm(w->cars[i].jolt);
  std::memcpy(out,&state,sizeof state);return sizeof state/sizeof(double);}
 int car_joints(World* w,int i,double* out){auto c=get(w,i);if(!c||!out)return -1;
- c->panel_read=true;
- for(int j=0;j<nj;j++){auto& a=c->joints[j];out[3*j]=a.peak;out[3*j+1]=a.slip;out[3*j+2]=a.broken;
-  a.peak=a.slip=0;}return nj;}
+ c->drain();for(int j=0;j<nj;j++){auto& a=c->seen[1][j];out[3*j]=a.peak;out[3*j+1]=a.slip;out[3*j+2]=c->joints[j].broken;a.peak=a.slip=0;}return nj;}
 int world_events(World* w,double* out,int max){if(!w||!out||max<0)return -1;
  int n=std::min(max,w->count);for(int i=0;i<n;i++){std::memcpy(out+i*7,&w->events[w->first],sizeof(Event));
   w->first=(w->first+1)%w->events.size();}w->count-=n;return n;}
 int world_loose(const World* w,double* out,int max){
  if(!w||max<0||(!out && max))return -1;
  int n=0;for(auto& c:w->cars)if(c.active){
-  auto append=[&](int j,const Body& b){if(n>=max)return;double* row=out+12*n++;
+  auto append=[&](int j,const Body& b,V at=V{}){if(n>=max)return;double* row=out+15*n++;put(row+12,at);
    row[0]=c.id;row[1]=j;put(row+2,b.p);put(row+5,b.q);put(row+9,b.v);};
   for(int i=0;i<4;i++)if(c.c[i].detached && c.setup->s.wheel_mass[i]>0)
    append(c.joints[J_wheel+i].broken?J_wheel+i:J_hub+i,c.c[i].loose);
-  for(auto& part:c.debris)append(J_aero+int(clip(c.setup->s.aero_joint[part.panel],0,15)),part.b);
+  for(auto& part:c.debris)append(PART_ROW+part.part,part.b,part.centre);
   if(!c.motor_supported() && c.motor.im)append(J_engine_mount,c.motor);
   for(int i=0;i<4;i++){bool held=alive(c,J_coil_top+i)&&alive(c,J_coil_bottom+i);
    for(int j=0;j<5;j++)held|=alive(c,J_link_in+5*i+j)&&alive(c,J_link_out+5*i+j);

@@ -34,14 +34,3 @@ TAIL=dict(length=.24,taper=math.radians(9),width=1.71,height=.62,side=.154)
 FIN=dict(short=dict(area=.074,mass=.9),tall=dict(area=.216,mass=1.7))
 # ---------- roof scoop ----------
 SCOOP=dict(area=.029,capture=.020)
-def effectiveness(ntu,ratio):
-    """Crossflow heat exchanger, both flows unmixed (Kays and London, Compact Heat Exchangers)."""
-    return 1-math.exp((math.exp(-ratio*ntu**.78)-1)*ntu**.22/ratio)
-def scoop_cooling(base=.70,ratio=.5,flow=1+SCOOP['capture']/.060):
-    """How much better the intercoolers work with a third more cooling air than their side ducts bring."""
-    lo,hi=.1,10.
-    for _ in range(60):
-        n=(lo+hi)/2
-        if effectiveness(n,ratio)<base:lo=n
-        else:hi=n
-    return round(effectiveness(n,ratio/flow)/base,4)

@@ -1,0 +1,5 @@
+/* One rigid part, for car_hold(): X(name, count). SI, positions of the car as built. */
+X(mass,1) X(centre,3) X(inertia,3) X(base,1) /* what it moves with: 0 shell, 1-4 wheel carriers, 5 engine */
+X(lies,1) /* part that bears it when no screw holds it, or -1 */ X(there,1) X(fixed,1) /* 1 when a joint of the engine moves it */ X(panel,1) /* which of the 16 surfaces that the engine reports is gone without it, or 0 */ X(within,1) /* the part whose hollow it was built into, plus one, or 0 */
+X(fits,1) /* 1 when it is pressed, wedged, clipped or threaded into what it lies on and stays there without a screw */
+X(leaves,3) /* the way on which the workshop takes it off once nothing sits on it any more, 0 when it has none */

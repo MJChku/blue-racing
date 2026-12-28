@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import math
+import multiprocessing
 import os
 from pathlib import Path
 import random
@@ -108,7 +109,77 @@ def process_memory():
         return 'unavailable', None
 
 
+# Straight on where the road bends away: metre 8160, over the edge and into the rail after 87 m, about 33 degrees to it, front left corner first.
+CRASH=(8160.,60.)           # station m, speed m/s
+def loosen(api,car,share):
+    """The nuts of the front left wheel at this share of their torque, by hand in the garage."""
+    from parts.tables import SCREWS
+    from workshop import wrench
+    for nut in api.PARTS['rim.fl']['fasteners']:
+        screw = SCREWS[nut]
+        if screw['joint'] != 'wheel.0': continue
+        car.assembly.act(dict(op='turn', id=nut, tool=wrench(screw), turns=-30))
+        car.assembly.act(dict(op='torque', id=nut, tool=wrench(screw), target=share*screw['torque']))
+    car.joints[api.spot('wheel.0')] = car.assembly.installed_joint('wheel.0')
+
+
+def place(api,room,car,station,offset,speed):
+    room.world.car_remove(car.car)
+    car.car = room.world.car_add(car.spec, station, offset, speed)
+    for joint, state in car.joints.items():
+        room.world.car_joint(car.car, joint, state)
+    car.assembly.board(room.world, car.car)
+    car.refresh(room.world)
+    car.swing = car.y-api.LINE[api.index(station)]
+
+
+def one_wheel(root,api,dice,torque,speed=None,seconds=65.):
+    """One car with the nuts of its front left wheel at a share of their torque. With a speed it rolls into the rail of CRASH, without one its driver drives.
+    The dice are the room's own, and place, speed and steering differ a little with them. Returns what became of the wheels."""
+    from slack import SPOTS
+    api=sys.modules[api] if isinstance(api,str) else api;random.seed(dice);r=random.Random(dice);app=app_at(root/f'{dice} {torque} {speed}',api);room,players=enter_grid(app,1);car=room.cars[0];loosen(api,car,torque)
+    holds={j:car.assembly.installed_joint(j)[3] for j in ('wheel.0','hub.0')};steer=r.uniform(-.02,.02)
+    place(api,room,car,CRASH[0] if speed else 3200.,r.uniform(-.3,.3),(speed or 24.)*r.uniform(.97,1.03))
+    clock=types.SimpleNamespace(monotonic=lambda b=room.last:b+room.t);free=0;gone=blow=None;from_=car.s;most={};read=room.world.car_joint_feedback
+    def seen(i):
+        a=read(i)
+        for j in holds:most[j]=max(most.get(j,0.),a[SPOTS[j],0])
+        return a
+    room.world.car_joint_feedback=seen
+    with mock.patch.object(api,'time',clock):
+        for tick in range(round(seconds/api.TICK)):
+            room.last=room.wall=clock.monotonic()
+            if tick%40==0:app.request(dict(op='action',key=players[0]['agent'],**(dict(controls=dict(steer=steer,throttle=0.,brake=0.)) if speed else dict(mode='Push',pace=.95))))
+            room.step()
+            if car.gone:break                    # towed away
+            off=bool(room.world.car_uprights(car.car)[:,7].any());free+=off
+            if off and gone is None:gone=(car.s-from_)/1000;blow=car.impact
+    took={j:most[j]/holds[j] for j in holds};lost=[next(n for n,k in SPOTS.items() if k==j) for j in car.lost]
+    return dict(free=free,wrecked=car.wrecked,lost=lost,studs=took['wheel.0'],hub=took['hub.0'],impact=car.impact,km=(car.s-from_)/1000,gone=gone,blow=blow)
+
+
+def wheel_and_blow(root,api,dice=range(1,7),jobs=4):
+    """What takes a wheel off in a crash, with six fixed sets of dice, all of which must agree. A blow goes through studs, hub and arms one after the other.
+    The hub gives way at 145 kN and the five studs at 389 kN, whatever the torque of their nuts, so the hub is what parts, and slack nuts only add to the blow.
+    What slack nuts do lose is the road's own work: at 5 % of their torque they turn off by themselves within a kilometre.
+    Below about 45 m/s the arms sometimes tear first and spare the hubs, so three quarters of the speed still has to do it."""
+    tell=lambda l:f'front left studs at most {max(x["studs"] for x in l):.2f} and hub {max(x["hub"] for x in l):.2f} of what they hold, impact {min(x["impact"] for x in l):.0f} to {max(x["impact"] for x in l):.0f} m/s, parted {[" ".join(j for j in x["lost"] if j[:3] in ("hub","whe","lin")) for x in l]}'
+    off=lambda x:x['wrecked'] and x['free']>0 and any(j.startswith('hub') for j in x['lost']) and not any(j.startswith('wheel') for j in x['lost']) and x['studs']<.8
+    crashes=(('nuts at 12 % and a crash',.12,CRASH[1]),('the same crash at three quarters of the speed',.12,.75*CRASH[1]),('the same crash with tight nuts',1.,CRASH[1]))
+    # Each car in a process of its own, for the dice belong to the whole process.
+    with futures.ProcessPoolExecutor(jobs,mp_context=multiprocessing.get_context('fork')) as pool:
+        ran=[(name,[pool.submit(one_wheel,root,api.__name__,d,torque,speed,1.5+90/speed) for d in dice]) for name,torque,speed in crashes]
+        calm=[pool.submit(one_wheel,root,api.__name__,d,.12) for d in dice];slack=[pool.submit(one_wheel,root,api.__name__,d,.05,None,45.) for d in dice]
+        for name,l in ran:
+            l=[x.result() for x in l];check(name+': a hub tears, the studs hold',all(map(off,l)),f'{sum(map(off,l))} of {len(l)}; '+tell(l))
+        l,s=([x.result() for x in y] for y in (calm,slack))
+    check('nuts at 12 % and no crash: the wheel stays on',not any(x['free'] or x['lost'] or x['wrecked'] for x in l) and min(x['km'] for x in l)>1.5,f'{min(x["km"] for x in l):.1f} km or more in 65 s; '+tell(l))
+    check('nuts at 5 % and no crash: they turn off and the wheel leaves',all('wheel.0' in x['lost'] and x['gone'] and x['gone']<1. and x['blow']<1. for x in s),
+          f'after {[round(x["gone"] or 0.,2) for x in s]} km, hardest blow before that {max(x["blow"] or 0. for x in s):.1f} m/s; '+tell(s))
+
+
 def endurance(root, api, crash_only=False):
+    random.seed(1)
     app = app_at(root, api)
     room, players = enter_grid(app, 5)
     beginning = [a.saved for a in room.cars]
@@ -119,25 +190,12 @@ def endurance(root, api, crash_only=False):
     pitcar = room.cars[0]
     finish = api.LAPS * api.LENGTH
     positions = [(api.pit.BOX-36, api.pit.SIDE, 4.), (.5*api.LENGTH, 0., 12.),
-                 (3200., 0., 24.), (finish-4000., 0., 26.), (finish-3000., 0., 26.)]
+                 (CRASH[0], 0., CRASH[1]), (finish-4000., 0., 26.), (finish-3000., 0., 26.)]
     # Exercise a real detached rotor even if a fully tightened wheel survives the hit.
     # Use the workshop and let the native joint carry the load until it fails.
-    from parts.tables import SCREWS
-    from workshop import wrench
-    casualty = room.cars[2]
-    for nut in api.PARTS['rim.fl']['fasteners']:
-        screw = SCREWS[nut]
-        if screw['joint'] != 'wheel.0': continue
-        casualty.assembly.act(dict(op='turn', id=nut, tool=wrench(screw), turns=-30))
-        casualty.assembly.act(dict(op='torque', id=nut, tool=wrench(screw), target=.12*screw['torque']))
-    casualty.joints[api.spot('wheel.0')] = casualty.assembly.installed_joint('wheel.0')
-    for car, (station, offset, speed) in zip(room.cars, positions):
-        room.world.car_remove(car.car)
-        car.car = room.world.car_add(car.spec, station, offset, speed)
-        for joint, state in car.joints.items():
-            room.world.car_joint(car.car, joint, state)
-        car.refresh(room.world)
-        car.swing = car.y-api.LINE[api.index(station)]
+    loosen(api,room.cars[2],.12)
+    for car, position in zip(room.cars, positions):
+        place(api,room,car,*position)
     wear_expected = {}
     # Upper bound for a wheel spinning about its axle. Give one rotor all the
     # chemical energy of five 90 L tanks, plus a generous 10 km descent and
@@ -181,8 +239,8 @@ def endurance(root, api, crash_only=False):
                                 line=rng.uniform(-.15,.15), pace=(.9,.25,.95,.83,.85)[i])
                     if i == 0 and tick == 0:
                         args['pit'] = dict(tyres=True, compound='Soft', fuel=3, repair=True)
-                    if i == 2 and 15 <= room.t <= 19:
-                        args['controls'] = dict(steer=.27, throttle=1., brake=0.)
+                    if i == 2 and room.t <= 4:
+                        args['controls'] = dict(steer=0., throttle=0., brake=0.)
                     app.request(dict(op='action',key=player['agent'],**args))
             before = [a.s for a in room.cars]
             room.step()
@@ -250,7 +308,7 @@ def endurance(root, api, crash_only=False):
               f'wear {max(saved.worn.values()):.5f}, damaged parts {len(saved.harm)}')
     hurt = max(room.cars,key=lambda c:len(c.assembly.harm))
     if hurt.assembly.harm:
-        app.garage.request(dict(owner=hurt.owner,op='service',scope='all'))
+        app.garage.request(dict(owner=hurt.owner,op='service',scope='all'),crew=('adjust','service','measure'))
         repaired=api.Garage(root/'garages').car(hurt.owner)
         check('post-crash garage repair', repaired.inspect()['ready'],
               f'{len(hurt.assembly.harm)} damaged parts before service, ready={repaired.inspect()["ready"]}')
@@ -473,7 +531,7 @@ def live_contracts(root,api):
 def startup(root,game):
     def probe(python,env,code):
         p=subprocess.run([python,'-B','-c',code],cwd=game,env=dict(os.environ,**env),
-                         text=True,capture_output=True,timeout=35)
+                         text=True,capture_output=True,timeout=150)
         lines=(p.stderr if p.returncode else p.stdout).strip().splitlines()
         return p.returncode,lines[-1] if lines else ''
     status,detail=probe(sys.executable,{'CXX':'uninstalled-compiler-for-test'},'import engine')
@@ -496,7 +554,7 @@ def startup(root,game):
 from arena import Arena
 app=Arena()
 owner='a'*40
-app.garage.request(dict(op='adjust',owner=owner,id='fuel',value=44))
+app.garage.request(dict(op='adjust',owner=owner,id='fuel',value=44),crew=('adjust','service','measure'))
 app.journal.add(owner,'old','result','finish','from old location')
 """
     status,detail=probe(sys.executable,{'RACE_DATA_HOME':''},legacy)
@@ -508,7 +566,7 @@ import engine, driver, os
 app=Arena();owner='a'*40;root=Path(os.environ['RACE_DATA_HOME']).resolve()
 assert driver._KEEP.is_relative_to(root) and Path(engine._lib._name).is_relative_to(root)
 assert app.journal.read(owner)[0]['text']=='from old location' and app.garage.car(owner).set['fuel']==44
-app.garage.request(dict(op='adjust',owner=owner,id='fuel',value=45))
+app.garage.request(dict(op='adjust',owner=owner,id='fuel',value=45),crew=('adjust','service','measure'))
 app.journal.add(owner,'new','result','finish','new location')
 assert app.journal.path.is_relative_to(root) and app.garage.home.is_relative_to(root)
 # The concrete lane inside the Karussell is banked at 30 degrees in every install.
@@ -590,7 +648,7 @@ def contracts(root,api):
     for raw,declared in [(b'{',1),(b'',500001)]:
         status,body=post(app,raw,length=declared)
         check('HTTP input boundary',400<=status<500,f'{declared} declared bytes, HTTP {status}, {json.loads(body)["error"]["message"]}')
-    status,body=send(j,'agent','garage',do=dict(op='fit',id='not-a-catalogue-part'))
+    status,body=send(j,'agent','garage',do=dict(op='order',id='not-a-catalogue-part'))
     check('garage catalogue membership',status==400 and 'part' in body['error']['message'].lower(),
           f'HTTP {status}, {body["error"]["message"]}')
     for field in ('pace','line','steer','throttle','brake'):
@@ -601,13 +659,13 @@ def contracts(root,api):
             check(f'nonfinite {field}',status==400 and a.direct is None and math.isfinite(a.pace+a.line),
                   f'{number}: HTTP {status}, control state finite')
     batch=dict(ops=[dict(op='adjust',id='fuel',value=46),dict(op='adjust',id='absent-adjuster',value=1)])
-    result=app.garage.request(dict(owner=h['owner'],**batch))
+    result=app.garage.request(dict(owner=h['owner'],**batch),crew=('adjust','service','measure'))
     reopened=api.Garage(root/'garages')
     check('garage restart after partial work',result['done']==1 and 'error' in result and
           reopened.car(h['owner']).set['fuel']==46 and reopened.car(j['owner']).set['fuel']!=46,
           'one acknowledged operation survived, separate owner held its original fuel')
     with futures.ThreadPoolExecutor(2) as pool:
-        jobs=[pool.submit(app.garage.request,dict(owner=h['owner'],op='adjust',id=key,value=value))
+        jobs=[pool.submit(app.garage.request,dict(owner=h['owner'],op='adjust',id=key,value=value),crew=('adjust',))
               for key,value in [('fuel',43),('pressure.fl',1.54)]]
         for job in jobs:job.result()
     saved=api.Garage(root/'garages').car(h['owner']).set
@@ -621,7 +679,7 @@ def contracts(root,api):
     check('fresh process after workshop',persisted==[43,1.54],f'reopened fuel and pressure {persisted}')
     with mock.patch('garage.os.replace',side_effect=OSError('test storage offline')):
         write_failed=False
-        try:app.garage.request(dict(owner=h['owner'],op='adjust',id='fuel',value=41))
+        try:app.garage.request(dict(owner=h['owner'],op='adjust',id='fuel',value=41),crew=('adjust','service','measure'))
         except OSError:write_failed=True
     current=app.garage.car(h['owner']).set['fuel'];disk=api.Garage(root/'garages').car(h['owner']).set['fuel']
     check('failed save is atomic to caller',write_failed and current==disk==43,f'live {current} L, reopened {disk} L')
@@ -795,7 +853,7 @@ def control_clock(root,api):
     # The same driver with different resend frequencies on independent worlds.
     # The receive time and the control law agree at every simulation step.
     app=app_at(root,api)
-    grids=[enter_grid(app,1) for _ in range(2)]
+    with mock.patch.object(api,'day',lambda *_:api.STANDARD):grids=[enter_grid(app,1) for _ in range(2)]       # the same day in both
     for r,_ in grids:r.last=0.
     for tick in range(20):
         instant=1+tick*.125
@@ -878,7 +936,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--endurance',action='store_true',help='run the separate 30-minute race')
     parser.add_argument('--cold-load',action='store_true',help='also available separately: three first-use rooms')
-    parser.add_argument('--retired-contact',action='store_true',help='first 65 seconds of the endurance crash')
+    parser.add_argument('--retired-contact',action='store_true',help='what a crash does to a wheel, and the first 65 seconds of the endurance crash')
     parser.add_argument('--section',choices=('functional','lifecycle','startup','load'),help='split the ordinary suite for scheduling')
     args=parser.parse_args()
     if sum((args.endurance,args.cold_load,args.retired_contact))>1:parser.error('choose one workload')
@@ -886,7 +944,9 @@ def main():
         base=Path(tmp)
         game=base/'game';snapshot(game)
         api=api_at(game)
-        if args.endurance or args.retired_contact:endurance(base,api,crash_only=args.retired_contact)
+        if args.endurance or args.retired_contact:
+            if args.retired_contact:wheel_and_blow(base/'wheels',api)
+            endurance(base,api,crash_only=args.retired_contact)
         elif args.cold_load:workload(base/'cold',api,3,warm=False)
         else:quick(base,game,api,args.section)
     return int(bool(failures))

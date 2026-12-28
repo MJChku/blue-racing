@@ -5,6 +5,8 @@ import {geometry} from './world.js'
 import {body,strap as laid,SHOULDER} from './figure.js'
 import {createArms,elbow} from './shop/arms.js'
 import {closeRound,PALM,WRIST} from './shop/hand.js'
+import {Occupant,LEVER,NOD} from './occupant.js'
+import {Paddles,fingers,SPREAD,TURNED,GRIP,ROUND,ANGLE} from './paddles.js'
 const near=(p,a,b)=>{const x=b.map((k,j)=>k-a[j]),y=p.map((k,j)=>k-a[j]),t=clamp((x[0]*y[0]+x[1]*y[1]+x[2]*y[2])/(x[0]**2+x[1]**2+x[2]**2),0,1);return Math.hypot(...y.map((k,j)=>k-x[j]*t))}
 let weave=null,grips=null
 // The bends of a hand on the rim for some ways to lie on it. In the frame of the wheel u goes outwards from the rim, v along it and w towards the driver; the spoke is in the way of the fingers.
@@ -18,26 +20,7 @@ const shut=(roll,i)=>{const t=clamp((roll-ROLLS[0])/.2,0,ROLLS.length-1.001),k=M
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),V=(x,y,z)=>new T.Vector3(x,y,z)
 
-// A mass on a spring: how a strapped-in body follows the car. Accelerations in m/s², result in metres.
-const LIMITS=[['x',-.075,.075],['y',-.04,.035],['z',-.03,.10]]
 export const RATIO=12      // as in human.py
-export class Sway{
- constructor(hertz=2.1,damping=.42){this.k=(hertz*6.283)**2;this.c=2*damping*hertz*6.283;this.x=V(0,0,0);this.v=V(0,0,0)}
- // right, up and forward acceleration of the car; the body lags behind.
- step(dt,right,up,forward,share=.32){
-  const n=Math.max(1,Math.ceil(dt/.008)),h=Math.min(dt,.1)/n
-  for(let i=0;i<n;i++){
-   this.v.x+=(-share*right-this.k*this.x.x-this.c*this.v.x)*h;this.v.y+=(-share*up-this.k*2*this.x.y-this.c*this.v.y)*h;this.v.z+=(-share*forward-this.k*this.x.z-this.c*this.v.z)*h
-   this.x.addScaledVector(this.v,h)
-  }
-  // Belts, seat and neck restraint end the travel.
-  this.v.clampLength(0,2.2)
-  for(const [k,a,b] of LIMITS){const x=this.x[k];if(x<a||x>b){this.x[k]=clamp(x,a,b);this.v[k]*=-.15}}
-  return this.x
- }
- rest(){this.x.set(0,0,0);this.v.set(0,0,0)}
-}
-
 const FOLDS=`
 float h1(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float n1(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
@@ -89,7 +72,7 @@ function crest(){
  const c=document.createElement('canvas');c.width=256;c.height=128;const x=c.getContext('2d');x.fillStyle='#e9ecef';x.font='italic 800 46px Saira,Arial';x.textAlign='center';x.textBaseline='middle';x.fillText('SLIPSTREAM',128,40,240)
  x.font='700 30px Saira,Arial';x.fillText('LOOP RACING',128,92,220);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t
 }
-const OPEN=[.75,.55,.25,.80,.60,.30],GRIP=.034,HOLD=.012,ROUND=.0155     // the rim crosses the palm below the fingers, a little above the spoke; its radius
+const HOLD=.012                                                          // the hands lie a little above the spoke
 let patch
 export class Driver{
  constructor(color,column,parent){
@@ -137,38 +120,37 @@ export class Driver{
   this.hands=createArms(this.root,weave,{look:'race',cloth:'#15171b',palm:'#7b1a18',sleeve:'#2a323e',lengths:[.330,.280],short:.012});this.hands.right.root.visible=this.hands.left.root.visible=true;this.dressed=false;this.hands.ready.then(()=>this.dressed=true)      // they come a moment after him
   this.arms=[-1,1].map(s=>{
    grips??=ROLLS.map(holding)
-   return {s,hand:s>0?this.hands.left:this.hands.right,bend:[...grips[4]],pull:0,roll:.45,tilt:0,shoulder:V(s*SHOULDER[0],SHOULDER[1],SHOULDER[2]),at:V(),elbow:V(),known:false}
+   return {s,hand:s>0?this.hands.left:this.hands.right,bend:[...grips[4]],roll:.45,tilt:0,shoulder:V(s*SHOULDER[0],SHOULDER[1],SHOULDER[2]),at:V(),elbow:V(),known:false}
   })
   // The rim in the frame of the column: its axis is y and points at the driver, z is up. The source model stands slightly turned.
-  const e=column.parent.matrix.elements;this.level=Math.atan2(e[1],e[9]);this.gear=null
-  this.grip=V();this.across=V();this.thumb=V();this.fingers=V();this.palm=V();this.fore=V();this.frame=new T.Matrix4();this.back=new T.Matrix4();this.along=V();this.toward=V();this.spinning=new T.Matrix4();this.turn=new T.Quaternion();this.up=V(0,1,0);this.d=V();this.body=new Sway(2.4,.5);this.skull=new Sway(1.9,.40);this.time=0
+  const e=column.parent.matrix.elements;this.level=Math.atan2(e[1],e[9]);this.shift=new Paddles()
+  this.grip=V();this.across=V();this.thumb=V();this.fingers=V();this.palm=V();this.fore=V();this.frame=new T.Matrix4();this.back=new T.Matrix4();this.along=V();this.toward=V();this.spinning=new T.Matrix4();this.turn=new T.Quaternion();this.up=V(0,1,0);this.d=V();this.person=new Occupant();this.time=0
  }
  pose(state,dt,calm,felt){
   // The rim turns twelve times as far as the road wheels. The hands stay on it as far as arms reach; beyond that it slides through them.
   const rim=state.steering*RATIO,turn=clamp(rim,-2.3,2.3),right=felt.right,ahead=felt.ahead;this.time+=dt
-  const b=this.body.step(dt,right,0,ahead,.10),h=this.skull.step(dt,right,0,ahead,.17)
+  const {trunk:b,head:h}=this.person.step(dt,right,ahead)
   this.torso.rotation.set(b.z*1.1,0,b.x*1.2);this.torso.position.set(-b.x*.4,0,b.z*.4)
   // Car space has +X on the left, so a sway to the right is negative X. The eyes lead into the corner, or into the slide.
   const buzz=calm?0:Math.min(1,state.v/50)*.0012,look=clamp(-state.steering*2.4+clamp(state.slip||0,-.5,.5)*1.1,-.6,.6)
-  this.head.position.set(-h.x*.8,.915+buzz*Math.sin(this.time*31)-Math.abs(h.z)*.12,.312+clamp(h.z,-.03,.075))
-  this.head.rotation.set(-.02+h.z*2.6,look,h.x*2.4,'YXZ')
+  this.head.position.set(-h.x-b.x*LEVER,.915+buzz*Math.sin(this.time*31)-.5*(h.x*h.x+h.z*h.z)*NOD,.312+h.z+b.z*LEVER)
+  this.head.rotation.set(-.02+h.z*NOD,look,h.x*NOD,'YXZ')
   const base=this.column.parent,wheel=this.spinning;base.updateMatrix();wheel.makeRotationY(this.level-turn).premultiply(base.matrix);wheel.elements[12]-=this.root.position.x;wheel.elements[14]-=this.root.position.z   // of the hands
   this.toward.setFromMatrixColumn(wheel,1);this.along.setFromMatrixColumn(wheel,2)
-  // Paddles behind the rim: the right one shifts up, the left one down.
-  if(this.gear!==null&&state.gear!==this.gear&&state.gear>0)this.arms[state.gear>this.gear?0:1].pull=1
-  this.gear=state.gear??null
+  // Paddles behind the rim turn with it: the right one shifts up, the left one down.
+  const near=Math.abs(rim-turn)<TURNED;this.shift.step(dt,state,[near,near])
   for(const a of this.arms){
    this.across.setFromMatrixColumn(wheel,0).multiplyScalar(a.s);const p=this.grip.set(a.s*.157,.25,.004+HOLD).applyMatrix4(wheel)
-   a.pull=Math.max(0,a.pull-dt/.22);a.at.copy(a.shoulder);a.at.x-=b.x;a.at.z+=b.z
+   const s=this.shift.sides[a.s<0?0:1],out=Math.min(1,s.reach*2.5),open=out*out*(3-2*out);a.at.copy(a.shoulder);a.at.x-=b.x*LEVER;a.at.z+=b.z*LEVER
    if(!Number.isFinite(a.roll+a.tilt)){a.roll=.45;a.tilt=0;a.known=false}       // one frame without good numbers must not stay
    // The hand rolls on the rim and leans along it until the wrist is nearly straight; it follows the forearm of the frame before.
    const f=this.fore.copy(a.known?a.elbow:a.at).sub(p).normalize(),k=a.known?1-Math.exp(-dt*14):1
    a.roll+=(clamp(Math.atan2(f.dot(this.across),Math.max(.05,f.dot(this.toward))),-.35,1.05)-a.roll)*k;a.tilt+=(clamp(-.55*Math.asin(clamp(f.dot(this.along),-1,1)),-.30,.30)-a.tilt)*k;a.known=true
-   const c=Math.cos(a.roll),q=Math.sin(a.roll);this.fingers.copy(this.toward).multiplyScalar(-c).addScaledVector(this.across,-q);this.palm.copy(this.across).multiplyScalar(-c).addScaledVector(this.toward,q)
+   const roll=a.roll+(clamp(a.roll,...SPREAD)-a.roll)*open,c=Math.cos(roll),q=Math.sin(roll);this.fingers.copy(this.toward).multiplyScalar(-c).addScaledVector(this.across,-q);this.palm.copy(this.across).multiplyScalar(-c).addScaledVector(this.toward,q)
    this.thumb.copy(this.along);const v=Math.sin(a.tilt),u=Math.cos(a.tilt);this.d.copy(this.fingers).multiplyScalar(u).addScaledVector(this.along,v);this.thumb.multiplyScalar(u).addScaledVector(this.fingers,-v);this.fingers.copy(this.d)
    p.addScaledVector(this.palm,-PALM-ROUND).addScaledVector(this.fingers,-GRIP);if(a.s>0)this.thumb.negate();this.turn.setFromRotationMatrix(this.frame.makeBasis(this.thumb,this.fingers,this.palm))
-   // Two fingers leave the rim for the paddle.
-   const pull=Math.sin(Math.PI*a.pull);for(let i=0;i<17;i++){const b=shut(a.roll,i);a.bend[i]=i>2&&i<9?b+(OPEN[i-3]-b)*pull:b}
+   for(let i=0;i<17;i++)a.bend[i]=shut(roll,i)
+   if(s.reach>0)fingers(a.bend,3,a.bend,roll,s.reach,s.pull)                                 // two fingers leave the rim for the paddle
    a.elbow.copy(elbow(this.d.copy(p).addScaledVector(this.fingers,-WRIST),a.at,a.s>0,.330,.280));a.hand.set({at:[p.x,p.y,p.z,this.turn.w,this.turn.x,this.turn.y,this.turn.z],bend:a.bend,shoulder:a.at.toArray()})
   }
  }

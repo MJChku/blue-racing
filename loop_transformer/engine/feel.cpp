@@ -39,7 +39,3 @@ extern "C" int car_feel(World* w,int i,double* out){
  for(auto* x:{&f.seat[0],&f.seat[1],&f.seat[2],&f.rim})x->square=x->change=0;
  f.time=0;f.on=true;std::memcpy(out,&o,sizeof o);return 0;
 }
-extern "C" int engine_blows(double mass,double slide,double room,double out[2]){
- if(!out||!(mass>=0)||!(slide>=0)||!(room>0))return -1;
- blows(mass,slide,room,out);return 0;
-}

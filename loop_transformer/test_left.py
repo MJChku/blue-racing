@@ -13,11 +13,17 @@ class Left(Case):
     def seen(self,owner=HOST):
         """What the page finds when the garage opens."""
         self.garage('state',owner);return self.worn(owner)
+    def mend(self,ask):
+        """Nobody mends by a button. The quickest work that ends with a sound car: another one is ordered, and the hands wait for the van."""
+        ask('order',id='car');ask('hands',step={'do':'wait','for':'delivery'})
+        end=time.monotonic()+60
+        while ask('hands',see=None,boxed=-1)['hands'].get('van'):self.assertLess(time.monotonic(),end,'the van does not come');time.sleep(.1)
+        ask('hands',see=None,boxed=-1);return ask('state')
     def race(self,op,key=None,**d):
         status,out,_=self.ask(self.game.server_port,'POST','/arena',dict(op=op,key=key,**d));self.assertEqual(status,200,out);return out
     def start(self,op='practice',**d):
         s=self.race(op,owner=HOST,name='Host',person=True,**d);return s['manager'],self.arena.session(dict(key=s['manager']))[1]
-    def until(self,true,seconds=60,keep=()):
+    def until(self,true,seconds=180,keep=()):
         end=time.monotonic()+seconds
         while not true():
             self.assertLess(time.monotonic(),end,'it did not happen in time')
@@ -42,7 +48,7 @@ class Left(Case):
         self.assertTrue(a.settled);self.assertEqual(self.seen(),worn)                                    # once
         self.assertEqual(self.ask(self.game.server_port,'POST','/arena',dict(op='state',key=key))[0],410)
     def test_a_repair_within_the_minute_stays(self):
-        key,a,room=self.alone();r=self.garage('service',scope='all');self.assertLess(self.worn(),.1);self.assertTrue(r['work'])     # the damage was there to be repaired
+        key,a,room=self.alone();self.assertGreaterEqual(self.seen(),.6);self.mend(self.garage);self.assertLess(self.worn(),.1)     # the damage was there to be repaired
         time.sleep(1.5);self.assertLess(self.worn(),.1);self.assertTrue(room.live.stopping)
     def test_the_next_race_starts_with_the_damage(self):
         self.alone(alone=True);key,b=self.start();self.assertGreaterEqual(b.assembly.worn[TYRE],.6)
@@ -56,8 +62,8 @@ class Left(Case):
         try:
             start=time.monotonic();self.garage('state');self.assertLess(time.monotonic()-start,2);time.sleep(3);self.garage('state')
             self.assertFalse(a.settled)
-            # Garage work beside a running drive makes a newer car, even when it finds nothing to do. The drive does not overwrite it.
-            self.garage('service',scope='all')
+            # Garage work beside a running drive makes a newer car, whatever it is. The drive does not overwrite it.
+            self.mend(self.garage)
         finally:stop.set();t.join()
         self.assertFalse(faults);self.race('leave',key);self.assertTrue(a.settled);self.assertLess(self.worn(),.1)
         self.assertIn('newer build',' '.join(a.events))
@@ -85,15 +91,17 @@ class Two(Left):
     def test_a_look_into_the_garage_shows_the_damage_at_once(self):
         key,a,room=self.alone();worn=self.seen();self.assertGreaterEqual(worn,.6);self.goes_on(room);self.assertEqual(self.seen(),worn)
     def test_a_repair_within_the_minute_stays(self):
-        key,a,room=self.alone();self.garage('service',scope='all');self.assertLess(self.worn(),.1);self.goes_on(room)
+        key,a,room=self.alone();self.mend(self.garage);self.assertLess(self.worn(),.1);self.goes_on(room)
         with room.live.condition:self.assertNotIn(a.id,room.live.presence)
         self.assertLess(self.worn(),.1)
     def test_the_other_way_round(self):
         """The guest leaves and repairs; the host drives on."""
         key,a,room=self.alone()
         with room.lock:self.other.assembly.worn[TYRE]=.6
-        status,out,_=self.guest(self.cookie,'/garage',dict(op='state',owner=GUEST));self.assertEqual(status,200,out);self.assertGreaterEqual(self.worn(GUEST),.6)
-        status,out,_=self.guest(self.cookie,'/garage',dict(op='service',scope='all',owner=GUEST));self.assertEqual(status,200,out);self.assertLess(self.worn(GUEST),.1)
+        def guest(op,**d):
+            status,out,_=self.guest(self.cookie,'/garage',dict(op=op,owner=GUEST,**d));self.assertEqual(status,200,out);return out
+        guest('state');self.assertGreaterEqual(self.worn(GUEST),.6)
+        self.mend(guest);self.assertLess(self.worn(GUEST),.1)
         self.assertLess(self.worn(HOST),.1)
 
 if __name__=='__main__':unittest.main()

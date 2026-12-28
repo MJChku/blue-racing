@@ -108,11 +108,22 @@ double air_density(double temperature, double altitude, double humidity) {
     const double vapor = humidity*610.94*std::exp(17.625*celsius/(celsius+243.04));
     return (p-vapor)/(287.05*temperature) + vapor/(461.5*temperature);
 }
-double solid_support(double speed,double gauge,double film,double depth,double void_fraction){
-    if(film<=0)return 1;
-    const double excess=std::max(0.,film-std::max(0.,depth)*std::clamp(void_fraction,0.,1.));
-    // Partial flooding grows to a continuous wedge over a 2 mm texture scale.
-    const double wetted=std::min(1.,excess/.002);
-    return 1-std::min(1.,wetted*dynamic_pressure(1000.,speed)*.644/std::max(1000.,gauge));
+// Water under the pressure .644 rho v^2/2 leaves through an edge at sqrt(.644) v, contracted to .6. Each side of a rib of width b so takes from the
+// film h, per metre of way, 2*.6*sqrt(.644) h/b, and less once the pressure has reached that of the pressed surface: into the grooves while they have room, and across the whole width at all times.
+Wedge water_wedge(double film,const Drainage& d,double speed,double gauge){
+    if(film<=d.hollow)return {0,film};
+    const double floats=std::sqrt(2*std::max(1000.,gauge)/(1000*.644));const int n=24;     // speed above which the pressure can rise no more
+    const double k=2*.6*std::sqrt(.644)*(speed>floats?floats/speed:1);const double step=d.length/n;
+    double h=film,room=d.groove>0?1.:0.;
+    for(int i=0;i<n;i++){
+        const double into=room*k/std::max(1e-3,d.rib),aside=k/std::max(1e-2,d.width),left=h*std::exp(-(into+aside)*step);
+        if(left<=d.hollow)return {(i+std::log(h/d.hollow)/std::log(h/left))/n,d.hollow};
+        if(d.groove>0)room=std::max(0.,room-(h-left)*into/(into+aside)/d.groove);
+        h=left;
+    }
+    return {1,h};
+}
+double solid_support(double speed,double gauge,double wedge){
+    return 1-wedge*std::min(1.,dynamic_pressure(1000.,speed)*.644/std::max(1000.,gauge));
 }
 } // namespace phys

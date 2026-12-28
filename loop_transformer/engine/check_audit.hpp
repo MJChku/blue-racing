@@ -46,10 +46,11 @@ static void audit_wake(const Spec& spec){
 static void audit_selector(const Spec& spec){
  for(int scene=0;scene<4;scene++){
   Car c(std::make_shared<Build>(spec));c.gear=2;c.body.v=c.body.R.z*(scene==0?-12:12);
-  c.output.speed=(spec.shift_up_rpm[2]+1000)*rpm_unit/(spec.final[0]*spec.ratio[2]);
-  c.c[2].ratio=scene==1?-6.7:scene==2?.6:0;c.c[3].ratio=0;
-  c.select_drive(.0005);
-  check(c.gear==2 && (c.shift>0)==(scene==3),"upshift needs forward travel and coupled contacts");
+  // The automatic decides, and pulls a tenth of a second later.
+  double pulled=0;const auto hold=[&]{c.output.speed=(spec.shift_up_rpm[2]+1000)*rpm_unit/(spec.final[0]*spec.ratio[2]);c.c[2].ratio=scene==1?-6.7:scene==2?.6:0;c.c[3].ratio=0;c.traction=1;};
+  for(double t=.0005;t<.15 && !pulled;t+=.0005){hold();c.select_drive(.0005);if(c.shift>0)pulled=t;}
+  check(c.gear==2 && (pulled>0)==(scene==3),"upshift needs forward travel and coupled contacts");
+  if(scene==3)near(pulled,.1,.002,"the finger takes a tenth of a second");
   if(scene==3)check(c.next_gear==3,"requested pair engages after unloading the clutch");
  }
 }

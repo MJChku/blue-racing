@@ -154,6 +154,7 @@ template<int N,int S=0> inline ArcResponse<N,S> annular_contact(double depth,dou
  // Foundation displacement, web displacement and two tilts times support
  // radius. Uniformly spaced axial supports give K_theta = K_z R^2/2.
  constexpr int D=S>0?6:4;double x[D]{old};const double tilt=.5*web;
+ static_assert(N%4==0);double reach_y[N],reach_z[N];for(int i=0;i<N;i++){reach_y[i]=lever[i].y;reach_z[i]=lever[i].z;}
  auto evaluate=[&](const double* pose,double* g,double (*A)[D],bool save){
   double b=std::max(old,pose[0]),set=base.compress_set(b,old,base.unload);
   double reaction=base.unload*(b-set),soft=soft_k*std::max(0.,depth-b);
@@ -180,8 +181,14 @@ template<int N,int S=0> inline ArcResponse<N,S> annular_contact(double depth,dou
     if(save){out.support_set[i]=rest;out.work+=rib->work_at(rest)-rib->work_at(retained[i]);out.elastic+=.5*f*f/rib->unload;}
    }
   }
+  // Few strips are pressed at a time: the way of all of them first, in plain arithmetic, then only the groups of four that have one.
+  double way[N];const double p1=pose[1],p2=pose[2],p3=pose[3];
+  for(int i=0;i<N;i++)way[i]=gap[i]-b-p1-reach_y[i]*p2-reach_z[i]*p3;
+  if(save)for(int i=0;i<N;i++)out.set[i]=prior[i];
   for(int i=0;i<N;i++){
-   double u=lever[i].y,v=lever[i].z,d=gap[i]-b-pose[1]-u*pose[2]-v*pose[3];
+   if(i%4==0 && !((way[i]>prior[i])|(way[i+1]>prior[i+1])|(way[i+2]>prior[i+2])|(way[i+3]>prior[i+3]))){i+=3;continue;}
+   const double u=reach_y[i],v=reach_z[i],d=way[i];
+   if(d<=prior[i])continue;      // pressed less than it is folded: no load
    double next=lip.compress_set(d,prior[i],lip.unload);
    double f=lip.unload*std::max(0.,d-next);
    if(save)out.set[i]=next;
@@ -194,9 +201,9 @@ template<int N,int S=0> inline ArcResponse<N,S> annular_contact(double depth,dou
     out.elastic+=.5*f*f/lip.unload;out.work+=lip.work_at(next)-lip.work_at(prior[i]);}
   }
  };
+ double g[D],A[D][D]{};evaluate(x,g,A,false);
  for(int it=0;it<24;it++){
-  double g[D],A[D][D]{},dx[D];evaluate(x,g,A,false);
-  double err=0;for(int j=0;j<D;j++){dx[j]=-g[j];err=std::max(err,std::abs(g[j]));}
+  double dx[D],err=0;for(int j=0;j<D;j++){dx[j]=-g[j];err=std::max(err,std::abs(g[j]));}
   if(err<1e-5)break;
   for(int j=0;j<D;j++){
    for(int k=0;k<j;k++){
@@ -204,19 +211,22 @@ template<int N,int S=0> inline ArcResponse<N,S> annular_contact(double depth,dou
     A[j][k]/=A[k][k];dx[j]-=A[j][k]*dx[k];}
    for(int l=0;l<j;l++)A[j][j]-=A[j][l]*A[j][l]*A[l][l];}
   for(int j=D-1;j>=0;j--){dx[j]/=A[j][j];for(int k=j+1;k<D;k++)dx[j]-=A[k][j]*dx[k];}
-  // Convex piecewise quadratic potential. Bracket its directional minimum
-  // when contact with a new strip changes the tangent across the trial step.
-  double lo=0,hi=1,step=1;
-  for(int k=0;k<10;k++){
-   double trial[D],grad[D],slope=0;for(int j=0;j<D;j++)trial[j]=x[j]+step*dx[j];
-   evaluate(trial,grad,nullptr,false);for(int j=0;j<D;j++)slope+=grad[j]*dx[j];
-   if((k==0 && slope<=0) || std::abs(slope)<1e-12)break;
-   if(slope>0)hi=step;else lo=step;
-   step=(lo+hi)*.5;
+  // Convex piecewise quadratic potential: its slope along the step rises piecewise in straight lines. When contact with a new strip changes the tangent
+  // across the trial step, bracket the minimum with chords of the slope. The next Newton step makes up for what is left.
+  double from[D],lo=0,hi=1,step=1,below=0,above=0;for(int j=0;j<D;j++){from[j]=x[j];below+=g[j]*dx[j];}
+  const double enough=-(it<8?.02:1e-6)*below;
+  for(int k=0;;k++){
+   for(int j=0;j<D;j++){x[j]=from[j]+step*dx[j];for(int l=0;l<D;l++)A[j][l]=0;}
+   evaluate(x,g,A,false);double slope=0;for(int j=0;j<D;j++)slope+=g[j]*dx[j];
+   if((k==0 && slope<=0) || std::abs(slope)<=enough || k==24)break;
+   if(slope>0){hi=step;above=slope;}else {lo=step;below=slope;}
+   step=std::clamp(lo-below*(hi-lo)/(above-below),lo+.05*(hi-lo),hi-.05*(hi-lo));
   }
-  for(int j=0;j<D;j++)x[j]+=step*dx[j];
+  // The base keeps its fold: below it nothing depends on x[0], and Newton would creep back over that plateau.
+  x[0]=std::max(x[0],old);
  }
- double g[D],A[D][D]{};evaluate(x,g,A,true);
+ for(auto& row:A)std::fill_n(row,D,0.);
+ evaluate(x,g,A,true);
  if(out.hard>0){
   out.centroid=out.centroid/out.hard;
   // Condense the three web coordinates with the base fixed. This is

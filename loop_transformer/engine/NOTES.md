@@ -18,7 +18,7 @@ The library is built atomically in engine/.cache/engine. Its key includes source
 - **Geometry.** On assembly the five actual link lengths define five spheres around the inboard points. A damped Newton solve closes all five while fixing hub height. It tries neighbouring heights if the design-height slice is infeasible. C car_add returns −2 on incompatible lengths. The assembly then settles on a plate with lateral slip released, as on alignment turn plates. Respec fits and settles the replacement geometry before mapping it to the old chassis pose. The rack displaces the front tie-rod anchors by the signed rack_per_rad. Hub face alignment fields use radians. The reported camber and toe use degrees, positive outward top and inward leading edge, respectively.
 - **Links and springs.** Each upright has six independent body coordinates. Link force is based on actual end-to-end extension outside the free-play gap. The two attachment states supply the limiting stiffness, slip and strength. The metal reference tube has an estimated 240 mm² effective section and 70 GPa modulus. Five coupled backward-Euler rows per corner use full translational and rotational point mobility. When consecutive linearizations differ little the solver reuses its tangent for up to eight steps, while recomputing exact endpoint residuals and moment arms. Clearance, slip, fracture and refitting invalidate the reduction. The coil pickup uses virtual work at the lower arm fraction. Spring free length plus seat position sets preload. Opposed strokes supply bar torque. Bump and rebound forces interpolate the supplied force/speed tables. See Milliken & Milliken, *Race Car Vehicle Dynamics*, suspension geometry and installation ratios.
 - **Contact and rubber.** The lowest rim point is the projection of the ground normal onto the plane of the disc, scaled to its loaded radius. Four patch samples determine mean elevation and surface. The gas temperature and cold fill set gauge pressure; the carcass and pressure-supported membrane act in parallel. A convected shear state builds up with slip velocity and relaxes as material crosses the patch, including zero transport at rest. Directional compliance changes the elastic slope along the direction of slip. The force and aligning moment come from the isotropic brush_patch law. The breakaway and sliding coefficients sample the same temperature-, pressure- and speed-dependent adhesion and hysteresis curve. A tabulation interpolates that material law; the brush integral itself runs at each contact step. Signed interfacial work supplies heat and abrasion. During a locked slide wear concentrates at one spin phase. Carcass failure releases pressure. The carbon-black compound parameters and thermal capacities are engineering estimates. See the rubber equations and quadrature comparisons in LAWS-matter.md.
-- **Propulsion.** The reference uses an estimated 4 L four-stroke engine with a 10.2:1 compression ratio. At 310 K and reference boost the torque table gives volumetric efficiency through ηᵥ = 4π(T + T_f) AFR/(Vρ LHV η). Each cycle then takes its air mass from intake density and ηᵥ, meters available fuel, allocates work, coolant and exhaust energy, and applies net crank torque. The crank applies an equal reaction to its housing. The boost actuator is a first-order approximation parameterized by boost_time and boost_rpm. The clutch exchanges angular impulse through the requested gear ratio and limits it by normal capacity. A power loss cannot reverse a stopped shaft. The output drives the mean rear speed through torsional compliance; a limited-slip friction pair opposes the speed difference within preload and torque-dependent limits. The launch controller meters clutch capacity, and the sequential shift controller inhibits upshifts under high slip or traction cuts. See Heywood, *Internal Combustion Engine Fundamentals*, volumetric efficiency and indicated work, and Shigley, *Mechanical Engineering Design*, power transmission.
+- **Propulsion.** The reference uses an estimated 4 L four-stroke engine with a 10.2:1 compression ratio. Two tables, without boost and with it, give the filling of the cylinders and the torque at 16 speeds (see "Engine, turbochargers and cooling"); the state of the plenum picks between them. Each cycle takes its air mass from intake density and filling, meters available fuel, allocates work, coolant and exhaust energy, and applies net crank torque. The crank applies an equal reaction to its housing. The turbochargers are turned by the exhaust and fill the pipes behind them. The clutch exchanges angular impulse through the requested gear ratio and limits it by normal capacity. A power loss cannot reverse a stopped shaft. The output drives the mean rear speed through torsional compliance; a limited-slip friction pair opposes the speed difference within preload and torque-dependent limits. The launch controller meters clutch capacity, and the sequential shift controller inhibits upshifts under high slip or traction cuts. See Heywood, *Internal Combustion Engine Fundamentals*, volumetric efficiency and indicated work, and Shigley, *Mechanical Engineering Design*, power transmission.
 - **Brakes and thermal state.** Master force is pedal force × lever ratio × axle balance. Steady line pressure is force/master area; entrained gas increases displaced volume and take-up time. Each pad torque uses line pressure, single-side piston area, two working faces, effective radius and pad friction at disc temperature. An axial friction impulse acts on both rotor and support. Its heat equals impulse times average relative angular speed. A fully held rotor joins the support inertia for the link solve and separates again at the end of the step. Discs reject heat by convection and radiation. Tread, carcass and contained gas exchange heat. Cooling area is projected exchanger area with estimated effective conductance including fins. ABS and traction control sense wheel slip; stability control can add individual braking. See Limpert, *Brake Design and Safety*, and Incropera et al., *Fundamentals of Heat and Mass Transfer*.
 - **Aero and impact.** Each fitted surface sees dynamic pressure and applies drag, side force and lift at its own hard point. In this spec positive aero_lift is downforce and aero coefficients include area in m². Each panel samples the same body velocity and angular velocity at the start of a step. Its hard point contributes to one resultant force and moment about the mass centre. A leader's own airspeed drives its wake deficit. A detached panel removes its force and mass from the shell. Body contact uses oriented boxes, point mobility and friction. Restitution follows from the unloading stiffness and permanent work. For vehicle-to-vehicle and guard-beam impulses the fast attached structural modes share a common velocity increment; their pre-impact relative velocities remain. Ground contacts act on the hull directly. The guard beam spans 4 m, bears between heights 0.32 and 0.81 m and has bending compliance plus a yielding post. Post set persists in each world. Plastic work drives localized crush. The force scale, hardening and crush strokes are estimates. The public energy channels report impact crush work by zone, dissipative contact, driveline and damper heat, and stored suspension/contact energy. rail_work_j integrates the normal rail impulse against mean point velocity, excluding the plastic work assigned to the shell. It includes recoverable beam work and external rail losses. See Stronge, *Impact Mechanics*, and Gere, *Mechanics of Materials*, beam compliance and hardening.
 - **Garage.** car_measure runs the same fit and settle, measures hub reactions and floor heights at both axle planes, and solves the instantaneous linkage Jacobian. A unit hub heave gives coil motion ratio, wheel rate and a contact-point velocity for the front-view roll centre. A unit rack displacement at fixed height gives the steering screw axis, caster and its ground intersection for scrub. Roll stiffness adds the active paired bar and axle wheel rates acting through their actual levers. The reported rate is the local elastic rate reflected by the motion ratio. Python raises ValueError on unsupported or singular assemblies. The native thread adapter's eight parameters and units are in engine.h.
@@ -252,7 +252,7 @@ The 0.50 mm skin receives the rubber share of friction work by effusivity and co
 
 The wet approximation uses 5 mm of contiguous base rubber and 30% void area in the remaining grooved layer. This distinguishes the garage's 5 mm dry and 8 mm wet stock, including tread loss. A partially flooded wedge supplies hydrodynamic lift, the balance of normal load supplies rubber shear, and displaced water supplies drag. Deep-water onset follows the Horne–Dreher pressure scaling. Directional tread channels, puddle evolution and pavement texture beyond the nominal drainage scale need further inputs.
 
-The specified full-load curve still calibrates volumetric efficiency at the reference charge. At runtime the compressor takes finite exhaust power and integrates shaft kinetic energy, with a speed limit, falling head toward choke, a minimum-flow bypass and a wastegate. Its discharge gives the charge temperature after the exchanger. A one-zone end-gas residence integral reduces indicated work under knock. Shaft inertia is inferred from spool time. The inlet/exhaust flow characteristics, end-gas pressure and fuel delay are estimates. The existing assembly calibration already includes its own knock/fuel-delivery derating. Measured component maps would replace both layers of calibration.
+Until December 2026 a drawn full-load curve calibrated the volumetric efficiency. Now the torque comes from the cycles in the cylinders; see "Engine, turbochargers and cooling" below.
 
 The shift controller releases clutch capacity, selects the gear unloaded, and applies the requested fraction of the positive synchronizing speed difference through finite combustion torque. Re-engagement couples the actual crank and output speeds. A closed throttle adds negative pumping work. Caliper and cylinder-head joints now receive operating reaction estimates. The two banks each report one axial reaction from the firing envelope on a 86 mm bore. A failed bank receives no fuel. Leakage reduces the retained work, jacket heat and exhaust energy available to the turbine.
 
@@ -598,7 +598,9 @@ Even the last pair gave only 4 spins in these 32 runs: most lost cars hit a rail
 
 **A crash in a live race.** Two track builds in Push: one ran wide at Metzgesfeld at 188 km/h on the first lap, slid 20 degrees on its way back over the grass and hit the rail at 110 km/h, with another car 26 m behind. The other one won in 943.1 s, with laps of 475.6 and 467.6 s.
 
-**Time step at the rail.** A wheel near the rail asks for a finer grid, so that a fast rim sector moves about a millimetre per step. The step used to be 31 µs whatever the speed, for all cars, as long as a wheel was within reach. Now it follows the speed of the wheel between 31 and 125 µs. A car wedged at the rail with the throttle on costs 5 ms per 25 ms tick instead of 15, a wreck beside the rail 0.3 ms.
+**Time step at the rail.** A drive takes steps of 500 µs, metal contact 125. For a while a wheel near the rail asked for up to 31 µs, so that its rim moved about a millimetre per step. That made a pile-up cost up to 47 G instructions per 2 s, against 0.9 for six cars that drive, and stopped the race for everybody. 48 crashes of the standard car (60 to 250 km/h, 3 to 35 degrees, with and without throttle) were repeated with 16, 31, 62 and 125 µs: speed 1.2 s later within .7 %, crush, heat, depth and damage within 1 %, and no part more or less that came off. A start 1 cm/s faster changes them as much. So the finer steps are gone. `test_engine.py heap` lets six cars crash into the rail and each other; its worst half second took 5 times its own time before and .8 now, on one core.
+
+What else a contact cost: the air was worked out at every fine step, now at most every 0.5 ms; the ground under each corner of the body and the folds of all 96 sectors of a rim are only worked out where they can touch. A wheel counts as near the rail by the speed at which it comes closer, not by its speed along the rail.
 
 **Whose steps are fine.** The finer grid used to hold for every car in the world: two cars at the rail made all seven take 31 µs steps, 60 to 100 ms for a tick of 25 ms, and a shared race lost about two seconds. Now a car asks for itself (`Car::impact_window`). `World::step` puts it in one party with the cars that it, or a part that has come off either of them, could touch within a step (`World::near`), and each party takes its own steps; all others go on at 0.5 ms, as they would with nobody in trouble. A car out of reach of a crash therefore drives on as if there were none, and the crash runs as if the car were alone, both to the last bit (`crash_alone` in check_drive.hpp). The wakes are read once per 0.5 ms step. A recorded race with two crashes takes a third of the engine time (6.2 against 20.5 ms per tick on average), and the room loses 0.2 to 0.4 s instead of 2.0 to 2.2 s. Quiet driving is unchanged to the bit and in cost. A race in which a wheel comes close to a rail at speed is not the same to the bit as before, because the cars that are not near it no longer change their steps.
 
@@ -638,7 +640,7 @@ Sources: ring gaps from the CP-Carrillo ring sheet (.0055 of the bore for boost;
 - Engine friction is FRICTION_ plus the difference between the bearings of this build and the delivered ones. These take 9 of the 36 N m at 6,000 rpm.
 - Thrust washers leave .15 mm of end float. With less than .03 mm the hot crank is clamped and drags 11 N m; above .20 mm it rubs the middle bearing.
 - A missing crank seal loses half the oil. Without its oil jet a piston runs hotter, and its rings need more gap.
-- Bolts from the side hold each main cap against the push of the 90 degree banks. Without them the caps slide 6 to 9 um: a small effect in the delivered engine.
+- Bolts from the side hold each main cap against the push of the 90 degree banks. Without them the caps slide 6 to 9 um: a small effect in the delivered engine. How long the bolts last is under *Bolts of the bearing caps*.
 - Rebalancing the crank for lighter rods was tried as a setting and dropped: with 250 g too much on each throw the friction changed by .06 N m and no bearing wore. The masses still count in the bearing loads.
 
 Sources: clearance .0007 to .001 of the diameter from MAHLE Aftermarket (Clevite); end play .004 to .008 in from EngineLabs' article on thrust bearings; oils from the data sheets of Mobil 1 0W-40 (77 and 13.5 mm²/s) and Castrol EDGE 10W-60 (160 and 22.7 mm²/s). 5W-30 with 61.7 and 11.0 mm²/s is typical of the grade (estimate). Estimates: shear thinning .85, roughness .45 um, wear coefficient 1e-7 with oil and 1e-6 without, overlay 15 um of 120 MPa, oil holes 4 mm², bolt stiffness 1e9 N/m, pressure trace of 95 bar at full load.
@@ -683,19 +685,128 @@ Quantities that follow from the layout (90 degree V8, 4 camshafts, 4 valves, 5 m
 
 In all the engine group has 538 parts and 241 screws, 779 pieces. Turbochargers, manifolds and cooling are counted in their own groups. For comparison: Bentley gives more than 700 parts and 26 hours for its twin-turbo V8 (EngineLabs; the text does not say whether screws are counted). Bugatti names more than 1,800 bolted joints for the final assembly of a Chiron, 1,068 with a documented torque. An ordinary car is often said to have about 30,000 parts, a rough figure without a primary source.
 
-Putting the engine together from new parts takes 538 parts, 241 screws with 2,177 turns (8,708 strokes of a quarter turn with a ratchet), 62 tightenings more for the rounds on the heads, and about 44 shims, shells and rings to choose or file. The whole car: 814 parts, 1,161 screws, 10,715 turns, 42,860 strokes. There are 142 different measurements to take. These are counts of what the simulation needs. Real assembly has more steps, cleaning and oiling among them.
+Putting the engine together from new parts takes 538 parts, 241 screws with 2,177 turns (8,708 strokes of a quarter turn with a ratchet), 62 tightenings more for the rounds on the heads, and about 44 shims, shells and rings to choose or file. The whole car: 818 parts, 1,182 screws, 10,891 turns, 43,564 strokes. There are 142 different measurements to take. These are counts of what the simulation needs. Real assembly has more steps, cleaning and oiling among them.
 
 ## Screws that were not tightened
 
-A screw used to act once: the car was worked out with its clamp at the start, and only the 90 joints of the engine felt anything later. Now every row of screws with less than half its clamp is followed while the car drives (`slack.py`, `engine/slack.def`, laws in `physics/fastener.hpp`). A careful car has no such row, so its states are the same bit for bit and no code of this runs for it.
+Every screw of the car, all 1,182, tight or not, lives in the engine now, and one law works on all of them (`physics/fastening.hpp`, `physics/holding.hpp`). It gets no names, no list of what may fall off and no times. Whether a screw loosens follows from its clamp, its thread, its length, the friction it has, the mass and place of its part and what the drive does there.
 
-**Friction first.** The faces slide only when the shove on the part is more than friction times what is left of the clamp after the pull. Otherwise nothing happens, however small the torque was. The shove is the part's weight times the vibration where it stands, plus the part's own load. Vibration: on the engine the second-order force of two flat banks of four at 90 degrees, sqrt(2) 4 m r w^2 r/l, over the engine's mass, at twice the crank speed; a wheel carrier 120 m/s2 at 12 Hz and the body 15 m/s2 at 15 Hz at 60 m/s (both estimates), and on the body the engine's shake through its mounts.
+**Turning back.** Faces that slide under a screw drag its head and thread along. While they slide sideways their friction points against the slide, and what is left of it against turning is small. So the pitch turns the screw back a little with each swing. The rate follows from the geometry of the rings of friction, without a fitted number. A lock holds with its own moment until the end.
 
-**Then turning.** Faces that slide turn the screw by the distance they slid (`threads.loosen`), and this goes on without any clamp until the last thread. A loose part follows the shake only as far as it lags behind, a/w^2, and never further than its hole lets it (.15 mm each way, ISO 273 fine to medium holes). Rows that are not joints turn at .15 of the old rate, some .2 degrees a cycle, the size of what transverse vibration benches show (estimate, no source found with numbers for these sizes). `wear()` keeps its rate for joints of the chassis, but a slack one now works at the frequency of its place, not 4 times a second. Locks keep their estimated shares. That a nyloc nut can come right off under a pull and a shake together is known from bench work (Eccles, Sherrington and Arnell, 2010, cited from memory). Fatigue uses the same endurance limit as before with the real number of cycles: 533 a second for a flywheel bolt at 8,000 rpm.
+Against a measured curve: W. Eccles, *Tribological aspects of the self-loosening of threaded fasteners*, thesis, University of Central Lancashire 2010 (clok.uclan.ac.uk/6649), M8 zinc plated, 15 kN, 12.5 Hz, .65 mm each way. Figure 7.11 was read by eye off its grid, about .3 kN either way. The thesis does not give the clamped length; 30 mm was assumed. Nothing was fitted.
 
-**Own loads** (estimates unless a law of the engine gives them): flywheel twice the mean torque at each power stroke over a circle of 38 mm; clutch cover the force of the diaphragm spring, torque / (2 x .3 x .09 m); crank bolt the belt and .1 degree of twist at the nose; cam sprockets 25 N m to and fro; cam caps the two valve springs at full lift, from the spring that is fitted; main caps two pistons stopped at the top; plugs and injectors the firing pressure on their seats, 25 to 100 bar with the throttle; caliper halves the line pressure on the pistons.
+| Cycles | Law kN | Fig. 7.11 kN |
+|---|---|---|
+| 10 | 12.3 | 13 |
+| 20 | 9.5 | 11.6 |
+| 28 | 7.3 | 9.5 |
+| 40 | 4.0 | 7 |
+| 50 | 1.2 | 5.2 |
+| 60 | 0 | 3.9 |
+| 80 | 0 | 1.8 |
 
-Ten joints of the engine are only open or closed there (seat, fuel cell, battery, steering column, sump, exhaust, intake, coolers, bell housing, differential). Their screws are followed here as well: bell housing and crown wheel against the torque in the engaged gear, manifolds and boost pipes against the gas pressure, the rest against their own weight with fuel, driver or gears on it. The crown wheel holds its torque of third gear by friction with 7 % to spare when tight. Without clamp its ten bolts carry it in shear.
+The law is too fast. It stays inside the scatter of the twelve plain nuts in his figure 5.3a, does not show the slow tail, and does not contain the settling at the start. With a nylon insert 1.4 kN stay, he measured .5 to 1.5 (fig. 5.5h). His spring washers did not help (fig. 5.3b), so here they do not either. Below full slip parts of head and thread already creep (after Pai and Hess, J. Sound Vib. 253, 585, 2002; only the abstract was at hand, so the onset at half of the friction is an estimate).
+
+**Friction of each screw.** Its share of the torque belongs to the screw (`spread_of`): the wrench has its tolerance of 4 % (ISO 6789) and the friction in thread and head scatters. Both are drawn once when the screw is made. There are no dice while driving.
+
+**A door** is a body on two hinge pins. What holds it is screwed on like everything else: the hinge leaves with two M8 each, the striker with two M8, the latch in the door with three M6, and the check strap with two M6 in the door and one M8 in the pillar. Strap (`door_strap`) and latch (`door_latch`) are parts of the list, so a mechanic can forget them. Seals press against the frame, and the wind works on both faces. Pins 10 mm thick and 30 mm long and the masses of the small parts are estimates in `parts/holding.py`.
+
+The strap is weighed by its section, because no test load of a door check was to be found (FMVSS 206 only covers latch and hinges). All sizes are estimates:
+
+| In the path of the strap's force | Yields at | Breaks at |
+|---|---|---|
+| Strip 16 x 2.5 mm of S355 with a 6.5 mm hole | 8.4 kN | 11.6 kN |
+| Two M6 pulling through the door's 1.2 mm sheet, EN AW-6016 T6 (EN 1993-1-8, table 3.4) | 5.7 kN | 10.9 kN |
+| Its three screws | By the law for every screw: clamp, shank, bending and fatigue | |
+
+Fatigue of the strip: detail 90 of EN 1993-1-9, limit 45 MPa of amplitude.
+
+One lap in Push, dry, for the left door (a careful car: 484.3 s):
+
+| Screws | Lap s | What happens |
+|---|---|---|
+| All six bolts of hinges and striker at 60, 30, 10, 0 % | 484.3, 484.2, 484.5, 484.6 | Slips by hundredths of a millimetre, does not open |
+| One hinge unbolted | 484.6 | Hangs on the other hinge and the latch, does not open |
+| The six only started, 7 of 9 turns | 484.6 | Rattles, does not open |
+| The six only started, 4 of 9 turns | 485.7 | Hangs open most of the lap, by up to 16 degrees |
+| The six only started, 2 of 9 turns | 484.4 to 486.7 | One after the other tears out until 1.5 km. The door hangs on its strap. In one drive the bolt of the strap broke at 8.2 km and the door was on the road, in another it held all round the lap |
+| All four hinge bolts missing | 485.0 | The latch holds the door until its bar breaks; then the door hangs on the strap, .46 m out of its place, until the bolt of the strap breaks at 8.3 km. In Balanced the same |
+| Striker missing, or striker and strap | 484.3, 484.3 | The door opens 40 times, in right-hand bends, up to 68 degrees against the strap, up to 73 without it. On the straights the wind shuts it: its hinges are in front |
+| Latch not screwed to the door | 484.6 | It lies loose in the door and still grips the striker: the door stays shut and rattles by 2 mm |
+| Strap missing | 484.0 | Nothing to see as long as the door is shut |
+| No bolt in hinges and striker | 486.1 to 486.8 | Hangs in the strap all round the lap, turned by up to 34 degrees and .6 m out, and beats a corner of the front clamshell loose |
+| Nothing that is screwed to the car: no hinge, striker or strap | 483.4 | The door falls out in the first bend, after .1 s |
+| Nothing screwed at all | 483.6 | The door falls out in the first bend, after .3 s |
+
+**Is a forgotten door lost?** Without its strap, at once. With it, it depends on the strap, whose hardest pulls were 4.6 kN without the striker and 6.0 to 6.6 kN with the door hanging in it. That is just above where the sheet of the door yields. What breaks in the end is not the strip but the M8 in the pillar, bent by the pull 24 mm in front of its face. An open door is no sail that tears off, because the wind turns it towards shut.
+
+**Loads pass on.** What a loose part, a blow or a contact does to a tight part goes through its screws to its host in the same step, and on from there until a loose part or a body of the car has it (`Holding::press`, `bear`). So the bolt of the strap feels the swinging door, and each blow counts for its fatigue and turns it back if its faces slide. A ring on a part that is itself screwed to another holds that one (`bearer`): the latch holds the door as long as the latch is screwed on.
+
+**Parts without screws of their own** are held by the screws of others (`Holding::find_pinches`). The engine gets what sits on what (`hold_stack.def`, from `needs` of the catalogue) and finds the clamps itself. Going up from such a part, the nearest part counts that is screwed to something farther down: its screws press the whole stack together. An anti-roll bar has the two clamps on the subframe, the crankshaft its five caps, a gasket its cover, a tappet the caps of the camshaft above it. Where nothing presses from above, a part may be closed round what both sit on, as the cap closes the rod round the crankshaft. As long as one of these screws clamps, the part goes with it, and its weight is shared by the screws, half through each of the two faces. With none left it is loose.
+
+What stays without a clamp is told by its fit (`FITS`): pressed in, wedged, clipped or on a thread. Parts of the valve gear hang on their keepers, a perch on its own thread, and the shafts of the gearbox run in bearings that are not in the list. Only the liquids and the filter in the fuel hose have neither clamp nor fit and stay where they are.
+
+One lap in Push, dry (a careful car 484.3 s), with all screws of these parts forgotten:
+
+| Forgotten | What happens |
+|---|---|
+| Both clamps of the front bar | 486.6 s. The clamps fall off after .1 and .4 km. The bar no longer works, sinks by 7 mm and hangs on its two drop links |
+| One clamp of the front bar | 486.4 s. The clamp falls off, the other one holds the bar, which no longer works |
+| The lock ring of a perch | 484.3 s. Perch and spring stay: only the ring keeps the thread from turning |
+| All five main caps | The crankshaft drops out of its bearings with rods and pistons. Engine failure after 6.3 s |
+| One rod cap | Engine failure at once |
+| The bolts of one head | Head, gasket and valves are loose. Engine failure after 10 s |
+| The caps of one camshaft | Camshaft, shims and tappets are loose. Engine failure at once |
+| Side cover and rear cover of the gearbox | The differential is loose with its gears. The car does not get past 2.1 km |
+
+What happens inside the running engine is still the simple law of before (`cam_share`, bearing clearance): the loose crankshaft does not yet strike the block in the crank's own equations.
+
+**Left behind.** A part on the road lies on the ground of its own place. Before, it was given the ground of the car that had lost it, and a door climbed 3 m into the air when the car had driven uphill. Every corner of it stands on the ground below itself: with one corner a step the door hopped by 3 cm and walked downhill at 7 cm/s, now it lies still 4 s after the fall.
+
+**What else held parts without a screw.** Cables of battery, starter and alternator now hang on their terminal nuts, and let go when there is no nut. Radiators and intercoolers hang on the clamps of their hoses, and oil and brake pipes on their unions and, for the brakes, six clips with a screw each. Plugs, spring clips of small hoses and quick couplers are still ropes with an estimated strength (`CORD`), which nobody can forget.
+
+The moment is not the same in every drive: a rounding in the last digit is enough for a bolt to survive one Karussell or not.
+
+**Lean.** A part that leans further than its pressed faces give stands on their edge and levers the screw out (`Screw::edge`). Without that the screen in the dashboard, 6.2 kg on two M5 in one line, turned by 20 degrees in the Karussell at full clamp. With it the screen moves by .03 mm.
+
+**Back to rest.** A part that all its screws and pins hold on one body is tight again where it lies after one swing on them, some milliseconds, in which no face slid. In the Karussell up to 19 parts of a careful car slip by a fraction of a millimetre at once, doors and brake pads above all; two seconds later none is left in motion. The state that a slipping joint leaves behind (`ease`) ends with that: a value left over from the jolt made the same joints look a thousand times too soft and unscrewed them within a second.
+
+**Flanges that carry the drive.** A clamped flange whose friction is spent goes to the stop of its holes, and to the other one when the load turns round (`Joint::shuffle`). The rim turns under a load that stands still, so it creeps round its clearance once a turn. With the nuts of one wheel at 10 % it creeps .9 m in a lap, but by .06 mm at a time, and the studs follow that by bending: nothing turns (critical slip, Junker 1969). At 5 % the head slides too, the nuts run off within 700 m and the wheel leaves the car at 1.2 km. The tilt of a rim whose faces open in a bend adds no slip yet, so 10 % holds longer here than it should.
+
+**What it costs.** Six cars for 60 s, measured in turn on one core of a machine full of other work: 4.7 to 5.2 processor seconds, against 4.3 to 4.5 with the fastenings as they were in the branch with the air alone. The limit of the test is 4 s. A screw that uses less than a tenth of what lets it creep, and of its endurance, is worked out only every eighth look (3.2 s) over all of that time (`Holding::rest`): were the whole shake of that time packed into one look of .4 s it would be √8 times as strong and still short of the half where creeping starts. On a careful car that leaves some 70 of 1,182 screws for every look, and the solver takes .40 s instead of .62. A car with a door in motion costs two to three times as much as a careful one.
+
+**What it costs now.** A sampling profiler counts the time inside the solver of parts and screws: .43 s for six cars and 60 s, .61 s before (three runs each, all within .03 s). Saved: the parts that are out of place are listed when something comes loose and not looked for with every picture, a joint knows its rows of screws, signals that push on nothing are not summed, and a bolt group in play that rests on friction is left alone.
+
+**What a pile-up costs.** In `test_seven_departures_one_finish_and_rematch` thirteen cars run into the queue in the pit lane and four come apart into 15 to 57 moving parts. Sampled with a saved world (`wear/pile.py`): 76 of 82 loose parts lay still with firm screws and waited out a fixed half second; every plan threw all contact pairs away and searched them again; every plan solved all 700 tight parts though a few had changed. Now a part rests after one swing without a slide, pairs stay while both bodies stay the same, and a tight part is solved again only if what is asked of it or what holds it has changed (`Holding::solved`; the same bits as without). A tick of 25 ms in the settled pile-up takes 7 to 20 ms instead of 50 to 60, the three ticks of the blow about 90 to 150 instead of 100 to 226. There is no limit on the number of parts. The larger part of the test's time was `Assembly.damage`, which solved the whole engine to read one number that no gas law enters: `Assembly.engine_health` gives it alone. The departures take 2.3 s instead of 4 to 4.8, on a full machine; the test allows 4.
+
+**A contact does not depend on who sleeps.** Only corners of loose parts were tested against the shapes of others. When a small part came to rest, its corners vanished and a loose panel went through it. In 24 drives with a door without screws this tore the strap in 8, by chance. Now both sides count. That showed two faults of the data: the side radiator and the beam in the door stand in the same place in the catalogue (35 x 40 x 120 mm), and the arm of the check strap stood inside the door, which has no hole for it in our shapes. The first pair does not touch, and the boxes of a door now leave the opening through which the arm stands (`opened` in parts/holding.py, 1 % of the door).
+
+**Parts touch the metal as it is drawn.** The boxes of a part stand out from its sheet: of 622 boxes, 475 by more than 1 mm where a neighbour is, 50 mm in the middle. A wing without bolts leaned on air there and flew or stayed by chance. Every part that has a mesh in car.glb now meets the others with its triangles (`physics/surface.hpp`): the normal, the friction and the edge are those of the real faces. A point has touched when its way crosses a face, so a thin sheet cannot push it out on the wrong side. Points stand on the open edges every 3 cm and on corners; boxes that meet drawn metal have points along their edges too. Boxes remain for the ground, for hollows and for the ways of `part_way`. A corner drawn up to 1 cm through a sheet stays on the side of its own shape. Where the drawing would hook a part on its way off (the way it is taken off, or a turn on its hinge pin, 50 cm looked at) that point does not count: a car can be taken apart. A seam inside one part is no corner either: the cam cap used to push the shaft along at the joint of two of its cylinders.
+
+**A wing without bolts.** It falls over backwards by 60 degrees under its own weight and lies on the body, also in still air. In the tunnel, with the wind rising to 150 to 350 km/h, it goes at:
+
+| Yaw, degrees | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Goes at, km/h | 130 | 128 | 127 | 125 | 124 | 122 | 121 | 120 | 118 | 115 | 115 |
+
+The wind that is asked for changes this by 2 km/h at most. At 100 km/h it stays, and so it does at 135 when the wind rises slowly: the rise itself is a gust. On the road (rolling start at 94 km/h) it is off after 130 m, in the first bend, with either driver. With the bolts in by .15 of a turn it stays in the tunnel: it lifts 15 to 16 mm (up to 26), the downforce then holds it on its posts and the body. Nothing shakes there. On the road these bolts are out after 10 to 50 m and it goes in the same bend.
+
+**A cylinder head without bolts.** Nothing pushed on the head before. `physics/lid.hpp` now follows each shot: pressure over the crank angle, what leaks through the gap, the force on the lid. The gap is the way of the head in the solver, without a limit. The other side of that force needs no line of its own: the solver gives a base the change of momentum of its loose parts. Adding it twice pushed the car sideways with 5 m/s2, so `test_head_without_bolts` asks for a straight line. All bolts of the left head left out, rolling start at 94 km/h: the head lifts .4 mm with the first shots and .6 mm in the first two seconds, where the intake manifold, which is bolted to both heads, still holds it by friction and by its bolts. The torque falls from 520 to 560 N m to 240 to 300. The good bank alone gives 200, so at 7,000 rpm the lifted one still keeps a part of its work; at 250 rpm a gap of .1 mm leaves none. The coolant is gone after 8.2 s, 2.8 l of oil after 10 s. The bearings run dry and the engine stops after 20.6 s. Before it ran 88 s, because no gas pushed on the head and the leak had the size of a crack. Estimates: twelve passages of 10 mm for the coolant, one of 6 mm for the oil. Left out: the timing chain that a lifting head pulls on, coolant in the cylinders, which end of the head lifts first.
+
+**Contact.** Parts have simple convex shapes: box, tube or disc of the catalogue, else boxes derived from the car model by `parts/collision.py`. Corners bear 1 MN/m, flow at 6 kN and give their energy off within 3 ms (estimates). A corner that has flowed keeps its dent. Shapes that already overlap by more than 1 cm as built do not touch each other. Friction on the ground is .5.
+
+**What a loose part does to the car.** The body that it hangs on is part of the same equations. Heard one step late, 8 of 10 kg on slack screws make 1.48 times the energy of a blow; solved together at most .40 times come back (`test_holding swinging`).
+
+**Parts of the engine weigh more than the engine.** The rows of parts on the engine add up to 422 kg and 55, 67 and 24 kg m2, the engine body of the car has 310 kg and 18, 20 and 13 kg m2 from a rule of thumb (`car.cpp`). When many of its parts shook loose in a crash, more came off than there was. The law now leaves such a body half of itself. The masses have to come from one table.
+
+**Joints that only have play.** A nut that stays on its thread leaves the play of the hole, .4 mm at most:
+
+| Joint, all its screws at 0 % | What it does |
+|---|---|
+| Flange of a turbocharger | 10 g/s of exhaust gas and 13 kW escape at full load. The wastegate gives it back, boost stays at .8 bar. With the flange off: 166 g/s, .4 bar, 369 instead of 433 N m |
+| Damper eyes | The spring keeps the eye on one side. It floats only when a wheel hangs in the air. Then the pins meet again with a blow |
+| Links of the anti-roll bars | Bar force only past the play. In a steady bend at 160 km/h over a wavy road the car leans 1.80 instead of 1.74 degrees |
+| Disc on its bell | The disc turns ahead of its bolts and slaps when the brake comes on: the jump in wheel speed grows from .23 to .40 rad/s |
 
 **Seals.** A seal leaks when what is left of the clamp is less than factor x pressure x contact area. Factors: rubber 1, flat copper 4.75 (gasket factors m of ASME BPVC VIII-1, appendix 2, from memory), metal cone 2 (estimate). The gap is the unevenness of the faces, .03 to .2 mm (estimates), the flow that of an orifice with coefficient .62. The oil filter needs 2.5 kN at 5.5 bar: at 5 % of its torque it has 1.6 kN and pours out 8 l in about 20 s, at 10 % it has 3.2 kN and stays dry. What follows from the loss:
 
@@ -707,7 +818,9 @@ Ten joints of the engine are only open or closed there (seat, fuel cell, battery
 | Gearbox oil | 2 l. With less than a quarter left the teeth scuff through in 8 minutes at full load (estimate), and nothing drives any more |
 | Fuel | Runs out of the tank sooner. There is no fire |
 
-**Covers in the wind.** What sucks at a cover comes from the one air law (see Wind tunnel): the pressure outside at its place against the pressure behind it. Only the fastening feels it, as the air inside pushes back on the shell. It counts once a joint has play, with eddies at a Strouhal number of .2 (.3 of the pull, half of it sideways, estimates). They slide the cover to and fro and its screws turn out. The race hands the same air to the covers whose screws no joint of the engine knows (`slack.wind`); the pressure of the nearest skin counts for a lamp or an arch without skin of its own.
+**Covers in the wind.** Every tile of the skin belongs to a part (`parts/air.py`) and its pressure (`physics/LAWS-panel.md`) reaches the screws through that part. A part that moves on its own is in the wind at the place and angle where it is, step by step; a part that is gone leaves a hole. The air inside is one volume that fills and empties through the gaps and is pushed by panels that swing (`physics/volume.hpp`). Gusts of 10 % reach every tile, and a panel that stands in the stream sheds eddies of 30 % of its load at a Strouhal number of .2 (both shares are estimates).
+
+**In the picture.** `car_moving` gives for each part out of its place the motion of space that brings it there. The state of every car has it as `moved`, and `RaceCar.stir` in `race/car.js` draws doors, lids, wings, glass, hinge leaves, strikers and straps with it, and the wheel on its hub. Parts of the brakes and of the closed engine bay are not drawn moving. A crumpled corner still opens bonnet and door by a rule in the page (`swing`), until the crash itself loads their latches.
 
 **Links.** A rod with play knocks each time its load changes sign, and each knock slides its pins by the play. Without its lock nuts the tube turns with that, so camber and toe wander, and after its last thread the link falls out. The way it turns is an assumption: always out.
 
@@ -715,11 +828,11 @@ Ten joints of the engine are only open or closed there (seat, fuel cell, battery
 
 ### Every kind of screw at a tenth of its torque
 
-Two laps in Push on a dry track, all 1,161 screws in 215 kinds, one kind at a time on all corners. A careful car takes 497 s a lap.
+These numbers come from the model before the engine held the screws, and have to be driven again. Two laps in Push on a dry track, all 1,161 screws that it had then, in 215 kinds, one kind at a time on all corners. A careful car takes 497 s a lap.
 
 | What happens | Screws | Which |
 |---|---|---|
-| The car stops or crashes | 246 | Rod bolts .3 km, wheel nuts .5, vernier screws of the cams 1.6, cam caps 3.5, caliper halves 3.8, hub bearings 4.3, sprocket bolts 5.7, crank bolt 5.8, lock nuts of the tie rods 7.8, main caps 8.4, alternator 11.2, climate compressor 11.6 (both share the belt of the water pump), shift actuator 16.5, head bolts 17.1, engine mounts 17 to 30, rack 18.1, link bolts and pick-ups 18 to 42, bell housing 22.9, clutch cover 30.4 |
+| The car stops or crashes | 246 | Rod bolts .3 km, wheel nuts .4, hub bearings .8, hub nuts .9, vernier screws of the cams 1.6, cam caps 3.5, caliper halves 3.8, sprocket bolts 5.7, crank bolt 5.8, lock nuts of the tie rods 7.8, main caps 8.4, alternator 11.2, climate compressor 11.6 (both share the belt of the water pump), shift actuator 16.5, head bolts 17.1, engine mounts 17 to 30, rack 18.1, link bolts and pick-ups 18 to 42, bell housing 22.9, clutch cover 30.4 |
 | A part or its screws are lost, the lap goes on | 131 | Clamshells, floor, diffuser, dive planes, skirts, gurney flap, roof, side and rear windows, down pipes, silencer, side bolts of the main caps, loom clips (22 s a lap), mats, insulation |
 | Slower | 61 | Front toe pick-ups 183 to 241 s a lap, lower outer link bolts 6 to 20, lower lock nuts up to 14, banjo bolts 8, wastegate 2 to 6, gear hub screws 3, pad pins 2.5, intercooler 1 to 2 |
 | Clamp all gone, still in place after 42 km | 128 | Flywheel, crown wheel, dampers, upper outer link bolts and lock nuts, anti-roll bars, disc bobbins, driver's seat, pedal box, mirrors, shift drum. They would go later: the flywheel after 11 minutes at full load |
@@ -737,6 +850,63 @@ Why nothing happens to the rest: a screw at a tenth of its torque still presses 
 Joints of the engine that hold at a tenth: caliper bolts, wing and wing posts, drive shafts, subframes, splitter, doors, rear anti-roll bar. Their load stays under friction, or they slide so little that more than half of the clamp is left after two laps.
 
 `car_adjust` hands the changed car to the engine while it drives: engine map, clutch, cooling, brakes, seals, rod lengths and air forces. Position, speed, temperatures and wear stay as they are. Masses change at the next stop.
+
+## Wear and maintenance
+
+110 of the 212 kinds of parts wear (602 of 818 parts), and so do coolant and brake fluid. The other 216 parts do not within the life of this car, with the reasons in `LASTS` in wear.py: they carry far less than their fatigue limit, nothing rubs on them, or they fail by chance, which this game does not have.
+
+**All lives are estimates.** They were set in hours of the reference lap (150 km each). Published figures to hold them against, at the real pace (`SLIPSTREAM_AGEING=1`):
+
+| | Published | Here |
+|---|---|---|
+| Engine | 100 h inspection, Porsche 911 GT3 Cup (992), PCCF technical note 06/2024; 10,000 km rebuild, Lexus RC F GT3 (toyota.com/racing); 20,000 km rebuild, Audi R8 LMS (audi-mediacenter.com) | bearing shells, rings, pistons due at 9,000 km or 60 h |
+| Gearbox oil | 60 h, later shortened, same Cup car, PCCF note 08/2024 | 3,500 km or 23 h |
+| Wet brake fluid | at least 155 C, DOT 4, FMVSS 116; typical 162 C, Motul data sheet, about a year old | 195 C for a racing fluid (from memory) |
+
+No source was found for clutch, wheel bearings, joints, drive shafts or hoses.
+
+**Laws.** Oil, rubber and hoses age with heat by Arrhenius. Bearings, gears, springs, rods and hubs count load cycles with a power of the load (Miner): 6.6 on torque for gear teeth, which is 13.2 on contact stress in ISO 6336. Rings, turbo shafts, joints, dampers and dogs wear with the work of friction (Archard). Filters clog as a cake that adds resistance. Discs crack with the number and size of their heat swings. Brake fluid takes up water with time. Used oil and a full filter make the inside of the engine wear up to 5.5 times as fast.
+
+**Bolts and gaskets.** The head and rod bolts of this car are tightened to 70 % of yield. They stay elastic and may be used again; overtightening and fatigue were already counted. A gasket that has run hot loses part of its life when it is refitted by hand (`REUSE`). The crew always takes a new one.
+
+**A worn joint is not a loose screw.** A ball joint with play knocks inside itself. These knocks used to count as slip between the clamped faces and unscrewed the tight bolt: 3 micrometres of play in a tie rod grew to 246 in 100 s and put the car off the road. Only the play that the screws leave counts now.
+
+**A wheel with a little play.** With 3 micrometres of play in every hub the car broke in the Karussell. Three faults of the engine caused it, all in the hub that comes into force once wheel or hub has play:
+
+- It was too soft and leaned about 1 degree under a side force of 5 kN. Now it gives 11 kN m per degree (estimate).
+- The torque of the caliper ran through the hub, 34 kN instead of 4 kN. The caliper sits on the upright, so the upright takes it now.
+- The worst point of the joint, times three, was held against the strength in shear. Now force and moment of the whole joint are summed and judged like those of a bolted seat.
+
+A rim on loose nuts also walks round its clearance once each turn, which turns the nuts. This was missing. With play of 3, 50, 120 and 250 micrometres in all hubs, twelve laps in Push took 498.2 to 501.3 s and none ended early. So a worn wheel bearing now has real play in its hub, up to .12 mm at the end of its life, and none before half of it, while its preload wears off. Four bearings at 95 % of their life: 499.1 to 501.2 s. The pads are pushed back as before.
+
+Wheel and hub screws, all four wheels, two laps in Push, km until the car stops:
+
+| Share of torque | Wheel nuts | Bearing flange bolts | Hub nuts |
+|---|---|---|---|
+| 5 % | .6 | .7 | 2.0 |
+| 10 % | .4 | .8 | .9 |
+| 20 % | 1.1 | 6.2 | both laps |
+| 40 % | 4.1 | both laps | both laps |
+
+**1,000 km, shortened.** One lap in five was driven in the engine and its loads counted five times; Push, dry, pace 10.
+
+| km | Never serviced: lap, power | Serviced every 103 km: lap, power before service |
+|---|---|---|
+| 103 | 497.0 s, 381 kW | 497.0 s, 381 kW |
+| 206 | 502.3 s, 354 kW | 501.0 s, 356 kW |
+| 310 | 509.1 s, 308 kW | 498.8 s, 372 kW |
+| 413 | 520.1 s, then the crank bearings seize | 501.2 s, 344 kW |
+| 516 to 1,032 | – | 499.9 to 503.8 s, 333 to 363 kW |
+
+Tyres and pads of the first car were changed when they were 60 % worn. Due in this order: engine oil (100 km), oil filter (150), plugs and air filters (200), brake fluid (250), dampers (300), calipers and gearbox oil (350), clutch (400), wheel bearings, disc bells, fuel filter and differential plates (450), links, belt, brake hoses and gears (500), drive shafts (550), turbochargers (700), valve springs (800), rings, pistons and shells (900).
+
+**First lap.** Push with all seven builds and Balanced with the standard car give the same states bit for bit as before.
+
+**Hard rubber while driving.** Friction is proportional to `tyre_mu`, so the engine scales its table by one factor for each wheel. It hears of each tenth of the life of the rubber.
+
+**What it costs.** Room with six new cars, 60 s, four runs each, branch and base in turn: 830 against 813 million instructions per simulated second. The clocks of three rooms (`test_rooms.py`, four runs each in turn on a busy computer): 1.90 to 2.08 before, 1.98 to 2.03 now. Differences seen earlier were the load of the computer. Used cars cost more. Each new spec used to take 331 million instructions, mostly for 13 oil films. Now it takes about 133 million: masses stay until the next stop, and the oil films are solved one bearing per tick. Parts that have only aged are told to the engine at most every 30 s. A car with worn bearings in all hubs costs 45 % more physics, as each wheel becomes a body of its own.
+
+**Times of work.** Hands-on times are estimates. A clutch comes to 2.9 h for one person on this open racing car; an owners' forum gives 8 h of flat rate for a road-going 911 GT3, 3.4 h of book time for the water pump of a 996 (here 1.2 h, on a cold car) and 2 to 4 h to take an engine out. The 20 minutes for the oil to run out are the drip time an owner quotes from the maker for a 996 Turbo. Hot coolant waits 2 h (estimate); a radiator maker advises "a few hours" (natrad.com.au). Everything else in the table `TIME` and below it in workshop.py is estimated: lift 5 min, brakes 5 min a corner, wheel alignment 45 min, a tyre 10 min, charging 1 h. Oil and filter come to 41 min for a crew. In a pit stop everything is laid out, so its times stay as they were.
 
 ## Load and grip of a tyre
 
@@ -767,9 +937,9 @@ A fourth value of 2 means that the first is the angle at which the wheel should 
 
 Measured with scripted people who press two keys, see .15 to .2 s late, expect the car to go on turning, and press when the pull to the side is 1.5 m/s2 off. Bare push: beside the road after 200 m at .55 of the pace of the built-in driver. Firm hands at 55 m/s3, one whole lap each, with .8 m more room to the edge than the racing line has: at .5 and .55 of the pace three of three finished, with one wheel beside the road once; at .62 one of two; at .7 none of one. So keys are for calm driving, and a fast lap needs a person who is better than these. Two rules were tried and left out because they changed nothing beyond chance: a faster way back to the middle (worse, five of five laps ended in a wreck), and full speed towards where the front tyres roll (120 slides on a plain, up to 47 degrees, are all caught without it as well). Stiffness, speeds, the share and the limit are estimates chosen on these runs.
 
-**Feel (`feel.cpp`, `feel.def`).** `car_feel(car)` gives what a person in the car notices: torque and force at the wheel, how the rim and the seat shake (m/s² or N·m, and Hz), and for every joint with play the power of its blows in W and their rate in Hz. `engine_blows(mass, slide, room)` gives the same for loose parts that no joint knows (`slack.py`). Sound, gamepad and picture only read these numbers. The page gets them as `car.feel`; other loose things belong into the list `knocks` there, `[left, up, ahead, W, Hz, kg]`, built in `Car.feel_data` of `arena.py`.
+**Feel (`feel.cpp`, `feel.def`).** `car_feel(car)` gives what a person in the car notices: torque and force at the wheel, how the rim and the seat shake (m/s² or N·m, and Hz), and for every joint with play the power of its blows in W and their rate in Hz. Parts that move on their own count their blows in the solver (`beaten`, `beats` of `car_held`). Sound, gamepad and picture only read these numbers. The page gets them as `car.feel`, and in the list `knocks` there every joint and part that strikes, `[left, up, ahead, W, Hz, kg]`.
 
-**Levers (`levers.cpp`).** `engine_lever()` is the elastic method for eccentric bolt groups. Of six door bolts the two at the striker carry the door 0.8 m beside them, so they hold 1.5 % of what all six hold. The law takes the part as rigid and all screws of a group as equal.
+**Levers.** `phys::worst_share` is the elastic method for eccentric bolt groups. Of six door bolts the two at the striker carry the door 0.8 m beside them, so they hold 1.5 % of what all six hold. The law takes the part as rigid and all screws of a group as equal.
 
 ## Wind tunnel
 
@@ -779,37 +949,35 @@ Measured with scripted people who press two keys, see .15 to .2 s late, expect t
 
 | Standard car, 250 km/h on its springs | Drag N | Front N | Rear N |
 |---|---:|---:|---:|
-| As delivered (wing 4°, splitter 4 cm) | 1,702 | 1,604 | 3,662 |
-| Wing 1° more | +8 | −47 | +50 |
-| Splitter one hole further | | +114 | +3 |
-| Long splitter | +2 | +583 | +30 |
-| Rear perches 1 turn higher | | +97 | +60 |
-| Front perches 1 turn lower | | +69 | +50 |
+| As delivered (wing 4°, splitter 4 cm) | 2,367 | 2,520 | 5,410 |
+| Wing 1° more | +14 | −35 | +148 |
+| Splitter one hole further | | +55 | +1 |
+| Long splitter | +1 | +290 | +12 |
+| Rear perches 1 turn higher | −6 | +48 | −223 |
+| Front perches 1 turn lower | −1 | +340 | +128 |
 
-| km/h | 80 | 120 | 160 | 200 | 240 | 280 | 320 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Drag N | 174 | 391 | 696 | 1,088 | 1,568 | 2,139 | 2,794 |
-| Downforce N | 609 | 1,357 | 2,371 | 3,597 | 4,933 | 6,214 | 6,963 |
+| km/h | 80 | 120 | 160 | 200 | 240 | 280 | 320 | 350 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Drag N | 238 | 537 | 957 | 1,500 | 2,175 | 2,957 | 3,808 | 4,555 |
+| Front N | 203 | 461 | 840 | 1,357 | 2,106 | 3,560 | 4,862 | 5,262 |
+| Rear N | 398 | 923 | 1,717 | 2,846 | 4,725 | 7,846 | 9,752 | 11,339 |
+| Clearance front, rear mm | 57, 81 | 55, 77 | 52, 72 | 48, 65 | 41, 53 | 30, 33 | 18, 22 | 13, 17 |
 
-The car sinks at the tail as it gets faster, so the load on the front axle grows to 1,767 N at 280 km/h and falls to 1,101 N at 350. On level blocks at 250 km/h the downforce is 6,268 N at 20 mm, 6,072 N at 40, 5,999 N at 60, 5,835 N at 100 and 5,748 N at 120. Published models of car underbodies have their best height at 2.6 to 3.8% of the length, 120 to 170 mm here. Yaw gives −342 N of side force at 2.5° and −1,352 N at 10°.
-
-**How sure the front is.** `tools/measure_facets.py` joins the drawn skin into 19 facets, and `panel.hpp` cuts each into a whole number of 0.40 m tiles. Where a width or length lies near a rounding border, a slightly different grid gives one tile more or less. With four random grids and 15 to 19 facets the same car had 1,660 to 1,730 N of drag and 3,530 to 3,870 N at the rear, but the front moved by up to about ±700 N. The table holds for the shipped `facets.json`; changes made in the garage use the same facets and are not touched by this. Two shapes can only be compared at the front with the other facets held fixed.
+The front no longer gets light at high speed. That came from the 19 facets, cut into whole tiles of 0.40 m, that carried the air before: a slightly different grid changed the front by up to ±700 N. Now 9,720 cells of the drawn skin do. Another grid of the same size changes the front by .7 %, twice as many cells by 2 %. [LAWS-panel.md](../physics/LAWS-panel.md) has the tables, `tools/check_air_grid.py` repeats them.
 
 **With a panel gone**, same speed:
 
-| Gone | Drag N | Downforce N, on the springs | Front share |
+| Gone | Drag N | Front N | Rear N |
 |---|---:|---:|---:|
-| Nothing | 1,702 | 5,266 | 30% |
-| Floor | 1,623 | 5,002 | 62% |
-| Diffuser | 1,613 | 4,984 | 39% |
-| Splitter | 1,687 | 3,736 | 4% |
-| Wing | 1,564 | 5,356 | 44% |
-| Bonnet | 2,960 | 5,563 | 34% |
-| Left door | 1,792, side force −93 N | 5,308 | 31% |
+| Nothing | 2,367 | 2,520 | 5,410 |
+| Floor and skirts | 2,204 | 1,316 | 201 |
+| Diffuser | 2,240 | 2,580 | 3,498 |
+| Splitter | 2,334 | 1,494 | 5,993 |
+| Wing | 2,148 | 3,157 | 2,987 |
+| Bonnet | 2,530 | 2,100 | 5,481 |
+| Left door and window | 2,473 | 2,557 | 5,495 |
 
-On its springs the car makes up for a part of each loss, because the end that lost its load rises. Without its floor the load in front nearly doubles and about half of it is lost at the rear. The bare underside lies 5 cm higher (estimate) and rubs ten times as much. Its edges cost Borda's loss, and the slow air behind it takes a third of the recovery from the diffuser.
-
-**Not calibrated.** The laws are general ones with published constants, not fitted to this or any other complete car. A 911 GT3 RS is stated with 409 kg at 200 km/h, a McLaren 600LT with about 64 kg; this car has 367 kg. Lower skirts still cost a little downforce on the springs (34 to 10 mm: 5,266 to 5,139 N), which real cars with skirts do not show; fully sealed they gain.
+**Not calibrated.** The laws are general ones with published constants, not fitted to this or any other complete car. The angle at which a diffuser stalls is set by one published body. On its springs the car sinks to 30 mm at 280 km/h, which about doubles the load of the floor against the blocks; stiffer springs would take much of that away. A 911 GT3 RS is stated with 860 kg at 285 km/h, this car has about 1,160 kg at 280.
 
 **Against the track.** The clearance of each panel is measured at right angles to the surface under that panel (`bed`), with slope, crests and dips, camber, kerb and the 35 mm crown, without the fine roughness. The table is from the law before the present one, the front share of the downforce at 60 m/s from the engine and by hand from the measured gaps:
 
@@ -827,10 +995,206 @@ With the hands held still and a third of the brake in a bend of 300 m at the lim
 
 The cause is the ABS. The narrower car moves 18% more load to the outer wheels, so its inner front wheel locks sooner and the ABS takes more pressure from it: 15.1 bar against 16.9, with 23.1 bar at the outer one. The outer front wheel then turns the car out of the bend more strongly. The brake balance rules the rest. Six turns of the bar to the rear without ABS spin the car in 24 of 24 trials at 110 and 300 m, six turns to the front in none.
 
+**With the flow about the whole skin (branch `laws`)** the front takes more of the load when the nose dips: 33 % in a steady bend at 190 km/h, 42 % just after the foot comes down. In 40 cases (bends of 220 and 380 m, 88 to 99 % of the grip, 35 to 65 % of the brake, hands held still) the car then spun 22 times, against 5 with the air before. With the height of the gap held fixed in the calculation, a set of 20 other cases fell from 10 spins to 5, so it is the pitch.
+
+| Standard car, 20 cases for choosing | Spins | Stop from 100 | from 200 km/h |
+|---|---:|---:|---:|
+| 45/60 ramps, 8 plates, bar in the middle | 10 | 32.0 m | 124.7 m |
+| Bar 2 turns to the front | 4 | 33.2 m | 129.4 m |
+| 45/30 ramps | 7 | | |
+| 45/30 ramps, 12 plates | 4 | | |
+| **45/30 ramps, 12 plates, bar 1 turn** | 1 | 32.6 m | 127.1 m |
+| The same, bar 2 turns | 0 | 33.2 m | 129.5 m |
+
+The car is delivered with the row in bold: 4 spins in the 40 cases that were not used for choosing. Stiffer springs, set to the same height, stop the sinking (race springs: 42 and 52 mm instead of 28 and 34 at 280 km/h) but make the spin more likely, 17 of 20. The packers of the bump stops only touch from about 280 km/h on.
+
+The other orders are set up in the same way, each with parts that a mechanic can fit. Spins of 40, hands held still, in the cases for choosing and in 40 fresh ones that were fixed before the first run:
+
+| Order | Before | Now | Fresh cases | What changed |
+|---|---:|---:|---:|---|
+| Standard | 22 | 4 | 4 | see above |
+| Dry sprint | 11 | 3 | 1 | 45/30 ramps instead of 30/60, bar 2 turns |
+| Endurance | 7 | 2 | 3 | bar 2 turns |
+| Track day | 16 | 3 | 3 | camber and rear toe of the dry sprint, bar 4 turns, rear tyres 1.5 instead of 1.6 bar |
+| Qualifying | 27 | 3 | 4 | the same, and four-piston calipers at the rear: six pistons there had been the wrong part |
+
+Medium tyres in front stop the spin too, but then the built-in driver runs wide of the road at Hatzenbogen in one run of three: the front of such a car answers late, and he relies on it.
+
+**Is the shift plausible?** At the clearances before and after the dip (49/67 and 27/77 mm at the axles) the skin alone has 32.7 and 40.1 % of its load in front: .43 points per mm at the front and .33 at the rear. The front gains 350 N, the rear loses 140 N. It hardly depends on the smoothing of the skin: 7.8, 7.4, 7.4 and 6.8 points for 3, 4.5, 6 and 9 cm. The orders hold over that range (spins of 40 at 4.5, 6 and 9 cm: standard 7, 6, 4; sprint 2, 3, 1; endurance 5, 2, 2; track 3, 3, 2; qualifying 4, 3, 2). The published map of a Le Mans prototype in low-downforce form gives 43.4 % at 15/25 mm and 44.9 % at 15/31 mm, .25 points per mm at the rear ([theracingline.net](http://theracingline.net/2018/race-car-tech/race-tech-explained/aeromaps-wind-tunnel-testing-and-cfd-part-1/)). A development engineer's page calls GT cars about twice as sensitive to ride height as such prototypes, without data ([automotivepapers.com](https://automotivepapers.com/2023/05/07/aerodynamic-development-of-grand-touring-cars/)). No measured value per mm of front clearance was found, so the front figure is unconfirmed.
+
+**Wind from the side.** With the flow about the whole skin the air turns the car into its slide: at 10 degrees and 33 m/s 390 N m about the middle between the axles, a coefficient of .0104 per degree with 2.0 m² and the wheelbase. Without the skin it was slightly the other way. A study at Chalmers varies this gradient from .006 to .011 for passenger cars ([Unsteady aerodynamic effects on the driving stability of passenger vehicles](https://research.chalmers.se/publication/534820/file/534820_Fulltext.pdf), read only as a search extract, reference length not checked). The answer of the car to a flick of the wheel at 115 and 180 km/h is as well damped as before, with the hands held and off the wheel. But hands that answer late weave sooner.
+
+How late hands may be, on the dry straight at 18.0 km: a person who aims the car at the point of the line one second ahead, as it was seen some time ago, and turns the wheel there with the arms of `engine/hands.cpp` on a circle through that point. A flick of the wheel (5 and 8 m/s², from three places) starts it; standard car, 14 s. The delay is the time from seeing to the first push. The arms then need about .06 s more, which is not counted.
+
+| km/h | Swings die away up to: before, first skin, now | The car is lost from: before, first skin, now |
+| --- | --- | --- |
+| 150 | .19 s, .18 s, .19 s | .46 s, .30 s, .44 s |
+| 200 | .18 s, .18 s, .19 s | .50 s, .24 s, .48 s |
+| 250 | .25 s, .13 s, .23 s | .54 s, .15 s, .48 s |
+
+Before is 5c9ce57, without the air on the skin. First skin is 5cffa20, with its tile fault and the old orders. Now is 72b1dde with the starter. The first column is the middle of six runs, which spread by .02 s, at 250 km/h by .1 s. The second is the first delay in steps of .02 s that lost the car. So between .2 and .45 s expect a car that weaves and is still held, as before the skin. A screen, a radio pad and Wi-Fi count towards this delay. These hands do not think ahead; a practised person does and has more room.
+
+That is the bare push. What a person at the keys drives with are the firm hands of `car_hands`, which turn the wheel only while a key is down. The same person with two keys, pressed whenever the wheel is more than .014 rad of steer from where it should be, lost the car in none of the 468 runs with up to .6 s of delay. What stays is a small weave that hardly depends on the delay, because keys never meet the angle exactly. Greatest yaw rate between 9 and 14 s after the start, the worst of six runs, deg/s:
+
+| km/h | Bare push: .1, .2, .3, .4, .5 s late | Two keys, firm hands: the same |
+| --- | --- | --- |
+| 150 | 1.4, 3.5, 11.2, 18.5, lost | 2.5, 1.8, 2.9, 3.3, 3.9 |
+| 200 | 1.7, 3.4, 8.7, 14.4, lost | 1.6, 2.4, 1.9, 2.0, 3.0 |
+| 250 | 1.7, 2.8, 6.6, 11.7, lost | 1.5, 2.2, 2.4, 2.4, 2.5 |
+
+The flick that starts it is the same wish in both, but firm hands follow it more slowly, so their car is upset less. This is a straight; it says nothing about a late hand in a bend.
+
+**Soft rear springs as delivered.** The yaw moment of the air on the skin takes away most of the room for late hands. Measured with the person of `test_human.py` among five others on the first 1.8 km, 60 s, 35 to 43 m/s in long bends; lost means more than 34 degrees of slide. The delay is that of the driver's law, without the time of the arms.
+
+| Car | Lost at .085 s | .11 to .145 s | .17 and .19 s | Spread of the steering angle, 18 to 27 s |
+| --- | --- | --- | --- | --- |
+| Before the air on the skin (GitHub, bad2c22) | 0 of 6 | 0 of 2 | 1 of 2 | .019 |
+| Standard springs behind | 5 of 6 | 2 of 4 | | .04 to .24 |
+| The same without the yaw moment of the air | 0 of 3 | 0 of 2 | 1 of 1 at .17 s | .021 |
+| Soft springs behind | 0 of 6 | 0 of 6 | 0 of 4 | .019 to .029 |
+
+With soft springs the tail sinks more at speed. The front axle then carries 30 % of the downforce instead of 34 % at 144 km/h and 23 % instead of 32 % at 252 km/h, so the car understeers more in fast bends. Laps of four drivers stay the same: Push 484.5 s in the mean instead of 484.6 s, Balanced 493.1 s instead of 494.8 s. Of 40 brakings in a bend with the hands held still (220 and 380 m) it spins in 7 instead of 10. Three more degrees of wing alone are calm up to .135 s and not beyond. Track day and Qualifying take the soft springs over and are calm; Endurance also needs 6 degrees of wing instead of 3.
+
+The table was measured before the automatic decided first (below). With it, soft springs lose 0 of 6 at .085 s, 0 of 6 at .145 s and 1 of 2 at .19 s.
+
+**Known red: `test_air.py`, `test_front_stays_loaded_at_speed`.** The test wants more load on both axles at each step up to 340 km/h. With the soft springs the air presses the front axle with 2,822 N at 295 km/h, 2,818 N at 310, 2,780 N at 324 and 2,686 N at 338. The car does about 313 km/h on the flat, so within its own reach it lacks 4 N. Less wing (the standard car has 4 degrees) does not solve it:
+
+| Wing | Front load, N at 295, 310, 324, 338 km/h | Lost at .085, .145, .19 s, 2 seeds each | Incidents by touch at pace .70, 3 laps | `test_parts_of_the_floor`: downforce without the wing at most 82 % |
+| --- | --- | --- | --- | --- |
+| 4 degrees | 2822, 2818, 2780, 2686 | 0, 0, 1 | 2, 0, 1 | green |
+| 3 degrees | 2989, 3001, 3007, 2960 | 0, 0, 1 | 1, 2, 0 | red, 82.1 % |
+| 2 degrees | 3168, 3195, 3254, 3274 | 0, 0, 2 | 2, 1 (2 laps) | red, 83.0 % |
+
+**Ride height does not cure it.** The soft springs let the tail stand at 75 mm instead of 83. Higher perches bring the balance back, and the swinging with it (delays as above, 2 seeds each):
+
+| Perch turns, front / rear | Standing, front / rear, mm | Front share at 250 km/h | Lost at .085, .145, .19 s |
+| --- | --- | --- | --- |
+| 0 / 10, as delivered | 58 / 75 | 23.4 % | 0, 0, 1 |
+| 0 / 13 | 58 / 82 | 27.6 % | 0, 2, 2 |
+| -.5 / 13 | 57 / 82 | 29.2 % | 2, 2, 2 |
+| 0 / 14 | 58 / 84 | 29.1 % | 2, 2, 2 |
+| -.5 / 14 | 57 / 84 | 30.5 % | 2, 2, 2 |
+| -1 / 13 | 56 / 82 | 30.9 % | 2, 2, 2 |
+
+What calms the car is the smaller share of the front, however it comes about.
+
+**The automatic decides first and pulls a tenth of a second later.** It used to change in the very step in which the revs crossed the mark. On a bumpy road nobody can foresee that step: from 6th to 7th the forecast was off by up to .39 s, and the hand on the wheel came .03 s before the gear or not at all. Now `Car::decide` settles on a change when the revs will reach the mark within .1 s, or have reached it, and asks for the gear .1 s after. From then on `change_due` is exact. While the driven wheels spin the finger rests on the paddle. The change is dropped if the speed has gone 4 % the other way meanwhile. In a full lap the revs stood at the limiter for 12 of 21,264 ticks, before for 10 of 20,930. Eight laps each of four drivers: Push 483.8 s in the mean, before 484.5 s; Balanced 492.4 s, before 493.1 s.
+
+**The Wet order lets the driven wheels slip 4 % instead of 8.** With 8 % the person of `test_human.py`, alone in the rain for 60 s at .65 of the dry speeds, lost the car in 7 of 12 drives, in dd92b2b in none of 12. A tyre that slips 8 % along has little grip left to the side. With 4 % it is none of 12 at .65 and none of 12 at .75, where dd92b2b lost 4 of 6. With five others around, 2 of 6 at .65 (dd92b2b 3 of 6) and 6 of 6 at .75, as in dd92b2b. Open: in the 6 drives at .65 with others this car had 12 incidents, dd92b2b 6; nobody has looked for the cause yet. Why 8 % was enough for dd92b2b is not settled: the car also stays on the road without the air on its skin, while springs, wing, weight, differential and the yaw moment of the air changed it only partly or not at all. The new engine gives more torque at low revs, which was not tried alone.
+
+**A foot on the clutch.** Wheels that turn against the gear, as in a spin, would drag the crank to a standstill. The computer of the gearbox opens the clutch before that. `car_clutch` gives the pedal as well, and whoever drives can press it. The built-in driver does so as long as the car goes round (`driver.py`), a person with the space bar, an agent that steers by itself with `clutch`. Before the computer did it, the engine died in 11 of 320 spins without the foot and never with it. The gearbox still works the clutch by itself to pull away and to shift. What stands stays standing until somebody presses the starter.
+
+**The starter.** `starter.cpp` puts the battery, its cables, the lugs under their nuts, the starter motor and the pinion against the friction of the engine and the gas in its cylinders, angle by angle. The computer gives fuel and spark once it has followed the crank for two turns above 60 a minute with at least 6 V. A sound warm car turns at about 250 rpm with 140 A and 11.8 V and runs after .5 to .6 s. A lug that lies loose under its nut (3 N) leaves 143 rpm at 7 V, in which the computer falls out: it turns and does not start. The motor follows the limits for a 1.4 kW starter with reduction gear in a workshop manual of 1999 ([Subaru Impreza, section 6-1](https://ludicrous-speed.com/automotive/impreza/fsm/Impreza-1999-2000/Electrical.pdf)): at 11 V free at least 3,000 rpm with at most 90 A, at 7.7 V and at most 300 A at least 9.8 N m at 1,000 rpm, held at 4 V at most 980 A and at least 23 N m. The resistance of the battery (4.5 mΩ lead, 3.5 mΩ lithium), the film on the lugs, 60 rpm and 6 V are estimates in the range of handbooks. Not in it: the current spent on starts, the heat and the inertia of the armature, and the cold of the battery.
+
+`car_starter` is a finger on the button. The built-in driver notices the silence after half a second, holds it for up to 6 s, waits 4 s, and gives up after three tries. In 320 spins without a foot on the clutch every car drove on. A person has I, X on a gamepad or a button on the glass; an agent that steers by itself has `starter`. A spec without lugs (`lug_n` 0) says nothing about starting, and its engine comes running.
+
 ## Drive shafts
 
 The shafts are 33 mm bars, .41 m long, the size that owners report for a Corvette ZR1 with more torque. They twist off at 5,363 N m. In first gear the engine puts 3,847 N m through each one. The 30 mm bars before them failed at 4,029 N m, only 5% above that, and snapped when the first gear went in at 28 m/s. Now the crank overspeeds there instead and bends eight valves.
 
-**Limits of the balance.** The skin is about 30 flat facets, so curves, seams and mirrors' wakes are coarse. The flow follows the present position at once; eddies have no memory. A panel that has left the car flies as a body with its own air, without the wake of the car.
+**Limits of the balance.** Seams, shut lines and the wakes of the mirrors are not in the skin. The flow follows the present position at once; eddies have no memory. A panel that has left the car flies as a body with its own air, without the wake of the car.
 
 **The air for the smoke.** `airflow.cpp` uses 88 × 46 × 168 cells of 6 cm. The Reynolds number is about 3,400 by the length of the car, against 20 million in reality. If a shape makes the calculation blow up, it runs again with air four times as thick. Wings and splitter are one or two cells thick, slanted skin is a staircase, the gap under the floor is about one cell, and the car fills about 13% of the section. For the standard car the calculation gave a drag area of 3.2 m² against 0.71 m² on the balance of that time, and a lift area of 1.9 m² upwards against 1.12 m² downwards, while the body was 2.2 m wide. In a wider tunnel it is 2.7 m². After longer time it is 3.4 m² of drag area and 2.9 m² of lift, so the picture is an early mean and not a settled one. Taking the wing off costs 0.41 m² of downforce on the balance; the coarse air misses it and shows 0.06 m² less lift. No force of the car, no number on the balance and no advice of the agent comes from it.
+
+## Saving a world, and the grip in use (branch `laws`)
+
+- `World.world_save()` returns the whole world as bytes (64 kB for three cars, 4 ms), `World.world_load(data)` puts them into a world with the same road (8 ms). The run goes on exact to the bit; `test_saved.py` compares 60 s of three damaged cars in the rain with a second process that loaded them. The setups are saved as specs and built again, everything else in a car as it lies in memory, so a new field cannot be forgotten; a new field of `World` stops the compiler in `engine/save.cpp`.
+- The header holds a format number, a fingerprint of all headers and `.def` files, one of the whole engine with its compiler, and a checksum. A file with another layout is always refused, one from an engine with other laws unless `exact=False`. The bytes of the drivers, the weather and the workshop are not in it: they live in Python. Only load files that this program wrote.
+- `World.car_grip(i)` gives for each tyre the force ahead and to the left, the load, the greatest force that this contact could give now (temperature, water, dirt, load, wear), the share in use and the share of the contact that slides. The tick stores six numbers; the rest is worked out when it is asked for (6 microseconds). Beyond the peak the share falls slowly again while the sliding share stays near one, so look at both. The greatest force belongs to the present sliding speed; it adds the peaks of the three strips of the tread, which do not quite fall together, so it is a few per cent too high on a leaning tyre.
+
+## Engine, turbochargers and cooling (branch `laws`)
+
+The drawn torque curve (540 N m at 6,000 rpm, falling to 300 at 9,800), the shares of each pipe and the constant heat transfer of the radiator are gone. What replaces them:
+
+- **Pipes.** `engine_breath` (`engine/motor.cpp`) follows air and gas through filter, compressor, intercooler, throttle, runner, manifold, turbine, downpipe and silencer. A part has a loss in ram pressures and a bore (`pipe=(loss, m)`, estimates for such parts). The result is the pressure at the valves at 16 speeds, and the share of the boost that the turbines can hold.
+- **Cylinders.** `engine_cylinder` runs the four strokes between these pressures. The computer lights the charge as early as 98 octane allows; at 2,000 rpm and full boost it waits 23 degrees longer than would be best, at 9,000 rpm 4. The adjuster for ignition shifts the spark from there.
+- **Engine.** `engine_motor` adds eight cylinders and takes off what rubs: 53 N m at 2,000 rpm, 66 at 6,000 and 83 at 9,000. It is worked out once without boost and once with it; the running engine goes over between the two with the pressure in its plenum.
+- **Turbochargers.** `blow` turns the impellers by the power of the gas and lets them fill the pipes, coolers and plenum. Size gives choke flow, inertia and nozzle. The gas in front of the turbines is 910 to 950 °C hot at full power. A closing throttle opens the blow-off valve.
+- **Heat.** What the cylinders and exhaust ports give to the walls goes into the coolant, 11 % of the fuel's heat at full load. Radiator, oil cooler and intercoolers are finned cores between the air that the ducts bring (`core_air`, from the pressures on the skin) and the flow of pump or charge. The metal of the intercoolers stores heat. A thermostat opens over 10 K from its own temperature.
+- **Side radiators.** They were drawn and weighed but had no use. The front radiator alone cannot cool this engine: in the first lap the coolant went over 126 °C. With both side radiators in the circuit it stays below 100 °C. Their ducts cost .015 m² of drag area.
+- **Mixture and plugs.** Below .8 bar in the plenum the computer burns the correct mixture, above 1 bar the one in the map. The tip of each plug has a temperature: over 950 °C it lights the charge too early and melts the piston, below 500 °C soot stays on it.
+
+**Compared with published engines.** 648 N m and 482 kW at .8 bar; 566 N m or 444 kW at 7,500 rpm. That is 162 N m and 111 kW from a litre at 7,500 rpm. The McLaren 600LT (3.8 l, two turbochargers) has 163 N m and 116 kW from a litre at the same speed. Without boost 398 N m, 12.5 bar of mean pressure. The old curve had 135 N m from a litre and fell much too early.
+
+**What the lap says.** Standard car in Push 488.1 and 484.6 s before, 481.6 and 477.5 s now. Standing start to 100 / 200 / 300 km/h in 4.0 / 9.3 / 21.6 s, before 4.2 / 10.9 s and never.
+
+**Drag of the engine and the brakes.** Off the throttle at 119 km/h in fourth the car slows with 1.17 m/s², with the drawn friction .80. That pull acts on the rear wheels only. With the hands still in a bend of 300 m at 96 % of the grip and half the pedal, the car then turned round in 4 of 8 cases. The balance bar as delivered therefore stands one turn further to the front (49 instead of 47 % of the rod's force): none of the 8, and the same stopping distance within a metre. The settings of the orders in `builds.py` were moved by one turn so that their cars brake as before.
+
+**Estimates.** Losses of the pipes, 1,150 K in front of the turbines for the table, efficiencies .74 and .72, bearing loss, rotor inertia, coil voltage 30 kV and its scatter, 230 W/(m² K) on the louvres, share of the walls that the fuel's incomplete burning takes (14.5 %), fan .45 m³/s, water pump 250 l/min at 6,000 rpm. Pipe waves and pulses in front of the turbines are not computed, so a log manifold does not spool earlier here.
+
+## Brakes, air and water (branch `laws`)
+
+- **Pedal.** The foot is a leg (`Limb`): at most 1.9 kN and 2 m/s (estimates), so a soft pedal with gas in the lines takes longer. The pedal ends on the floor when the pistons are at the end of their way.
+- **Brake heat.** Disc, pads, caliper and fluid are heat nodes in `engine/brakes.cpp`. The fluid boils by its own vapour pressure. It takes up water with use, 3 % in 300 hours on the road, which lowers its boiling point from 312 to 205 °C (data sheet of the racing fluid that the car carries). With a road fluid of the legal minimum, 230 °C, the front circuit boils in the second fast lap (before the correction below).
+- **Where the heat of the caliper goes.** The new areas of the discs, without the vanes counted twice, made the discs some 160 °C hotter, and in lap 4 of a stint the fluid of a sound standard car boiled at 312 °C. The fault was not the disc but the way out of the caliper. It had only its skin, taken as a smooth plate along the stream. It is a blunt block in a cross wind (Churchill and Bernstein), and it sits on the upright with two aluminium feet, which carry heat into another 4 kg of metal in the same wind. The upright is now a heat node of its own. Front fluid at the end of laps 1 to 4 (Push, 80 kg of fuel, two seeds): 153, 238, 287, 310 °C before, 133, 175, 190, 199 °C now. Discs reach 790 °C in the first and 870 °C in the later laps. Brembo gives 300 to 750 °C as the working range of iron discs, so they still run hot; no measured value of a car like this was found. Feet, areas and the share of the wind behind the wheel are estimates. Fluid at the end of its life, with 3 % of water, still boils in lap 4 (197 °C as a mean, one run), and that car left the track: that is what flushing it is for.
+- **Balance.** From 130 km/h the bar three turns to the rear stops 1.5 m earlier, and the front wheels still lock first on a straight road. In a bend of 100 m at 7.5 m/s² with still hands (after ISO 7975) that setting swings the tail out by 24 to 34 degrees; as delivered it stays below 9. The delivered setting stays.
+- **Air.** `world_air` gives temperature, sea-level pressure and humidity. The pressure falls with height, so on this circuit (340 to 627 m) the air is 4 to 7 % thinner than at sea level. A test drive and the tunnel use 20 °C and 1013 hPa. A race has a day of its own (`weather.day`), and each driver tries his car in it.
+- **Used tyres.** `tyre_used` is what earlier drives took of the tread. Grip follows the whole life of the tread, 23 % at its end (estimate), and the grooves are as deep as what is left.
+- **Dry tyres** are track tyres for the road: 5 mm, 15 % grooves, ribs of 40 mm. From 100 km/h in 1 mm of water the standard car stops in 54 m; a tyre of this kind was measured at [47 m](https://www.tyrereviews.com/Tyre-Tests/2026-AutoBild-Track-Day-Tyre-Test.htm), a slick at more than twice that. Worn smooth, the standard car needs 280 m.
+- **Rear wheels** find the film that the front wheels left, as far as they follow in their track. In a slide they meet the full film.
+- Water also cools the tread at every touch (contact of two semi-infinite bodies). Contact cooling by a dry road is not computed.
+
+## The laws of `laws` on the parts and screws of `wear`
+
+- **Air on a screw.** A door, a clam or a window is one curved region of the drawn skin. Its resultant does not point along its face, nor does it act in its middle. Six numbers (force and moment) now go to its fastenings, before it was two for each flat facet.
+- **Wear in the new laws.** Worn electrodes stand further apart and are round: at the end of its life a plug asks for a third more voltage (estimate) and a coil gives 40 % less (estimate). Each alone costs under 1 % of the torque, both together make the engine misfire. A worn water pump moves a quarter less water, not less heat by a fixed share. A wheel bearing with play pushes the pads back by four times that play (lever lengths, estimate), and the pedal has to go that way first. The brake fluid has one law for boiling, with the water that ageing puts in it.
+- **A saved world** holds every screw, part, strap and fallen body. `save.cpp` walks through the fields and refuses to save if one was left out, so a new field cannot be forgotten.
+- **How exact a strike is.** The highest single load on a wheel bearing rings between wheel and links and jumps by several percent with the step or with 0.5 km/h. The greatest mean over three swings of the wheel on its links (7.3 ms, from their mass and tubes) converges: at the contact step of 0.125 ms it is within 2 % of that at a quarter of it. At 0.5 ms, which no contact uses, the rear bearing reads 4 to 7 % high from 172 to 188 km/h at 5° (5 to 7 % before the suspension was moved, up to 10 % in dd92b2b); the 3.8 % that stood here came from 180 km/h alone. The old check (180 km/h at 5°, 99 to 101 at 25°, 5 % for the first step) fails on dd92b2b as well: 7.9 % at 5°, and 9 % at the contact step at 25°. The new one (172, 180, 188 and 85, 90, 95 km/h, 10 % for the first step) reads there 6.4, 1.4 and .3 % at 5° and 6.3, .7 and 0 % at 25°. What stays open to chance is a link that is loaded just to its strength. At 99.5 km/h and 25° one parts after 41 to 44 ms at three step sizes and after 72 ms at the finest.
+- **Laps** (Push, dry, left door; before the merge in brackets): everything tight 483.3 s (484.3). Six bolts at 60/30/10/0 %: 483.3/485.1/484.7/484.4 s. One hinge without bolts 483.5. No bolt in the hinges 484.9 (485.0), the door swings out to 49 degrees. Nothing screwed to the car: 482.6 (483.6), the door is out after .2 s. No bolt in hinges and striker: the door hangs 22 cm out on its strap, and at Breidscheid the car turned round under braking and hit the barrier (486.1).
+- **One screw for road and garage.** The head bolts used to give way in Python, and only for steps above 6 % of the full clamp, so the result hung on how finely somebody turned. Now the gasket remembers what it has borne at each bolt: beyond that it gives, below it is stiff. In the first round the bolts that went first lose up to a fifth, in the second nothing moves, whatever the slices.
+- **Left out so far:** which screws have a washer (the catalogue does not say), prevailing torque of a nylon ring on the way on, bending of the shank by a crossed head, damage to the thread in the part after the screw has been replaced.
+
+## What the engine costs (branch `laws`)
+
+Six standard cars with their whole skin and all joints, one core of the EPYC 7702P at a load of about 130 on 128 threads. Times on a busy machine vary by 15 to 30 %, so instructions are given too where they were counted.
+
+| | Before | Now |
+|---|---|---|
+| Six cars, 60 s on the circle (limit 4 CPU s) | 4.5 to 4.9 s | 3.3 to 3.6 s |
+| Pile-up at the rail, worst half second (limit 1 of real time) | .94 to 1.10 | .56 to .69 |
+| One car with its driver, 90 s of the lap, the whole room | 3.6 s | 2.9 s |
+
+- **Vectors in one register.** A `V` holds a fourth, unused number, so that sum, dot and cross product need no sorting with clang and AVX2. The results are the same to the bit as in the plain form. `sizeof(V)` is 32 in every build, because solved shapes are kept in files: never copy it as three numbers.
+- **Four wheels side by side.** While none is loose or locked, the four wheel carriers go on in one pass of four lanes, again the same to the bit.
+- **Air by the way it travels.** The air on a car is worked out again after .38 m of air, at most 12 ms, at once when the flow has changed by a quarter of a percent, and every hundredth of a radian in a turn. Before it was every 4 ms, and in every step for a car that spins. Against air in every step (0.5 ms), ten seeds with two laps each: standard +.16 ± .14 s, track -.21 ± .14 s, qualifying -.01 ± .14 s; (measured with .5 % in place of .25 %); no trip in either; 320 spins without a foot on the clutch: all drive on in both.
+- **Rim against the rail.** The lip, web and base found their balance with up to ten halvings per Newton step. Now chords of the slope lead there. In a pile-up a few contacts per car never came to balance: the base was taken below its own fold, where nothing pushes back, and crept. It now stops at the fold, and all 114,000 contacts of a pile-up settle within 12 steps. That changes single crashes, as any change in the last digit does.
+- **Parts in their place** are passed over at once when the garage asks which have moved, and the state of a car is unpacked in half the time.
+- **Above 310 km/h the car ran in two ways; that was a fault of the law of the gap.** With the tail low the old law let the air run on although it had lost more than it had, and pulled up to 37 kN out of a gap of 16 mm (physics/LAWS-panel.md, Low gaps). Now there is one way: in the tunnel, on its springs, the standard car has 4,833 N in front and 9,262 N behind at 310 km/h, 5,036 ± 72 and 10,716 ± 106 N at 353 km/h, and the same again within 4 % on the way down. On the road the old law only gave blows of up to .08 s and 23.6 kN behind on bumps; they are gone.
+- **Behind the rail the ground is the drawn one.** Before, the height of the road went on sideways without end, so wrecks hung in the air or lay under the hillside. `land.cpp` now makes the same triangles as the page from the same files: the hills (terrain.bin), the blend and the banks of the first 50 m, the seams where two parts of the circuit meet, the level ground beside the pits. It takes the middle of the road in whole centimetres and the limits of the seams in single precision, as the page does; without that a few places in ten thousand lay on another triangle, up to 4.6 m off. At 77,000 random places up to 200 m behind the rail the two differ by 6 mm at most, which is the fine roughness that only the engine has (`test_land.py`, with a copy of the page's heights for machines without Node.js). The road, the verge and the kerbs are worked out as before, to the bit. From .7 to 1.2 m behind the rail the verge goes over into the land without a step or a kink; behind that the triangles have edges, as drawn. Of 824 cars steered into the rails at 65 and 85 m/s, 221 came to rest behind them; their origin lies between .27 m under and 1.23 m over the drawn ground (a car on its roof has it a metre up). Before, that was -17 to +44 m. The land is made once in a tenth of a second and shared by all worlds. Cars that tumble down the hillside cost about 6 % more than before, cars on the road nothing.
+- **Forest floor** (`surface` 3) and grass (2) are told apart by the map of the woodland, one bit every 5 m (`race/assets/cover.bin`, made from the page's `wood.webp` by `tools/build_cover.py`). Both yield by the same law of soft ground with the same numbers: no measured grip of tyres on forest floor was found, so none is claimed.
+- **What is said about a crash is what happened.** The engine kept 512 contact records and wrote one for every point and step, several hundred in 12 ms; read every 25 ms, half of a hit was gone, so hits looked half as hard as they were. Now each two that meet have one record with the impulses added up and the fastest approach. Also missing were the push while two are held against each other and spring back, and what the rail gives to a wheel that is off but still jammed in its arch: up to 23 of 32 kN s. In ten drives into the rail at 65 and 85 m/s the impulses named now agree with the momentum that the shell loses square to the rail (9.9 to 39.7 kN s; within 15 %, median 7 %), and the fastest approach with the speed of the car into the rail. The motion of the cars is the same to the bit; speed, angle, crush and energy lost had been about the same all along.
+- **`jolt`** is how much the speed of the shell has changed within about the last fifth of a second, as a vector and without gravity. Added up as plain numbers the impulses of rail and ground say too much when both squeeze the car (44 m/s where its speed changed by 22). Whatever asks what people in the car go through should read `jolt`.
+
+## Where the screws sit
+
+The parts lists give the axis of a screw and roughly where its head is; the drawing says where metal ends. The engine used the listed place and the page moved some heads onto metal by itself, so the two differed. `tools/places.py` now slides every head along its own axis onto the metal that it clamps, by one rule (`parts/placing.py`, `settle`), and writes `parts/places.json`: id and place in m, plain data for engine, garage, page and any C++ program. `test_assembly.py` fails when a part has changed and the file has not. Screws of a hinge, striker or strap stay: they sit on that piece and the panel only covers them.
+
+592 of 1,182 heads moved, 489 by more than 1 mm, 154 by more than 5 mm, 42 by more than 10 mm. Length, stiffness and clamp of a screw come from its nominal length and stay as they were; only lever arms change. Careful lap 494.05 s and downforce at 300 km/h 13,572 N, both unchanged (lap measured before the hinge, striker and strap screws were left out of the rule). Of 266 parts 13 now slide at a load more than 5 % different: balance bar +83 %, timing sprockets +14 to +15 %, dashboard +17 %, blow-off valve -19 %, loom -10 %, door beams -6 and -8 %, upper canards +7 and +8 %, coil 2 +7 %. Wheels, calipers, wing and door joints are the same.
+
+`parts/hollow.json` lists 400 screws whose thread meets no drawn metal of the part that they go into. There the drawing has to be put right; `python3 tools/places.py --release` fails until the list is empty.
+
+## Bolts of the bearing caps
+
+A bolt of a main cap used up 15 % of its life in one fast lap. Three things were wrong, none of them its strength:
+
+- **The load** was 2.6 times the inertia of a piston, 75 kN at a cap, to and fro. The bearing law (`engine_bearing`) gives 23 to 30 kN down, once a turn and never back, and 17 to 22 kN to either side. Checked by hand: 100 bar on 58.1 cm2 are 58 kN, which is what that law finds on a rod at 1,000 rpm; half of it at 45 degrees is 20.5 kN, and the neighbour adds the rest. At 7,000 rpm the piston takes 17 kN off that, at 9,000 rpm 29 kN. `test_careless.py` compares the loads with the law. The pull on a rod cap also had no counterpart on the rod: once the caps were slack, eight rods pushed the crankshaft down with more than 100 kN that nothing makes.
+- **The share of it that a bolt feels** was a fifth for every screw. Now it follows from the stiffness of its shank and of what it clamps (`pull_share`), and once the faces part a bolt feels all of the pull.
+- **A screw in motion** only tired while its faces slid. Now each swing of its stress counts (`Screw::swing`). By hand, tight and in motion the same pull costs the same life.
+
+A journal is drawn standing in its cap, so the two never touched, and a crankshaft with slack caps fell 8 mm through them. Journals, shells, rods and camshafts now meet in their bores (`Tie::bore`), and bearing caps sit in a register or on dowels, with the fit of a spigot instead of the room of a bolt hole.
+
+One lap in Push (20.8 km), all twenty bolts of the main caps at a share of their clamp; km by the hardest worn bolt, if it went on evenly:
+
+| Clamp | Life used in a lap | About | What the caps do |
+|---|---|---|---|
+| as prescribed | .00012 (side bolt) | 170,000 km | nothing moves |
+| 50 % | .0013 (side bolt) | 16,000 km | hold; the joint opens to the side |
+| 40 % | .0004 | 50,000 km | work in their register by some .04 mm |
+| 33 % | .0005 | 45,000 km (two laps) | the same; one side bolt lost half of its clamp in the first lap and kept the rest in the second |
+| 20 % | .032 (side bolt) | 650 km, less as the clamp goes | the same |
+
+At 40 % the bolts last longer than at 50 %, because the register then takes the push from the side instead of the side bolts. The main bolts do not open at a third: gas pulls 24 kN at two bolts that still clamp 36. So a third of the clamp does not break bolts soon, as was expected. Below about a fifth it goes fast. What is **not** there: wear of the register and of the bearing by a cap that hammers.
+
+Others by the same law, share of their life in that lap: rod bolts .00009 (230,000 km), hub nuts .00002, flange bolts of the wheel bearings .00027 (77,000 km), wheel nuts, flywheel and head bolts below 1e-10. Rod bolts at a third of their clamp: the engine is lost after .8 km.
+
+What a screw clamps decides its share of a pull, from .04 for long bolts in steel to .29 for short ones in light alloy, half of them below .19. In plastic it presses on a steel sleeve. With bare plastic under the heads the share came to .9, and a light bump broke the two screws of the washer tank.

@@ -16,11 +16,12 @@ class Book:
     def __init__(self):
         self.parts,self.screws,self.adjusters,self.groups={},{},{},[]
         self.tools=[];self.gauges={}
-        self.box={}            # part -> size and centre, for inertia
+        self.box={}            # part -> size and centre
+        self.stated=set()      # parts whose drawing does not show where their mass is: it fills the stated box
         self.count={}
     def group(self,id,name):self.groups.append(dict(id=id,name=name))
     def part(self,id,name,group,mass,pos,mesh,needs=(),parent='',rot=(0,0,0),explode=None,variants=None,default=None,body='chassis',size=None,com=None,data=None):
-        """`variants`: list of (id, name, mass, note, data). `size` and `com` replace the drawn box for inertia and balance."""
+        """`variants`: list of (id, name, mass, note, data). `size` and `com` replace the drawn shape for inertia and balance."""
         if id in self.parts:raise ValueError('Duplicate part '+id)
         variants=variants or [('standard','Standard',mass,'',{})]
         variants=[dict(id=v[0],name=v[1],mass=round(v[2],4),note=v[3],data={**(data or {}),**v[4]}) for v in variants]
@@ -28,6 +29,7 @@ class Book:
         mass=next(v['mass'] for v in variants if v['id']==default)
         self.parts[id]=dict(id=id,name=name,group=group,mass=mass,parent=parent,pos=[round(x,5) for x in pos],rot=list(rot),mesh=mesh,
             explode=list(explode or (0,.3,0)),needs=list(needs),fasteners=[],variants=variants,default=default,body=body)
+        if (size or com) and 'glb' not in mesh:self.stated.add(id)
         self.box[id]=(size or extent(mesh),list(com or centre(mesh,pos)))
         return id
     def screw(self,part,onto,pos,axis,thread,length,name='Bolt',grade='10.9',head='hex',lock='none',load=.6,joint=None,system=None,id=None,turns=None,size=None):

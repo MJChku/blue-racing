@@ -10,6 +10,7 @@ MATERIALS={
  'iron':(7200,120e9,48e9,250e6,460),'titanium':(4430,114e9,43e9,860e6,526),'copper':(8900,120e9,45e9,70e6,385),'brass':(8500,100e9,37e9,200e6,380),'inconel':(8190,200e9,77e9,1030e6,435),
  'carbon':(1580,70e9,5e9,600e6,900),'carbon ceramic':(2350,30e9,12e9,40e6,1100),'plastic':(1140,2.5e9,.9e9,60e6,1500),'rubber':(1150,5e6,1.7e6,15e6,1900),
  'glass fibre':(1850,20e9,4e9,200e6,1100),'friction iron':(4500,10e9,4e9,30e6,800),'glass':(2500,70e9,29e9,45e6,840),'foam':(60,5e6,2e6,1e5,1400),'leather':(900,1e8,4e7,1e7,1500)}
+CONDUCTIVITY={'iron':48.,'carbon ceramic':35.}          # W/(m K); iron as measured by Zedi (2018), table 1; the other an estimate for C/SiC
 ULTIMATE={'chromoly':850e6,'titanium':930e6}            # tensile strength, Pa
 def tube_area(r,inner):return math.pi*(r*r-inner*inner)
 def tube_second(r,inner):return math.pi/4*(r**4-inner**4)
