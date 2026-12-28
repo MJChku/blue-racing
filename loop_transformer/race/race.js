@@ -1,3 +1,4 @@
+import './words.js'
 import {scene,setCircuit,length} from './scene.js'
 import {createView,CAMERAS,QUALITY} from './view.js'
 import {sound} from './sound.js'
@@ -526,7 +527,7 @@ function moment(clock,from=history){
  let b=from.length-1;while(b>0&&from[b-1].clock>=clock)b--
  const B=from[b],A=from[Math.max(0,b-1)],t=B===A?1:clamp((clock-A.clock)/(B.clock-A.clock),0,1),list=[]
  for(const [id,to] of B.cars){
-  if(to.finish!==null&&id!==car.id)continue
+  if(to.gone&&id!==car.id)continue            // a car that has retired stands there, and can be hit, until the marshals have cleared it
   const was=A.cars.get(id)||to,o={...to}
   for(const k of ['s','y','v','steering','roll','pitch'])o[k]=mix(was[k],to[k],t)
   o.yaw=turn(was.yaw,to.yaw,t);if(id===car.id)o.rpm=mix(was.rpm,to.rpm,t);between(o,was,to,t,B.clock-A.clock)
@@ -535,10 +536,12 @@ function moment(clock,from=history){
  return {list,loose:B.loose}
 }
 const parked={id:'show',s:6,y:0,v:0,yaw:0,steering:-.22,roll:0,pitch:0,brake:0,color:'#1f5fe0',body:[0,0,0,0]}
+let over=0;const LINGER=15e3      // ms
 function animate(now){
- const ms=now-last,dt=Math.min(.1,ms/1000);last=now
- if(garage?.active){garage.frame(dt);if(car)vision();requestAnimationFrame(animate);return}
- if($('learn')?.open){if(car)vision();requestAnimationFrame(animate);return}      // the pages that explain cover the whole picture
+ const ms=now-last,dt=Math.min(.1,ms/1000),gone=Math.min(5,ms/1000);last=now      // gone: s since the last picture, for sounds that die away in real time on a slow computer too
+ const hush=()=>noise.update(dt,[parked],parked,view.eye,'Chase',true)      // nobody hears the track in there
+ if(garage?.active){hush();garage.frame(dt);if(car)vision();requestAnimationFrame(animate);return}
+ if($('learn')?.open){hush();if(car)vision();requestAnimationFrame(animate);return}      // the pages that explain cover the whole picture
  view.pace(ms)   // before drawing, because a resize clears the canvas
  if(replay&&(menu&&!replay.back||replay.key!==key))endReplay()
  if(replay){
@@ -553,8 +556,9 @@ function animate(now){
  if(list){
   const me=list.find(b=>b.id===car.id)
   view.box=state.box;view.setWeather(state.weather);view.frame(dt,list,me,menu,state.loose);if(!menu){show(me);drawMap(list,me);drawTach(me.rpm,me.limiter)}
-  // A wreck is still heard after the race has ended for it.
-  noise.update(dt,list,me,view.eye,view.camera,menu||state.paused||state.state!=='racing'&&state.state!=='finished'||car.finish!==null&&!car.wrecked,view.weather)
+  // A wreck is still heard for a while after the race has ended for it: it hisses and ticks. Then the track falls silent with it.
+  if(car.finish===null)over=0;else over||=now
+  noise.update(gone,list,me,view.eye,view.camera,menu||state.paused||state.state!=='racing'&&state.state!=='finished'||car.finish!==null&&(!car.wrecked||now-over>LINGER),view.weather)
  }else{view.setWeather(null);view.frame(dt,[parked],parked,true);noise.update(dt,[parked],parked,view.eye,'Chase',true)}
  if(car)vision()
  if(alertUntil&&now>alertUntil){$('alert').hidden=true;alertUntil=0}

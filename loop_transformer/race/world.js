@@ -390,9 +390,9 @@ const signPaint=()=>lettering((c,w,h)=>{
 /* ---------- build ---------- */
 // How far the ground beside each station belongs to this part of the circuit, and not to another one or to the far side of the same bend.
 // Both parts meet there at one height: lift is what this side must add. Index: station * 2, + 1 on the right.
-// Rows of the land strip: two between the tarmac and the rail, one just inside it, the others behind it.
-const BEHIND=[1.2,2.5,4.5,8,14,23,36,54,82],ROWS=BEHIND.length+3
-const rowAt=(track,s,side,j)=>{const h=track.half(s),r=track.rail(s,side),gap=r-h;return j>2?r+BEHIND[j-3]:j?r-(j===1?gap*.6:Math.min(.6,gap*.2)):h+Math.min(.3,gap*.2)}
+// Rows of the land strip: along the folds of the verge beside tarmac and kerb, one halfway to the rail, one just inside it, the others behind it.
+const BEHIND=[1.2,2.5,4.5,8,14,23,36,54,82],FOLDS=[.02,.34,.98,1.70],ROWS=BEHIND.length+6
+const rowAt=(track,s,side,j)=>{const h=track.half(s),r=track.rail(s,side),gap=r-h,last=gap-Math.min(.6,gap*.2),fold=k=>Math.min(FOLDS[k],last*(k+1)/5);return j>5?r+BEHIND[j-6]:h+(j>4?last:j>3?(fold(3)+last)/2:fold(j))}
 function seams(track){
  const n=track.n,limit=new Float32Array(n*2).fill(1e9),lift=new Float32Array(n*2),from=new Float32Array(n*2),p={},ground=y=>track.ground(track.at(p.s,y,p).x,p.z)
  for(let i=0;i<n;i++)for(const side of [-1,1]){

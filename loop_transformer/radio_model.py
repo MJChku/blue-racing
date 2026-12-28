@@ -12,7 +12,12 @@ def topic(driver,message):
     evidence=topic_scores(driver,message)-driver.topic_bias
     return LABELS[evidence.argmax()].strip() if max(evidence)>0 else 'status'
 
-def prompt(stats,mode,message,changed,field,recall,weather='',condition=None):
+def prompt(stats,mode,message,changed,field,recall,weather='',condition=None,lang='en'):
+    # The player reads Chinese: only the answer changes, the readings and the question stay as they are.
+    answer=' Answer in Simplified Chinese only, in at most 30 characters. Keep units such as km/h, % and °C.' if lang=='zh' else ''
+    names={'Push':'进攻','Balanced':'均衡','Save fuel':'省油','Protect tyres':'保胎','Slow down':'慢一点'}
+    if answer and changed:answer+=f" The strategy is called '{names.get(mode,mode)}'."
+
     level='high' if stats['stress']>=65 else 'moderate' if stats['stress']>=36 else 'low'
     facts={'stress':f"Stress is {level} at {stats['stress']:.0f}%.",
            'tire':f"Tyre life {stats['life']:.0f}% at {stats['temp']:.0f}°C. Estimated tyre life is "
@@ -41,11 +46,11 @@ def prompt(stats,mode,message,changed,field,recall,weather='',condition=None):
         if stats['tyreLaps']<stats['remaining']:risks.append(facts['tire'])
         return ("In a motorsport video game you are the driver. The pit wall has just changed "
                 f"your driving strategy to '{mode}'. Confirm the new strategy over team radio "
-                "in one short first-person sentence. No quotes or stage directions."+
+                "in one short first-person sentence. No quotes or stage directions."+answer+
                 (" "+weather if weather else "")+(" Warn the manager about this risk: "+risks[0] if risks else ""))
     if field in ('weather','stress','traffic','history') and condition:weather=''
     selection=facts.get(field,' '.join(facts[k] for k in ('stress','tire','fuel')))
     return ("You are a racing driver on team radio. Answer the manager using the telemetry below. "
             "Give the exact reading in one first-person sentence under 15 words. "
-            "Avoid speculation.\nManager: "+(message or "How is your stress and tyre condition?")+
+            "Avoid speculation."+answer+"\nManager: "+(message or "How is your stress and tyre condition?")+
             "\nTelemetry: "+selection+(" "+weather if weather else ""))

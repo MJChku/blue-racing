@@ -12,7 +12,7 @@ export function createHuman({api,update,race,note,camera,pause}){
  c.manual=!aids.auto
  const on=()=>{const {key,car,state,menu}=race();return !!(key&&car?.pilot&&!document.hidden&&!menu&&car.finish===null&&state.state==='racing')}
  async function send(extra){
-  const {car}=race(),now=performance.now(),hands=c.step(last?(now-last)/1000:.025,{v:car.v,gear:car.gear});last=sent=now
+  const {car}=race(),now=performance.now(),hands=c.step(last?(now-last)/1000:.025,{v:car.along??car.v,gear:car.gear});last=sent=now
   // T and the button work at once. A key, a pedal or a thumb takes the wheel back from the built-in driver; what is merely held down does so only after a moment without a connection.
   let act=want;want=null;if(c.wants(now/1000,car.pilot.by,car.pilot.why)&&!act)act='take'
   const late=setTimeout(()=>{lost=true;show()},700)

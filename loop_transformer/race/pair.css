@@ -4,3 +4,4 @@ label{display:block;color:#c3ccd5;margin-bottom:8px}input,button{width:100%;font
 input{background:#ffffff14;color:#fff;font-size:24px;letter-spacing:.12em;text-align:center;text-transform:uppercase}input::placeholder{color:#ffffff66}
 button{margin-top:10px;background:#1f5fe0;border-color:#1f5fe0;color:#fff;font-weight:600;cursor:pointer}button:hover{background:#3a74ea}button:disabled{opacity:.5}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}#say{min-height:1.5em;color:#ffb31f}
+#tongue{display:flex;gap:8px;margin:18px 0 0}#tongue button{margin:0;padding:8px;background:none;border-color:#ffffff40;font-size:15px;font-weight:400}#tongue button[aria-pressed=true]{background:#ffffff24;border-color:#fff}

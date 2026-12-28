@@ -13,7 +13,7 @@ export function attach(post,garage,testDrive){
  let box,book,W,tab='parts',at={},results={},busy=false,serial=0
  const ask=d=>post({op:'learn',lang:localStorage.getItem('language')||navigator.language.slice(0,2),...d})
  $('learnIt').onclick=()=>open('parts');$('whyIt').onclick=()=>open('drive')
- addEventListener('learn',e=>open('parts',e.detail.part))
+ addEventListener('learn',e=>open('parts',e.detail.part));addEventListener('language',()=>{book=null;results={}})
  async function open(where,what){
   if(!box){box=el('dialog',{id:'learn','aria-labelledby':'learnTitle'});document.body.append(box);box.addEventListener('keydown',e=>e.stopPropagation());box.addEventListener('close',()=>{serial++})}
   if(!box.open)box.showModal()

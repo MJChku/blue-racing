@@ -151,6 +151,36 @@ class Wheel(unittest.TestCase):
         s0=s.a.s
         for _ in range(120):s.tick(gear=-1,throttle=.4)
         self.assertLess(s.a.s,s0-1)
+        # The page must know that the car rolls backwards, and the gearbox must not drive on in the direction that the driver wants to leave.
+        back=s.a.telemetry()['along'];self.assertLess(back,-1.5)
+        for _ in range(40):s.tick(throttle=1.)
+        self.assertGreater(s.a.telemetry()['along'],back-.3)
+    def test_the_way_back_from_the_grass(self):
+        """Beside the road at rest, throttle and steering towards it: every kind of edge lets the car back, also the kerb."""
+        import circuit as C
+        for place in (20732,8500,16000,5620):
+            for side in (-1,1):
+                s=self.seat();w=s.room.world;half=C.half[C.index(place)];rail=(C.rail_right if side>0 else C.rail_left)[C.index(place)];y=side*min(half+2.2,rail-1.15);s.tick(do='take')
+                w.car_remove(s.a.car);s.a.car=w.car_add(s.a.spec,float(place),y,0.)
+                for j,v in s.a.joints.items():w.car_joint(s.a.car,j,v)
+                s.a.refresh(w)
+                for i in range(480):
+                    err=-side*.45-s.a.yaw;s.tick(steer=max(-1.,min(1.,4*err)),throttle=.8,firm=True)
+                    if abs(s.a.y)<half-1:break
+                self.assertLess(abs(s.a.y),half-1,(place,side))
+    def test_rolling_against_the_gear_does_not_kill_the_engine(self):
+        """After a spin the car rolls backwards with first engaged: the clutch opens, and the throttle takes the car forwards again."""
+        s=self.seat();w=s.room.world;s.tick(do='take');w.car_remove(s.a.car);s.a.car=w.car_add(s.a.spec,5620.,0.,-8.)
+        for j,v in s.a.joints.items():w.car_joint(s.a.car,j,v)
+        s.a.refresh(w)
+        for _ in range(40):s.tick();self.assertGreater(s.a.rpm,500)
+        for _ in range(160):s.tick(throttle=1.)
+        self.assertGreater(s.a.telemetry()['along'],5)
+    def test_nobody_is_sent_home_for_standing(self):
+        s=self.seat();s.drive(1)
+        while s.a.v>.2:s.tick(brake=1.)
+        for _ in range(int(32/.025)):s.tick(brake=.3)
+        self.assertIsNone(s.a.finish)
 
 class Company(unittest.TestCase):
     def test_a_person_races_among_others(self):
@@ -262,7 +292,7 @@ class Words(Case):
 class Page(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'),'needs Node.js')
     def test_controls(self):
-        r=subprocess.run(['node','test_controls.mjs'],cwd=HERE,capture_output=True,text=True,timeout=60);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+        for f in ('test_controls.mjs','test_sound.mjs'):r=subprocess.run(['node',f],cwd=HERE,capture_output=True,text=True,timeout=60);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
     def test_words_never_become_markup(self):
         for f in ('talk.js','human.js','controls.js'):self.assertNotRegex((HERE/'race'/f).read_text(encoding='utf-8'),r'innerHTML|insertAdjacent|outerHTML|document\.write')
 if __name__=='__main__':unittest.main()

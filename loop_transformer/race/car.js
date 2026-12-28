@@ -233,7 +233,8 @@ if(vHarm>.01){float r=length(vWeb),a=atan(vWeb.y,vWeb.x)+3.14159,px=max(length(f
  show=max(show,centre*(.35+.35*h1(floor(vWeb*260.))));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.84,.84),show);diffuseColor.a=max(diffuseColor.a+.03*vHarm,show*.8);}`)
 });return m}
 // A car's own copy of a shared shape.
-export function own(from){const g=from.clone();g.userData.ranges=from.userData.ranges;if(!g.attributes.harm)g.setAttribute('harm',new T.BufferAttribute(new Float32Array(g.attributes.position.count),1));return g}
+// clone() shares userData. A car that loses a part writes its own list there, and must not change the list of the others.
+export function own(from){const g=from.clone();g.userData={...from.userData};if(!g.attributes.harm)g.setAttribute('harm',new T.BufferAttribute(new Float32Array(g.attributes.position.count),1));return g}
 const wrinkle=(x,y,z)=>noise(x*7+31,y*9+z*5)+.5*noise(x*19,z*17+y*13+4)-.75
 // One blow: p contact point, n inward direction, depth in metres, all in model space.
 // Material ahead of the contact plane is flattened; behind it the crush fades over the crumple length.
@@ -271,6 +272,12 @@ export function crush(g,from,b,glass=false){
  if(!any)return g
  g.attributes.harm.needsUpdate=true
  if(b.depth>.004){
+  // A body of carbon laminate does not stretch: it breaks at 1 to 2 % strain. The dent is rougher than that, so a triangle parts once a side is
+  // half as long again as it was made, and the panel shows a tear there.
+  if(g.index&&!glass){const I=g.index.array;let torn=false
+   const longer=(a,b)=>{a*=3;b*=3;const now=(X[a]-X[b])**2+(X[a+1]-X[b+1])**2+(X[a+2]-X[b+2])**2;return now>.0004&&now>2.25*((O[a]-O[b])**2+(O[a+1]-O[b+1])**2+(O[a+2]-O[b+2])**2)}
+   for(let k=0;k<I.length;k+=3){const a=I[k],b=I[k+1],c=I[k+2];if((hit[a]||hit[b]||hit[c])&&a!==b&&(longer(a,b)||longer(b,c)||longer(c,a))){I[k+1]=I[k+2]=a;torn=true}}
+   if(torn)g.index.needsUpdate=true}
   // New normals for the crushed part only.
   P.needsUpdate=true;const N=g.attributes.normal.array,I=g.index?.array,n=I?I.length:H.length
   for(let i=0;i<H.length;i++)if(hit[i])N[i*3]=N[i*3+1]=N[i*3+2]=0
@@ -298,7 +305,7 @@ export class RaceCar{
   const shade=this.shade=new T.Mesh(RaceCar.shadowShape,RaceCar.shadowPaint);shade.position.set(0,.05,.09);shade.rotation.x=-Math.PI/2;shade.renderOrder=1;this.root.add(shade)
  }
  fresh(){
-  this.blows=dentsOf(this.look,this.rooms.kits[0]);this.motorless=false;this.known=[0,0,0,0];this.flap={};this.deep=new Map()
+  this.blows=dentsOf(this.look,this.rooms.kits[0]);this.motorless=false;this.open=['front_clam','rear_clam'].some(i=>this.look.off.includes(i));this.known=[0,0,0,0];this.flap={};this.deep=new Map()
   for(const b of this.blows)this.knew(b)
  }
  knew({p,depth}){const zone=(p.z<0?2:0)+(p.x<0?1:0);this.known[zone]=Math.max(this.known[zone],Math.min(1,depth*2.6))}
@@ -373,6 +380,7 @@ export class RaceCar{
   }
   for(const [k,f] of Object.entries(this.flap))if(gone.includes(FLAP[k])){f.pivot.removeFromParent();delete this.flap[k]}
   if(opened){
+   this.open=true
    // The parts underneath took the same blows.
    for(const p of this.rooms.beneath(this.look,true,gone.filter(i=>/_clam$/.test(i)))){const m=this.mesh(p,near.body,true);for(const b of this.blows.slice(0,near.done))this.shove(m,near.kit,b);near.panels.push(m)}
    if(this.motorless)this.take(near,this.rooms.motor)
@@ -391,7 +399,8 @@ export class RaceCar{
  }
  set(state,at,dt,distance){
   this.feel(state,at,dt)
-  const r=this.root,near=this.near=distance<34,m=this.models[near?0:1],pose=state.pose?.length>=7?state.pose:null,rel=pose&&state.wheels?.length>=28?state.wheels:null
+  const r=this.root,near=this.near=distance<(this.open?400:34),      // only the fine model has what stands behind lost bodywork
+   m=this.models[near?0:1],pose=state.pose?.length>=7?state.pose:null,rel=pose&&state.wheels?.length>=28?state.wheels:null
   this.rel=rel;this.models[0].g.visible=near;this.models[1].g.visible=!near;this.v=state.v
   if(pose){
    // The chassis origin is on the ground plane midway between the axles.
@@ -576,7 +585,7 @@ export class Dash{
  show(livery,state){
   const m=livery.dash;if(!m)return
   if(m.emissiveMap!==this.map){m.emissiveMap=this.map;m.emissive.set('#fff');m.emissiveIntensity=1.5;m.needsUpdate=true}
-  const kmh=Math.round(state.v*3.6),rpm=Math.round((state.rpm||0)/200),laps=state.laps_done||[],out=state.lapStart===undefined?'':state.s<LAP?'OUT':clockOf(Math.max(0,state.time-state.lapStart)),last=laps.length?clockOf(laps.at(-1)):'',warn=warnings(state).slice(0,3).join('   '),fuel=state.fuel===undefined?'':state.fuel.toFixed(1),hot=(state.temps||[]).map(Math.round),engine=Math.round((state.rpm||0)/100)*100
+  const kmh=Math.round(Math.abs(state.along??state.v)*3.6),rpm=Math.round((state.rpm||0)/200),laps=state.laps_done||[],out=state.lapStart===undefined?'':state.s<LAP?'OUT':clockOf(Math.max(0,state.time-state.lapStart)),last=laps.length?clockOf(laps.at(-1)):'',warn=warnings(state).slice(0,3).join('   '),fuel=state.fuel===undefined?'':state.fuel.toFixed(1),hot=(state.temps||[]).map(Math.round),engine=Math.round((state.rpm||0)/100)*100
   const key=[kmh,state.gear,rpm,out,last,warn,fuel,hot,state.rpm===undefined?'':engine].join('/');if(key===this.last)return;this.last=key
   const x=this.c.getContext('2d');x.fillStyle='#020304';x.fillRect(0,0,512,128)
   const known=Number.isFinite(state.rpm)&&hot.length===4          // a car whose sensors nobody sent, such as the one behind the menu: no numbers instead of zeros

@@ -15,7 +15,7 @@ else:
 import circuit
 
 N=600
-EDGE=[(-.045,.0287),(.18,.060),(.62,.072),(.98,.045),(1.06,-.050)]
+EDGE=[(-.045,.0287),(.18,.060),(.62,.072),(.975,.045)]      # behind the kerb the earth falls away from .045 by 12 %
 
 def straight(half=6.,left=10.,right=10.):
     """A level straight of 2.4 km that runs along x; right is +z."""
@@ -58,12 +58,12 @@ def test_profile():
         h=circuit.half[i];middle=ground(world,i,0.)-.035
         for side in (-1,1):
             for out,rise in EDGE[:4]:worst=max(worst,abs(ground(world,i,side*(h+out))-middle-rise))
-            worst=max(worst,abs(ground(world,i,side*(h+1.3))-middle+.04))
+            for out in (1.02,1.3,1.6,1.9):worst=max(worst,abs(ground(world,i,side*(h+out))-middle-max(-.04,.045-.12*(out-.98))))
     for i in picks(plain):
         h=circuit.half[i];middle=ground(world,i,0.)-.035
         for side in (-1,1):
             for part in (.3,.7,.97):worst=max(worst,abs(ground(world,i,side*h*part)-middle-.035*(1-part*part)))
-            worst=max(worst,abs(ground(world,i,side*(h+.3))-middle+.04))
+            for out in (.05,.2,.5):worst=max(worst,abs(ground(world,i,side*(h+out))-middle+min(.04,.12*out)))
     assert worst<.012,worst            # roughness of tarmac .0014, verge .006, kerb joints .003
     return f'profile within {1000*worst:.1f} mm of the local edge, half {circuit.half.min():.2f} to {circuit.half.max():.2f} m'
 

@@ -37,7 +37,8 @@ function createRear(renderer,scene,track,sky){
  root.position.set(0,.984,.780);root.rotation.set(-.05,0,0,'YXZ');let turn=0
  return {
   frame(model,hero,every){
-   const on=!!every&&!hero.on_roof;root.visible=on;REAR.rearOn.value=0;if(model)REAR.flank.value.copy(model.livery.color);if(!on||!model)return
+   const on=!!every&&!hero.on_roof&&!model?.look.off.some(i=>i==='windscreen'||i==='roof');       // it hangs on the windscreen
+   root.visible=on;REAR.rearOn.value=0;if(model)REAR.flank.value.copy(model.livery.color);if(!on||!model)return
    REAR.rearOn.value=1;REAR.rearMap.value=target.texture
    const g=model.models[0].g;if(root.parent!==g)g.add(root)
    if(turn++%every)return

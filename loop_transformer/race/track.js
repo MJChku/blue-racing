@@ -1,7 +1,8 @@
 // Circuit geometry shared by the 3D view: centre line, elevation and the terrain around it.
 export const STEP=4
 // The cross-section, as the physics has it: crown of the tarmac, drop to the verge, and the kerb as [metres past the edge, height].
-export const CROWN=.035,VERGE=-.04,KERB=[[-.05,.028],[.18,.060],[.62,.072],[.98,.045],[1.06,-.05]]
+// Earth fills the verge up to the tarmac and to the back of the kerb and falls away by SLOPE to the level ground.
+export const CROWN=.035,VERGE=-.04,SLOPE=.12,KERB=[[-.05,.028],[.18,.060],[.62,.072],[.98,.045],[1.06,-.05]]
 const mix=(a,b,t)=>a+(b-a)*t
 export const smooth=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}
 export const hash=(x,y=0)=>{const v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v)}
@@ -103,8 +104,9 @@ export class Track{
   const v=noise(q.along/95+q.side*13+40,q.side*3+8)-.42
   return v*5.2*(1-level)*smooth(1.2,7.5,q.past)*smooth(48,16,q.past)
  }
+ verge(i,past){const kerb=Math.abs(this.bend[i])>=.0075,[from,top]=kerb?KERB[3]:[0,0];return past<from?VERGE:Math.max(VERGE,top-SLOPE*(past-from))}
  ground(x,z,q=this.nearest(x,z)){
   if(q.i<0)return this.dem(x,z)
-  return mix(q.h+VERGE,this.dem(x,z),smooth(1.2,50,q.past))+this.bank(q)
+  return mix(q.h+this.verge(q.i,q.d-q.half),this.dem(x,z),smooth(1.2,50,q.past))+this.bank(q)
  }
 }

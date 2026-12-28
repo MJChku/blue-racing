@@ -1006,8 +1006,8 @@ export async function createGarage(host,view,post,noise=null){
  function partsPanel(){
   const find=el('input',{type:'search',placeholder:'Search parts and screws','aria-label':'Search parts and screws',value:query,oninput:e=>{query=e.target.value;list.replaceChildren(...rows());fillAll()}}),list=el('div',{class:'g-list'})
   const rows=()=>{
-   const w=query.trim().toLowerCase().split(/\s+/).filter(Boolean),has=t=>w.every(x=>t.toLowerCase().includes(x))
-   if(w.length){const ps=[...parts.values()].filter(p=>has(p.def.name+' '+(p.def.sub||'')+' '+(names.get(p.def.group)||''))),fs=[...screws.values()].filter(f=>has(f.def.name+' '+f.def.thread+' '+(f.part?.def.name||'')))
+   const w=query.trim().toLowerCase().split(/\s+/).filter(Boolean),has=(...l)=>{const t=[...l,...l.map(x=>window.words?.say(x))].join(' ').toLowerCase();return w.every(x=>t.includes(x))}
+   if(w.length){const ps=[...parts.values()].filter(p=>has(p.def.name,p.def.sub||'',names.get(p.def.group)||'')),fs=[...screws.values()].filter(f=>has(f.def.name,f.def.thread,f.part?.def.name||''))
     return ps.length+fs.length?[el('p',{class:'g-soft',text:[ps.length&&plural(ps.length,'part'),fs.length&&plural(fs.length,'screw')].filter(Boolean).join(' and ')}),long([...ps.map(p=>()=>partRow(p)),...fs.map(f=>()=>el('button',{class:'g-item',onclick:()=>selectScrew(f)},el('div',{},el('b',{text:f.def.name}),el('small',{text:f.def.thread+' · '+(f.part?.def.name||'')})),chip(mood(f))))])]:[el('p',{class:'g-soft',text:'Nothing matches “'+query+'”.'})]}
    if(shownGroup)return [button('All groups',()=>{shownGroup=null;draw()}),el('h4',{text:names.get(shownGroup)}),...(l=>l.some(p=>p.def.sub)?[stages(l)]:l.map(partRow))([...parts.values()].filter(p=>p.def.group===shownGroup))]
    return book.groups.map(groupRow)}

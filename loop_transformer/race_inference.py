@@ -92,7 +92,7 @@ class Driver(FullLoop):
         field='order' if changed else radio_model.topic(self,message)
         result.update(mode=mode,field=field)
         yield dict(field=field)
-        context=radio_model.prompt(stats,mode,message,changed,field,data.get("recall",""),data.get("weather",""),data.get("condition"))
+        context=radio_model.prompt(stats,mode,message,changed,field,data.get("recall",""),data.get("weather",""),data.get("condition"),data.get("lang","en"))
         chunks=[]
         for piece in self.speech(context):
             chunks.append(piece)

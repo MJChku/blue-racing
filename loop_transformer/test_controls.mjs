@@ -6,6 +6,7 @@ const car=(v,o={})=>({v,gear:3,...o}),run=(c,n,k)=>{let r;for(let i=0;i<n;i++)r=
 // A key is a push with both arms. What becomes of it is the engine's work: the same at every speed, and whatever the car does.
 {const c=new Controls();c.key('ArrowRight',true);assert.equal(c.step(0,car(40)).steer,1);c.key('ArrowRight',false);assert.equal(c.step(.025,car(40)).steer,0)}
 {const c=new Controls();c.key('KeyA',true);c.key('ArrowUp',true);for(const k of [[8],[70],[40,{drift:.4,slip:.4}]]){const r=c.step(.025,car(...k));assert.deepEqual([r.steer,r.throttle],[-1,1])}}
+{const c=new Controls();c.key('KeyW',true);c.key('ArrowUp',true);c.key('ArrowUp',false);assert.equal(c.step(.025,car(20)).throttle,1);c.key('KeyW',false);assert.equal(c.step(.025,car(20)).throttle,0)}
 {assert.equal(force(1),1);assert.equal(force(-1),-1);assert(force(.2)<.1&&force(.2)>0)}
 {const c=new Controls();c.key('ArrowDown',true);assert.equal(run(c,40,car(30)).gear,0);let r=run(c,40,car(0));assert.equal(r.gear,-1);assert(r.throttle>.9&&r.brake===0,'at rest the brake becomes reverse');c.key('ArrowDown',false);c.key('ArrowUp',true);r=c.step(.025,car(-5));assert(r.gear===-1&&r.brake>0);run(c,40,car(-5));r=run(c,5,car(0));assert(r.gear===0&&r.throttle>.9)}
 {const c=new Controls();c.manual=true;assert.equal(c.step(.025,car(30)).gear,3);c.key('KeyE',true);assert.equal(c.step(.025,car(30)).gear,4);c.key('KeyE',true);assert.equal(c.step(.025,car(30)).gear,4,'a key that stays down shifts once');for(let i=0;i<9;i++){c.key('KeyQ',true);c.step(.025,car(30));c.key('KeyQ',false)}assert.equal(c.gear,-1)}

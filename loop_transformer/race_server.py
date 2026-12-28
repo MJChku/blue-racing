@@ -22,6 +22,7 @@ FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
             for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","head.js","car.js","rain.js","light.js","film.js","sight.js","slim.js","forest.js","air.js","gauge.js","pits.js","pulse.js",
                       "garage.js","garage.css","controls.js","human.js","network.js","qr.js","talk.js","tunnel.js","workshop.js","learn.js","lookback.js","learn.css","partmesh.js","look.js","shell.js","figure.js",
                       *("shop/"+n+".js" for n in ("arms","body","figure","hand","kit","noise","room","seat","shop","skin","sound","sound-worklet","thin","thrift","tools")))},
+         "/words.js":("words.js","text/javascript"),"/zh.json":("zh.json","application/json"),
          "/shop/tools.json":("shop/tools.json","application/json"),"/shop/hidden.json":("shop/hidden.json","application/json")}
 MIME = {".js":"text/javascript",".jpg":"image/jpeg",".webp":"image/webp",".woff2":"font/woff2",
         ".glb":"model/gltf-binary",".json":"application/json",".md":"text/plain",".txt":"text/plain"}

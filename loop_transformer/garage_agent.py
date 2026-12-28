@@ -11,6 +11,7 @@ Everything is done by hand: the agent gives every torque itself, there is no cre
 import math,fnmatch,hashlib,json,os,re,sys,tempfile,time
 from urllib.error import HTTPError,URLError
 from urllib.request import Request
+from pathlib import Path
 from agent_client import local_url,urlopen
 
 GUIDE='''You are the mechanic of a racing car on the Nordschleife. The car is physical: every part is held by its screws, and the simulation computes how it drives from the parts, their settings and how tight the screws are. There are no hidden tuning numbers.
@@ -45,6 +46,13 @@ TIPS=[
  ('shell body bodywork panels wide arch tail','arch.* fin front_clam rear_clam door.* roof skirt.* canard_*.* mirror.* rim.*','The shell is made of parts with versions: arches (wide), fin, louvred front, long tail, roof scoop, foot-plate skirts, large dive planes, camera mirrors, aluminium panels. The broad rim carries wider tyres and needs the wide arch on the same corner. `paint` gives it its colours.'),
  ('drift lock steering angle','rack rack_stop diff tyre.r*','The drift rack with rack_stop at 0 gives more steering lock, a locked differential turns both rear wheels together.')]
 def words(x):return re.findall(r'[a-z0-9]+',x.lower())
+GUIDE+='\nWrite `reply` and `say` in the language in which the owner writes. The names of parts, tools and settings that you pass to the tools stay English.'
+def chinese(messages):
+    """For an owner whose page is in Chinese: say so, with the words that the page uses."""
+    if next((m.get('lang') for m in reversed(messages) if m['who']=='you'),None)!='zh':return ''
+    try:terms=json.loads((Path(__file__).resolve().parent/'race/zh.json').read_text(encoding='utf-8'))['terms']
+    except (OSError,ValueError,KeyError):terms={}
+    return '\n\nThe page of the owner is in Chinese. Write `reply` and `say` in Simplified Chinese, in the everyday words of a car mechanic, and keep units and the German names of places. '+('These are the words of the page: '+', '.join(f'{k} {v}' for k,v in terms.items())+'.' if terms else '')
 def few(l,n=40):return ', '.join(l[:n])+(f' and {len(l)-n} more' if len(l)>n else '')
 
 MOST=25                                 # parts in one call, so that the work stays in steps that somebody can follow
@@ -395,7 +403,7 @@ class Garage:
         return show(dict(title=m['title'],what=m['what'],chain=[dict(step=c['title'],facts=[f"{x['text']} ({x['by']})" for x in c['links']]) for c in m.get('chain',())],sure=m.get('sure'),causes=[{k:c[k] for k in ('name','what','why','road')} for c in m['causes']],
             car=[{k:c[k] for k in ('title','what','check','part')} for c in m.get('car',())] or m.get('no_car'),measured=m.get('gauges'),what_if=m['can'],over_time=[row(i) for i in range(0,len(q['t']),5)] if q else []))
     def heard(self,l):
-        self.seen=max([self.seen]+[m['id'] for m in l]);return '\n'.join({'you':'Owner','agent':'You','garage':'Garage'}[m['who']]+f" (message {m['id']}): {m['text']}" for m in l)
+        self.seen=max([self.seen]+[m['id'] for m in l]);return '\n'.join({'you':'Owner','agent':'You','garage':'Garage'}[m['who']]+f" (message {m['id']}): {m['text']}" for m in l)+chinese(l)
     def messages(self):
         """The conversation with the owner so far, and the owner's last drive."""
         l=self.post(op='talk')['messages'][-20:];return (self.heard(l) if l else 'The owner has not written anything.')+'\n\n'+self.last_drive()

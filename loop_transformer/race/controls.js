@@ -12,9 +12,9 @@ export const wheelFor=lean=>lean*(1+1.6*lean*lean)
 // A stick or a thumb is fine near the middle.
 export const force=x=>Math.sign(x)*(.35*Math.abs(x)+.65*Math.abs(x)**2.2)
 export class Controls{
- constructor(){this.held=new Set();this.thumb={steer:0,gas:0,brake:0,on:false};this.stick={steer:0,gas:0,brake:0,on:false};this.lean=null;this.manual=false;this.pushed={steer:0,gas:0,brake:0};this.mine=false;this.given=-Infinity;this.release()}
+ constructor(){this.held=new Set();this.keys=new Set();this.thumb={steer:0,gas:0,brake:0,on:false};this.stick={steer:0,gas:0,brake:0,on:false};this.lean=null;this.manual=false;this.pushed={steer:0,gas:0,brake:0};this.mine=false;this.given=-Infinity;this.release()}
  // Hands off everything.
- release(){this.held.clear();Object.assign(this.thumb,{steer:0,gas:0,brake:0,on:false});Object.assign(this.stick,{steer:0,gas:0,brake:0});this.push=this.gas=this.brake=0;this.gear=0;this.shift=0;this.back=false;this.still=0;this.fresh=0;this.touched=false}
+ release(){this.held.clear();this.keys.clear();Object.assign(this.thumb,{steer:0,gas:0,brake:0,on:false});Object.assign(this.stick,{steer:0,gas:0,brake:0});this.push=this.gas=this.brake=0;this.gear=0;this.shift=0;this.back=false;this.still=0;this.fresh=0;this.touched=false}
  // Whether the person wants the wheel back; ask before each message. by and why: who has the car, as the server says; now in seconds.
  // Hands that were still busy at the hand-over do not count: only a new press does, and none in the first moment. After a lost
  // connection, which nobody asked for, it is enough to go on holding the controls for that moment.
@@ -29,8 +29,9 @@ export class Controls{
  // Returns true when this key drives the car. again: the keyboard repeats a key that is held; that is no new press.
  key(code,down,again=false){
   const what=KEYS[code];if(!what)return false
+  if(down)this.keys.add(code);else this.keys.delete(code)
   if(down&&!this.held.has(what)){this.held.add(what);if(!again){this.touched=true;this.fresh=.025;if(what==='up')this.shift++;if(what==='down')this.shift--}}
-  else if(!down)this.held.delete(what)
+  else if(!down&&![...this.keys].some(k=>KEYS[k]===what))this.held.delete(what)      // W and the arrow do the same: one of them is enough
   return true
  }
  // steer -1 to 1, gas and brake 0 to 1; on: whether a thumb is on the glass; press: whether one has just come down.
@@ -62,7 +63,7 @@ export class Controls{
   return {camera:hit(PAD.camera),hand:hit(PAD.hand),pause:hit(PAD.pause)}
  }
  get active(){return this.held.size>0||this.thumb.on||!!(this.stick.steer||this.stick.gas||this.stick.brake)}
- // car: v (m/s, forward) and gear, both only for the pedals.
+ // car: v (m/s, along the nose, negative backwards) and gear, both only for the pedals.
  step(dt,car){
   dt=Math.min(.1,Math.max(dt,this.fresh));this.fresh=0
   const v=Math.abs(car.v||0),h=this.held,s=this.stick,t=this.thumb
@@ -70,7 +71,7 @@ export class Controls{
   this.push=on||(analog?force(analog):0)
   const go=Math.max(s.gas,t.gas),stop=Math.max(s.brake,t.brake)
   this.gas=h.has('gas')?1:go;this.brake=h.has('brake')?1:stop
-  // Backwards: hold the brake at a standstill. The brake then is the throttle, until the car is to go forward again.
+  // Backwards: hold the brake at a standstill. The brake then is the throttle, until the car is to go forward again: then the throttle first brakes it to a standstill.
   let gear=0,gas=this.gas,brake=this.brake
   if(this.manual){
    if(!this.gear)this.gear=clamp(car.gear||1,1,7)

@@ -360,9 +360,11 @@ void Car::select_drive(double h){
   gear=requested?0:1;shift=setup->s.shift_down_time[0];hold=.32+shift;clutch=0;
  }
  // Hold the engaged gear until a direction change is safe, even if the selector is returned to auto.
+ // Until then the pedal gets no throttle: it would drive the car on in the direction that the driver wants to leave.
+ const double pedal=input[1];if((gear==0)!=requested)input[1]=0;
  input[3]=gear;
  if(gear==0)hold=std::max(hold,2*h);
- drivetrain(h);input[3]=selector;
+ drivetrain(h);input[3]=selector;input[1]=pedal;
 }
 void Car::aero_step(double h){
  if(setup->s.aero_n[0]<=0)return;

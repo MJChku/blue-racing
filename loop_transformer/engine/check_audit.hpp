@@ -7,7 +7,7 @@ static void audit_inputs(Spec spec){
   near(terrain(r,p,surf,false),expected,4e-18,"phase reduction of paved terrain");
  }
  Road course;course.course=true;course.s=.75;course.kerb=true;
- for(auto sample:{std::pair<double,double>{6.18,.060},{6.62,.072},{6.98,.045}}){
+ for(auto sample:{std::pair<double,double>{6.18,.060},{6.62,.072},{6.975,.045375}}){
   int tag;near(terrain(course,{sample.first,0,0},tag,false),sample.second,1e-12,"drawn kerb cross section");
   check(tag==1,"kerb material");
  }

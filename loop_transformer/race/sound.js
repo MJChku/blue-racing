@@ -155,13 +155,16 @@ export async function graph(ctx,track,url='sound-worklet.js'){
   // After a very heavy hit, someone in the cabin hears dully for a few seconds.
   if(closing>12&&INSIDE.test(place)&&near>.6){dull=ctx.currentTime+2.2;const f=ears.frequency,t=ctx.currentTime;f.cancelScheduledValues(t);f.setTargetAtTime(480,t+.12,.05);f.setTargetAtTime(20000,t+1.5,1.1)}
  }
- // A stopped wreck: hot metal ticks as it shrinks, more and more slowly.
+ // A stopped wreck: hot metal ticks as it shrinks, more and more slowly, until it is cold.
  function cooling(over,dt){
-  if(Math.random()<dt*(5.5*Math.exp(-over/14)+.25)){const f=any(1900,4600);shock({gain:.07*any(.4,1),pan:any(-.5,.5),modes:[[f,.012,.8],[f*1.6,.007,.4]],noise:[.3,.002,4000,1]})}
+  if(Math.random()<dt*5.5*Math.exp(-over/14)){const f=any(1900,4600);shock({gain:.07*any(.4,1),pan:any(-.5,.5),modes:[[f,.012,.8],[f*1.6,.007,.4]],noise:[.3,.002,4000,1]})}
  }
  let rested=false,poured=false
  // weather: {rain, film, wipe, rate} as the view shows it.
+ // The sources play on with what they heard last. When no picture comes any more, the race falls silent too.
+ let heard=0;setInterval(()=>{if(performance.now()-heard>1000)ramp(race.gain,0,.12)},500)
  function update(dt,list,me,camera,mode,quiet=false,weather=null){
+  heard=performance.now()
   const e=camera?.matrixWorld?.elements;if(e){
    ear.x=e[12];ear.y=e[13];ear.z=e[14];let l=Math.hypot(e[0],e[2])||1;ear.rx=e[0]/l;ear.rz=e[2]/l;l=Math.hypot(e[8],e[10])||1;ear.fx=-e[8]/l;ear.fz=-e[10]/l
   }

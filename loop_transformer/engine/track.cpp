@@ -78,9 +78,15 @@ static double profile_height(const Road& r,double advance){
  double t;const auto& a=profile_segment(r,advance,t);return a.p.y+t*a.h1.y;
 }
 // Mesh in race/world.js, measured from the edge of the tarmac. At the outer edge the block drops to the soil.
-static constexpr double edges[]={-.05,.18,.62,.98,1.06},levels[]={.028,.060,.072,.045,-.050};
+static constexpr double edges[]={-.05,.18,.62,.98},levels[]={.028,.060,.072,.045};
+// Earth is filled up to the tarmac and to the back of the kerb and falls away from there by 12 %, the usual crossfall of a German verge, down to the level ground.
+static constexpr double verge_level=-.04,verge_fall=.12;
+static double verge_height(const Road& r,double past,double& gradient){
+ const double at=r.kerb?levels[3]-verge_fall*(past-edges[3]):-verge_fall*past;
+ gradient=at>verge_level?-verge_fall:0;return std::max(at,verge_level);
+}
 static double kerb_profile(double y,double& gradient){
- int i=y<edges[1]?0:y<edges[2]?1:y<edges[3]?2:3;
+ int i=y<edges[1]?0:y<edges[2]?1:2;
  gradient=(levels[i+1]-levels[i])/(edges[i+1]-edges[i]);
  return levels[i]+gradient*(y-edges[i]);
 }
@@ -103,9 +109,10 @@ V surface_normal(const Road& r,V point){
   double half=r.half+along*r.half_grade;
   if(b!=0){bool slab;double arm=bank_arm(r,along,b,right,slab);across=slab?b:0;
    slope+=arm*std::copysign(1.,b)*r.bank_grade+(slab?std::abs(b)*r.half_grade:0.);}
-  if(r.kerb && y-half>=edges[0] && y-half<edges[4]){
+  if(r.kerb && y-half>=edges[0] && y-half<edges[3]){
    double k;kerb_profile(y-half,k);across+=k*std::copysign(1.,right);
-  }else if(y<half)across-=.07*right/(half*half); // the crown's grade along a widening road is below .0005
+  }else if(y>=half){double k;verge_height(r,y-half,k);across+=k*std::copysign(1.,right);
+  }else across-=.07*right/(half*half); // the crown's grade along a widening road is below .0005
  }
  V n=V{0,1,0}-r.ahead*slope+r.left*across;
  if(!r.course)return n*ny;
@@ -125,13 +132,13 @@ double terrain(const Road& r,V p,int& surface,bool flat){
   double right=-dot(delta,r.left);height+=camber_height(r,u,right);
   if(bool slab=false;r.bank>.05 && (bank_arm(r,u,r.bank,right,slab),slab))
    height-=.002*std::max(0.,1-std::abs(std::remainder(s,3.))/.035);
-  if(r.kerb && off-half>=edges[0] && off-half<edges[4]){
+  if(r.kerb && off-half>=edges[0] && off-half<edges[3]){
    surface=1;double k;
    double joint=std::max(0.,1-std::abs(std::remainder(s,1.5))/.045);
    return height+kerb_profile(off-half,k)-.003*joint;
   }
   if(off<=half){surface=0;height+=.035*(1-off*off/(half*half));}
-  else {surface=2;return height-.04+.006*roughness_sine(s*1.8+off);}
+  else {surface=2;double k;return height+verge_height(r,off-half,k)+.006*roughness_sine(s*1.8+off);}
  }else surface=off<=half?0:(off<half+.9 && std::abs(r.bend)>.0075?1:2);
  if(surface==1)return height+.024*(1-std::cos(2*pi*s/.82));
  if(surface==2)return height-.024+.006*roughness_sine(s*1.8+off);
@@ -144,8 +151,8 @@ double bed(const Road& r,V p){
  if(!r.course)return height;
  height+=camber_height(r,u,right);
  const double off=std::abs(right),half=r.half+u*r.half_grade,past=off-half;
- if(r.kerb && past>=edges[0] && past<edges[4]){double k;return height+kerb_profile(past,k);}
- return height+(past<=0?.035*(1-off*off/(half*half)):-.04);
+ if(r.kerb && past>=edges[0] && past<edges[3]){double k;return height+kerb_profile(past,k);}
+ double k;return height+(past<=0?.035*(1-off*off/(half*half)):verge_height(r,past,k));
 }
 double patch_height(const Road& r,V p,V dx,V dz,int& surface,bool plate){
  surface=0;if(plate)return 0;

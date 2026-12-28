@@ -79,9 +79,11 @@ export function dentsOf(look,kit){
  })
 }
 // How far a blow pushes a casting or a tank as a whole, along its direction. The wheels and their links stand where the physics puts them.
+// Engine and gearbox are bolted together and move as one, from their common middle.
+const TRAIN=[0,.30,-1.08]
 export function shoved({p,n,depth,radius,spare},def,kit){
  if(depth<.02||!def||spare?.has(def.id)||/^(front|rear|brakes|wheels|steering)$/.test(def.group))return 0
- const L=.55+depth*2.2,c=def.pos,dx=c[0]-p.x,dy=c[1]+kit.low-p.y,dz=c[2]+kit.mid-p.z,t=dx*n.x+dy*n.y+dz*n.z;if(t>L)return 0
+ const L=.55+depth*2.2,c=/^(engine|gearbox)$/.test(def.group)?TRAIN:def.pos,dx=c[0]-p.x,dy=c[1]+kit.low-p.y,dz=c[2]+kit.mid-p.z,t=dx*n.x+dy*n.y+dz*n.z;if(t>L)return 0
  const push=Math.exp(-(dx*dx+dy*dy+dz*dz-t*t)/(radius*radius))*(depth*(t<0?1:(1-t/L)**1.6)+Math.max(0,-t)*.5);return push<.004?0:push
 }
 // The windscreen and a glass roof are laminated and crack; the other panes are tempered and burst.
@@ -226,7 +228,7 @@ export class Showroom{
  // Panels that come to the start already damaged show it: cracked glass, and scraped paint where no dent tells the place.
  hurt(g,marks,glass,look,blows){
   const list=marks.filter(([i])=>g.userData.ranges.has(i));if(!list.length||!glass&&look.dents.length)return g
-  const own=g.clone();own.userData.ranges=g.userData.ranges;if(glass){for(const [i,h] of list)glaze(own,i,glassHarm(i,h),blows);return own}
+  const own=g.clone();own.userData={...g.userData};if(glass){for(const [i,h] of list)glaze(own,i,glassHarm(i,h),blows);return own}
   const h=new Float32Array(g.attributes.position.count),I=g.index.array
   for(const [i,[,amount]] of list)for(const [s,c] of g.userData.ranges.get(i))for(let k=s;k<s+c;k++)h[I[k]]=.55*amount
   own.setAttribute('harm',new T.BufferAttribute(h,1));return own

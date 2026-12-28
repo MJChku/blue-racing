@@ -285,7 +285,7 @@ class Car(Look,Sensors):
         d=self.many('damage');return [max(d[i],d[i+4],self.scars[i]) for i in range(4)]
     def telemetry(self):
         r=lambda x,n=4:[round(v,n) for v in x]
-        return dict(id=self.id,name=self.name,box=round(self.box_s,1),look=self.appearance()[0],s=self.s,y=self.y,road_half=round(HALF[index(self.s)],2),v=self.v,yaw=self.yaw,steering=self.steering,gear=self.gear,
+        return dict(id=self.id,name=self.name,box=round(self.box_s,1),look=self.appearance()[0],s=self.s,y=self.y,road_half=round(HALF[index(self.s)],2),v=self.v,along=round(self.ahead,2),yaw=self.yaw,steering=self.steering,gear=self.gear,
                     roll=self.ay,pitch=self.ax,body=self.zones(),wrecked=self.wrecked,offroad=self.offroad,locked=self.locked,spinning=self.spinning,
                     slip=self.beta,color=self.color,brake=self.brake,gas=self.gas,rpm=round(self.rpm),human=bool(self.owner),finish=self.finish,gone=self.gone,incidents=self.incidents,spins=self.spins,
                     pose=r(self.many('position')+self.many('quaternion')),wheels=r(self.many('wheel_position')+self.many('wheel_quaternion')),spin=r(self.many('spin_speed'),2),
@@ -814,11 +814,11 @@ class Room:
         broken=any(joint_group(j) in ('wheel','hub','link_out','link_in','coil_top','coil_bottom','rack') for j in a.lost)
         # A bent suspension can also leave a wheel standing across the car. Both front wheels steer together, so only their difference counts.
         broken=broken or abs(sum(toe[:2]))>ACROSS or crooked>ACROSS
-        # Without a drive shaft the engine turns and the car stands.
-        broken=broken or a.still>10 and a.gas>.05 and any(joint_group(j)=='shaft' for j in a.lost)
+        # Without gearbox, differential or drive shaft the engine turns and the car stands.
+        broken=broken or a.still>10 and a.gas>.05 and any(joint_group(j) in ('shaft','gearbox','diff') for j in a.lost)
         if not a.wrecked and (a.knock>HURT or a.engine>=.95 or a.roofed and a.speed<3 or broken and (a.v<12 or abs(a.y)>HALF[index(a.s)]+1.)):
             a.wrecked=True;a.end='engine failure' if a.engine>=.95 else 'heavy crash' if a.impact>5 else 'car failure';a.events.append(a.end.capitalize()+' · '+section(a.s))
-        stuck=a.still>25 and not a.stop and not a.pause and self.wall is None
+        stuck=a.still>25 and not a.stop and not a.pause and self.wall is None and not (a.pilot and a.pilot.on)      # a person who works a car free, or thinks, stays in the drive
         working=a.stop and a.stop['state']=='work'
         retired=(a.wrecked and a.still>.8 or (a.fuel<=0 or a.life<=0) and a.still>.5 or stuck)
         if a.s>=self.laps*LENGTH or retired and not working:

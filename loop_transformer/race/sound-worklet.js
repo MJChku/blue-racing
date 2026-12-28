@@ -43,7 +43,7 @@ export class Voice{
  constructor(seed=1,rival=false){
   const r=this.r=new Random(seed+7),vary=1+(r.next()-.5)*.07;this.rival=rival
   this.p=new Float32Array(FIELDS.length);this.t=new Float32Array(FIELDS.length);this.fresh=true
-  this.phase=r.next();this.amp=new Float32Array(CYLINDERS).fill(.1);this.was=new Float32Array(CYLINDERS)
+  this.phase=r.next();this.amp=new Float32Array(CYLINDERS).fill(.1);this.was=new Float64Array(CYLINDERS)   // as exact as the phase: a rounded one makes a dead engine fire at every sample
   this.even=Float32Array.from({length:CYLINDERS},()=>1+(r.next()-.5)*.13);this.lag=Float32Array.from({length:CYLINDERS},()=>(r.next()-.5)*.0024)
   this.pipes=[new Pipe(.0031*vary,.42,.36),new Pipe(.0037*vary,.42,.36)];this.tail=new Pipe(.0021*vary,.35,.5)
   this.mufflers=[new Band(1500,.6),new Band(1650,.6)];this.throat=new Band(250*vary,.7);this.steady=0

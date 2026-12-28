@@ -249,7 +249,7 @@ class Garage(Talk):
             key=str(owner).startswith(KEY);agent=agent or key
             if key:self.heard[self.file(owner).name]=time.monotonic()
             if op=='talk':return self.talk(owner,d)
-            if op=='write':return dict(message=self.post(owner,'agent' if agent else 'you',d.get('text')))
+            if op=='write':return dict(message=self.post(owner,'agent' if agent else 'you',d.get('text'),**({'lang':'zh'} if d.get('lang')=='zh' and not agent else {})))
             if op=='lastdrive':return dict(drive=self.read(owner,'drive',None))
             if op=='undo':
                 if agent:raise ValueError('Only the owner can undo a whole job')

@@ -1,4 +1,7 @@
 #include "internal.hpp"
+static constexpr double least_slip=1.4;      // m/s, tread over ground: 5 km/h, a usual threshold of traction control (estimate)
+// Starter with its reduction at the ring gear: torque on the crank at standstill and the crank speed at which it no longer pulls (estimates for about 2 kW).
+static constexpr double starter_torque=190.,starter_rpm=420.;
 struct LaunchRequest {double rpm,throttle=1.,clamp=1.;bool slipping=false,staged=false;};
 static LaunchRequest launch_request(const Car& car,double pedal,double speed,double rpm,double ratio){
  const auto& s=car.setup->s;
@@ -61,12 +64,16 @@ void Car::drivetrain(double h){
  }
  if(shift_duration>0 && release==0)gear=next_gear;
  const double ratio=s.ratio[gear]*s.final[0];
- const double coupled_rpm=std::abs(output.speed*ratio)/rpm_unit;
- const auto launch=launch_request(*this,pedal,speed,rpm,ratio);
- double slip=std::max(c[2].ratio,c[3].ratio);
+ // The speed at which this gear would turn the crank. A car that rolls against its gear would turn it backwards: there is no common speed then.
+ const double coupled_rpm=std::max(0.,output.speed*ratio)/rpm_unit;
+ const auto launch=launch_request(*this,pedal,std::max(0.,dot(body.v,body.R.z)),rpm,ratio);
  if(s.tc_on[0]){
   const double target=std::max(.01,s.tc_slip[gear]);
-  const double error=speed>(gear==1?2.:8.)?clip((slip-target)/target,-1.,1.):-1.;
+  // At walking pace a share of the road speed is less than wheel sensors resolve, and soft ground bears only when the tread moves over it.
+  // The computer therefore always lets the tread run ahead by a least speed; from 12 m/s on, at 12 %, the share alone counts.
+  // Each wheel is compared with the ground under itself: in a bend the outer one is faster than the car without spinning.
+  const double allowed=std::max(target,least_slip/std::max(1.,speed)),slip=std::max(c[2].ratio,c[3].ratio);
+  const double error=gear==1||speed>8?clip((slip-allowed)/allowed,-1.,1.):-1.;
   traction=clip(traction-h*error*(error>0?s.tc_cut[0]:s.tc_return[0]),.12,1.);
  }
  double throttle=std::min(gas*traction,launch.throttle);
@@ -185,13 +192,15 @@ void Car::drivetrain(double h){
  }
  coolant=heat_added(coolant,h*(hz*cycle.coolant+jacket-cooling));
  if(coolant.temperature>399 || oil.temperature>440)health=std::max(0.,health-h*.015);
+ // An engine that stands is started again by the driver who wants to drive on.
+ if(pedal>.05 && rpm<starter_rpm && clutch<.05 && fuel>0 && health>.05)engine_torque+=starter_torque*(1-rpm/starter_rpm);
  V axis=motor.R.z;
  internal_drive(motor,crank,axis,std::max(-crank.inertia*crank.speed,h*engine_torque));
 
  output.inertia=std::max(.05,s.gear_inertia[0]*s.final[0]*s.final[0]);
  // Automated launch clutch holds the crank near its launch speed under full pedal.
  double demand=shift>0 || !alive(*this,J_gearbox)?0:clip((rpm-launch.rpm+450)/500,0.,1.);
- if(speed>11 && rpm>s.idle[0])demand=shift>0?0:double(alive(*this,J_gearbox));
+ if(speed>11 && rpm>s.idle[0] && coupled_rpm>.5*s.idle[0])demand=shift>0?0:double(alive(*this,J_gearbox));
  // Near synchronous speed the clamp can close fully. Once locked its capacity
  // is an upper bound; the transmitted torque is set by the coupled inertias.
  if(gear==1 && coupled_rpm>=launch.rpm && shift==0 && alive(*this,J_gearbox))demand=1.;
@@ -199,11 +208,14 @@ void Car::drivetrain(double h){
   // While the turbo spools, reserve actual crank torque for the run to launch
   // speed. A clamp based solely on rpm can stall this acceleration indefinitely.
   const double reserve=crank.inertia*(launch.rpm-rpm)*rpm_unit/.033;
-  demand=clip((engine_torque-reserve)/std::max(1.,s.clutch_torque[0]),0.,launch.clamp);
+  // The clamp is worked out for asphalt. On less grip the computer trims it with the throttle, or the crank's momentum would keep the wheels spinning.
+  demand=clip((engine_torque-reserve)/std::max(1.,s.clutch_torque[0]),0.,launch.clamp*(s.tc_on[0]?traction:1.));
  }
  // A lifted pedal lowers the launch speed at once. Closing fully on a crank that
  // still runs far above the wheels would send its momentum through the shafts.
  if(rpm>coupled_rpm+300)demand=std::min(demand,launch.clamp);
+ // Anti-stall: the clutch opens before the wheels can pull the crank below the speed at which it runs by itself.
+ if(coupled_rpm<.5*s.idle[0] && (pedal<.01 || rpm<.7*s.idle[0]))demand=0.;
  if(launch.staged || (speed<.5 && pedal<.01) || gears_scuffed>=1)demand=0.;
  clutch=shift>0?shift_start_clutch*release:relax(clutch,demand,h,demand<clutch?.009:.033);
  double avg=(c[2].spin.speed+c[3].spin.speed)*.5;
