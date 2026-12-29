@@ -5,19 +5,20 @@ import {createArms} from './shop/arms.js'
 import {Form} from './shop/kit.js'
 import {geometry} from './shop/skin.js'
 import {createFigure} from './shop/figure.js'
+import {helper,halfway,createSecond} from './second.js'
 import {chest,shoulder} from './pose.js'
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),UP=V(0,1,0),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,ONE=V(1,1,1)
 export const TOOL=1,PART=2,SCREW=3,CONTROL=4
 export const NOTES='none done far blocked held sits heavy full empty nothing wrong stalls spins clicks out broke stretched fell shut stays loose lost under home seated ends off beyond slips stiff low bears'.split(' ')
 // The numbers of a picture, in the order of Bay.line().
 export const decode=l=>({body:l.slice(0,6),lie:l[87]||0,board:l.length>90?l.slice(88,91):null,lift:l[6],spin:l.slice(7,11),hands:[11,37].map(o=>({turn:l[85+(o>11)]||0,at:l.slice(o,o+7),bend:l.slice(o+7,o+24),kind:l[o+24],i:l[o+25]})),
- job:{on:l[63]>0,tool:l[64],screw:l[65],torque:l[66],angle:l[67]},note:NOTES[l[68]]||'none',who:[l[69],l[70]],value:l[71],time:l[72],shaken:l[73]??-1,by:l[74]||0,eye:l.slice(75,78),gaze:l.slice(78,81),dim:l[81]||0,view:l.slice(82,85)})
+ job:{on:l[63]>0,tool:l[64],screw:l[65],torque:l[66],angle:l[67]},note:NOTES[l[68]]||'none',who:[l[69],l[70]],value:l[71],time:l[72],shaken:l[73]??-1,by:l[74]||0,eye:l.slice(75,78),gaze:l.slice(78,81),dim:l[81]||0,view:l.slice(82,85),second:helper(l)})
 const qa=new T.Quaternion(),qb=new T.Quaternion(),turn=(a,b,t)=>{qa.set(a[4],a[5],a[6],a[3]);qb.set(b[4],b[5],b[6],b[3]);qa.slerp(qb,t);return [mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t),qa.w,qa.x,qa.y,qa.z]}
 const near=(a,b)=>a+((b-a+Math.PI*5)%(Math.PI*2))-Math.PI,near_=(a,b)=>near(a,b)-a
 export function between(a,b,t){
  const l=(p,q)=>p.map((x,i)=>mix(x,q[i],t)),body=l(a.body,b.body);body[2]=mix(a.body[2],near(a.body[2],b.body[2]),t)
  const board=a.board&&b.board?[...l(a.board,b.board).slice(0,2),mix(a.board[2],near(a.board[2],b.board[2]),t)]:b.board
- return {...(t<1?a:b),body,lie:mix(a.lie,b.lie,t),board,lift:mix(a.lift,b.lift,t),spin:l(a.spin,b.spin),hands:a.hands.map((h,i)=>({at:turn(h.at,b.hands[i].at,t),bend:l(h.bend,b.hands[i].bend),turn:mix(h.turn,b.hands[i].turn,t),kind:h.kind,i:h.i})),job:{...(b.job.on?b.job:a.job),torque:mix(a.job.torque,b.job.torque,t)},shaken:b.shaken,by:mix(a.by,b.by,t),eye:l(a.eye,b.eye),gaze:l(a.gaze,b.gaze),time:mix(a.time,b.time,t)}
+ return {...(t<1?a:b),body,lie:mix(a.lie,b.lie,t),board,lift:mix(a.lift,b.lift,t),spin:l(a.spin,b.spin),hands:a.hands.map((h,i)=>({at:turn(h.at,b.hands[i].at,t),bend:l(h.bend,b.hands[i].bend),turn:mix(h.turn,b.hands[i].turn,t),kind:h.kind,i:h.i})),job:{...(b.job.on?b.job:a.job),torque:mix(a.job.torque,b.job.torque,t)},shaken:b.shaken,by:mix(a.by,b.by,t),eye:l(a.eye,b.eye),gaze:l(a.gaze,b.gaze),time:mix(a.time,b.time,t),second:halfway(a.second,b.second,t,turn)}
 }
 
 // ---------- at rest ----------
@@ -114,19 +115,20 @@ export function createMechanic({scene,room,tools,places,quality,on}){
  // Through his own eyes one looks down into the collar: something dark fills it, and the overalls have an inside.
  figure.ready?.then?.(()=>{for(const o of figure.root.children)if(o.isSkinnedMesh)o.material.side=T.DoubleSide})
  const plug=new T.Mesh(new T.SphereGeometry(.1,20,12).scale(1,.75,1),DARK);plug.visible=false;scene.add(plug)
+ const crew=new T.Group();scene.add(crew);const mate={root:crew,figure:createFigure(scene,shop.skin,{fine:quality!=='Low',mats:shop.data?.room?.mats}),arms:createArms(scene,shop.skin.wear,{fine:quality!=='Low'})};crew.add(mate.figure.root,mate.arms.left.root,mate.arms.right.root);const second=createSecond({...mate,relax:resting,film})
  return {film,arms,figure,tools,decode,
   sound(x){noise=x},
   get pose(){return film.now},
   thing:(kind,i)=>film.things.get(kind*1e5+i),
   // The mechanic up to now. `own`: seen through the mechanic's own eyes, so that only the arms are there.
   frame(dt,own,shown=true,near=false,works=false,eye=null){film.near=near;
-   const moved=film.step(dt);let p=film.now;const rests=p&&!own&&shown&&idle(p,Math.min(dt,.1),works);if(rests){turned??=eye?(()=>{const to=Math.atan2(eye.x-p.body[0],eye.z-p.body[1]),d=near_(p.body[2],to);return p.body[2]+clamp(d,-1.1,1.1)})():p.body[2];p=resting(p,rest,life,turned)}if(p&&shown)p=steady(p,Math.min(dt,.1));this.seen=p;group.visible=shown;arms.right.root.visible=arms.left.root.visible=shown&&!!p;figure.root.visible=shown&&!!p;figure.head.visible=!own;plug.visible=own&&shown&&!!p;if(!p||!shown)return moved
+   const moved=film.step(dt);let p=film.now;const rests=p&&!own&&shown&&idle(p,Math.min(dt,.1),works);if(rests){turned??=eye?(()=>{const to=Math.atan2(eye.x-p.body[0],eye.z-p.body[1]),d=near_(p.body[2],to);return p.body[2]+clamp(d,-1.1,1.1)})():p.body[2];p=resting(p,rest,life,turned)}if(p&&shown)p=steady(p,Math.min(dt,.1));this.seen=p;const helps=second.frame(dt,p,shown);group.visible=shown;arms.right.root.visible=arms.left.root.visible=shown&&!!p;figure.root.visible=shown&&!!p;figure.head.visible=!own;plug.visible=own&&shown&&!!p;if(!p||!shown)return moved||helps
    const v=before?Math.hypot(p.body[0]-before[0],p.body[1]-before[1])/Math.max(dt,.004)/film.speed:0;
    // In a hurry the legs would flicker: they walk at a pace that the eye can follow, however far each step takes him.
    if(film.hurry){const o=gait;gait+=Math.min(1.7,v*film.speed)*Math.min(dt,.1);p={...p,body:[...p.body.slice(0,5),gait]};if(Math.floor(gait/.68)!==Math.floor(o/.68))noise?.shop?.step({mass:82,speed:.4,on:'floor',at:[p.body[0],0,p.body[1]]})}else gait=p.body[5]
    before=[p.body[0],p.body[1]];going+=(clamp(v/.6,0,1)-going)*Math.min(1,dt*9*film.speed);figure.going=going
-   if(rests&&rest===1&&!moved&&going<.01&&own===this.own&&++calm%3)return false      // who only breathes is drawn less often
-   if(moved||rests||going>.01||own!==this.own||leans>0&&leans<1){if(p.board&&shop.moves?.creeper){const c=shop.moves.creeper.group;c.position.set(p.board[0],0,p.board[1]);c.rotation.y=p.board[2]}figure.pose({body:p.body,hands:p.hands,lie:p.lie,reach:.80,look:rest>.5&&eye?[eye.x,Math.min(eye.y,1.9),eye.z]:going>.3||!p.hands.some(h=>h.kind)?null:p.gaze});arms.show(p.hands,figure.shoulders);if(own&&figure.joints)plug.position.fromArray(figure.joints.J.neck);this.own=own;return moved||rests}return moved},
+   if(rests&&rest===1&&!moved&&going<.01&&own===this.own&&++calm%3)return helps      // who only breathes is drawn less often
+   if(moved||rests||going>.01||own!==this.own||leans>0&&leans<1){if(p.board&&shop.moves?.creeper){const c=shop.moves.creeper.group;c.position.set(p.board[0],0,p.board[1]);c.rotation.y=p.board[2]}figure.pose({body:p.body,hands:p.hands,lie:p.lie,reach:.80,look:rest>.5&&eye?[eye.x,Math.min(eye.y,1.9),eye.z]:going>.3||!p.hands.some(h=>h.kind)?null:p.gaze});arms.show(p.hands,figure.shoulders);if(own&&figure.joints)plug.position.fromArray(figure.joints.J.neck);this.own=own;return moved||rests}return moved||helps},
   // The eyes of the mechanic, and what they look at.
   eyes(o){return film.now.eye?.length===3?o.fromArray(film.now.eye):o.copy(figure.eye)},
   work(o){const p=film.now;if(p.gaze&&!p.job.on&&p.hands.some(h=>h.kind===PART))return o.fromArray(p.gaze);if(p.job.on){const s=film.things.get(SCREW*1e5+p.job.screw),far=h=>spot.fromArray(p.hands[h].at).distanceTo(s.p);if(s&&s.where===0){const h=p.job.tool>=0?+!(p.hands[0].kind===TOOL&&p.hands[0].i===p.job.tool):+(far(1)<far(0));return o.fromArray(p.hands[h].at).lerp(s.p,.6)}}      // bare fingers: the hand that is at the screw

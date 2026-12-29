@@ -75,3 +75,11 @@ console.log('ok',triangles,room.still.triangles)
 {const T=await use('assets/three.js'),{limb}=await use('shop/arms.js'),{SHIN}=await use('shop/body.js'),b=readFileSync(process.argv[2]+'/assets/shop-leg.bin'),l=limb(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),SHIN,.085,new T.MeshBasicMaterial(),undefined,new T.Vector3());l.bend(1)
  const g=new T.Group(),c=new T.PerspectiveCamera(40),r={domElement:{height:800,clientHeight:800}},n=[];g.add(l.m);for(const z of [.5,2.8,6]){c.position.z=z;c.updateMatrixWorld();l.m.onBeforeRender(r,null,c);n.push(l.m.geometry.drawRange.count)}
  assert(n[0]>3*n[1]&&n[1]>2*n[2],n.join());const [s]=l.m.children;assert(!l.m.castShadow&&s.castShadow);s.onBeforeShadow();assert(l.m.geometry.drawRange.count<n[2]);s.onBeforeRender();assert.equal(l.m.geometry.drawRange.count,0)}
+// The second mechanic: his numbers follow those of the first one; without them nobody is drawn; between two pictures he goes the short way round.
+{const S=await use('second.js'),one=Array(92).fill(0),him=(yaw,x)=>[x,2,yaw,1.4,.1,3,0,1.68, 0,1,0, .1,.2, ...[0,1].flatMap(h=>[h,1,x,0,0,0,1,...Array(17).fill(.2),2,40+h])]
+ assert.equal(S.helper(one),null);const a=S.helper([...one,...him(3.1,0)]),b=S.helper([...one,...him(-3.1,1)]);assert.equal(one.length+him(0,0).length,157)
+ assert.deepEqual([a.tall,a.body.length,a.hands.map(h=>h.kind),a.hands.map(h=>h.i),a.hands[1].at[0],a.hands[1].bend.length],[1.68,6,[2,2],[40,41],1,17])
+ const m=S.halfway(a,b,.5,(p,q,t)=>p.map((x,i)=>x+(q[i]-x)*t));assert(Math.abs(m.body[0]-.5)<1e-9&&Math.abs(Math.abs(m.body[2])-Math.PI)<1e-9);assert.equal(S.halfway(null,b,.5),b);assert.equal(S.halfway(a,null,.5),null)
+ // He is drawn while he is there, holds the part with both hands, and goes out of the picture with the numbers.
+ const got=[],stub=()=>({root:{}}),figure={root:{},pose:o=>got.push(o)},arms={right:stub(),left:stub(),show:h=>got.push(h)},film={speed:1,hurry:false},s=S.createSecond({root:{},figure,arms,relax:q=>q,film})
+ assert(s.frame(.03,{body:[1,2,0,1.4,0,0],second:b},true));assert.deepEqual(got[0].body,b.body);assert(figure.root.visible&&got[1].every(h=>h.kind===2));assert(!s.frame(.03,{body:[1,2,0,1.4,0,0],second:null},true)&&!figure.root.visible)}

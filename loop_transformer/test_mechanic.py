@@ -8,6 +8,7 @@ from mechanic import IDS,PART,SCREW,TOOL
 from workshop import UNDO,WRENCH
 HERE=Path(__file__).resolve().parent
 def bits(f):return {'socket':'hex ','torx':'T','cross':'PH'}.get(f['head'],'')+format(f['size'],'g')
+bay.TWO=False                             # the numbers here are those of one person of 1.75 m; test_pair.py has the two
 class Case(unittest.TestCase):
     def setUp(self):self.car=Assembly();self.shop=bay.Bay(self.car).shop
     def do(self,*steps,ok=True):

@@ -49,6 +49,6 @@ class Shop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d=Path(d);shutil.copytree(SHOP,d/'shop');(d/'assets').mkdir();(d/'package.json').write_text('{"type":"module"}')
             for n in ('three.js','shop-light.bin','shop-light-low.bin','shop-hands.bin','shop-sleeve.bin','shop-leg.bin','shop-figure.bin'):shutil.copy(HERE/'race/assets'/n,d/'assets')
-            shutil.copy(HERE/'test_shop.mjs',d);r=subprocess.run(['node',d/'test_shop.mjs',d],capture_output=True,text=True,timeout=240)
+            shutil.copy(HERE/'race/second.js',d);shutil.copy(HERE/'test_shop.mjs',d);r=subprocess.run(['node',d/'test_shop.mjs',d],capture_output=True,text=True,timeout=240)
             self.assertEqual(r.returncode,0,(r.stderr or r.stdout)[-1500:])
 if __name__=='__main__':unittest.main()

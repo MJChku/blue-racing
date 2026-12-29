@@ -17,18 +17,34 @@ LONGEST=80                                # steps in one list
 HOLD=45.                                  # s that one request of an agent waits for its steps
 SPEEDS=(1.,2.,4.,8.,16.,32.,64.,128.)     # how fast the work goes at most; Bay.real is what the computer keeps up with
 THINKS=12.                                # s after its last step that an agent counts as at work: it thinks about the next
-TWO=False                                 # the second mechanic: on as soon as race/mechanic.js draws him. Until then one person works alone, or things would lift themselves on the screen
-PEOPLE=(1.82,80.),(1.68,58.)              # m and kg of who leads and of who helps
+TWO=True                                  # the second mechanic
+PEOPLE=dict(nico=('Chen',1.82,80.),lea=('Lin',1.68,58.))      # name, m and kg; one leads, the other helps
+LEADS='nico'                              # until the owner chooses
 HALT='The owner told you to stop'
 class Halt(Exception):pass
 
 class Bay:
-    def __init__(self,car,kept=None):
+    def __init__(self,car,kept=None,lead=None):
         self.shop=Shop(car,kept);self.lock=self.shop.lock;self.car=car      # one lock for both, so nobody waits for the other the wrong way round
-        if TWO:self.shop.works(*PEOPLE[0]);self.shop.helper(*PEOPLE[1])
+        self.lead=None
         self.film=deque(maxlen=600);self.number=0;self.mark=self.shop.changed(0)[0];self.shot=0.
         self.seen=-1e9;self.speed=1.;self.at=time.monotonic();self.saved=time.monotonic();self.dirty=False;self.begun=False;self.paused=False;self.agent_at=-1e9;self.stage='';self.real=None;self.went=None;self.asking=set();self.old=None
         self.work=None;self.bell=threading.Condition(self.lock);self.last=None;self.end=None;self.told=None;self.results=[];self.told_up_to=0;self.counted=self.shop.frame()['time'];self.waited=self.shop.passed
+        if TWO:self.crew(lead if lead in PEOPLE else LEADS)
+    def crew(self,lead):
+        """Who leads; the other one stands by. They change places only with empty hands, and he only from where he stands by."""
+        if lead not in PEOPLE:raise ValueError('There is no such mechanic')
+        if lead==self.lead:return
+        s=self.shop;h=s.him()
+        if self.work or s.busy or any(x['kind'] for x in s.frame()['hands']+(h['hands'] if h else [])):raise ValueError('My hands are still busy. Choose again when the work is done')
+        s.works(*PEOPLE[lead][1:]);name,*size=next(v for k,v in PEOPLE.items() if k!=lead);s.helper(*size,*([h['body'][:3]] if h else []));s.partner=name;self.lead=lead
+    def told_why(self):
+        """Why the other one comes, once for each part in a job."""
+        text=self.shop.calls()
+        if text and self.work is not None:
+            if text in self.work.setdefault('called',set()):return
+            self.work['called'].add(text)
+        return text
     @property
     def watched(self):return time.monotonic()-self.seen<WATCHED
     def pace(self,time_=None):
@@ -59,7 +75,7 @@ class Bay:
         now=time.monotonic();dt=min(now-self.at,3. if self.shop.busy else .12);self.at=now      # a step under way keeps to the clock on a slow computer too
         if self.work or dt<=0:return
         dt*=self.speed if self.shop.busy else 1.;was=self.shop.busy;f=None
-        while dt>1e-6 and time.monotonic()<now+.25:d=min(dt,STEP);self.shop.step(d);dt-=d;f=self.shoot()      # and no longer than that: the page waits for the answer
+        while dt>1e-6 and time.monotonic()<now+.25:d=min(dt,STEP);self.shop.step(d);dt-=d;f=self.shoot();why=self.told_why();why and self.say(why)      # and no longer than that: the page waits for the answer
         if was and f:self.pace(f['time'])
         if was and not self.shop.busy:self.finish(self.shoot(True))
     def finish(self,f):
@@ -111,7 +127,7 @@ class Hands:
         with door:                                             # it takes a second, and only who wants the same garage waits for it
             if b:=known():return b
             with self.lock:car=self.counted(owner);kept=self.read(owner,'bay',{})
-            return known(Bay(car,kept))
+            return known(Bay(car,kept,self.read(owner,'crew',{}).get('lead')))
     def same(self,b,owner):
         """The car may have been out since: on the road, in the paint shop, or exchanged. The bay lock is held."""
         with self.lock:car=self.counted(owner)
@@ -153,6 +169,7 @@ class Hands:
                 if d['speed'] not in SPEEDS:raise ValueError('The speed is one of '+', '.join(f'{x:g}' for x in SPEEDS))
                 b.speed=float(d['speed']);b.pace()
             if 'pause' in d:b.paused=bool(d['pause'])
+            if TWO and 'crew' in d and not agent:b.crew(d['crew']);self.write(owner,'crew',dict(lead=b.lead));b.shoot(True)
             if d.get('stop'):
                 b.agent_at=-1e9
                 if b.work:b.work['halt']=True
@@ -224,8 +241,11 @@ class Hands:
             while b.paused and b.watched and not b.work['halt']:time.sleep(.05);due[0]=time.monotonic();b.pace()
             with b.lock:
                 if b.work['halt']:b.shop.stop();b.shoot(True);return dict(step=s,ok=False,said=HALT,note='halt')
-                b.shop.step(STEP);f=b.shoot();busy=b.shop.busy
+                b.shop.step(STEP);f=b.shoot();busy=b.shop.busy;why=b.told_why()
                 if f['time']-t0>900:b.shop.stop();return dict(step=s,ok=False,said='This takes too long',note='refused')
+            if why:
+                if tries:b.stage=why
+                self.post(owner,'agent',why)
             if not busy:break
             if b.watched:                         # the owner sees it in the time that it takes, or faster
                 fast=b.speed>16;now=time.monotonic();due[0]=max(due[0],now-(1. if fast else .1))+STEP/b.speed;b.pace(f['time'])      # a hard step takes the computer longer, and the easy ones after it make up for that

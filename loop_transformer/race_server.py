@@ -20,7 +20,7 @@ FILES = {"/":("index.html","text/html"),"/race":("index.html","text/html"),
          "/view.js":("view.js","text/javascript"),"/track.js":("track.js","text/javascript"),
          **{"/"+n:(n,"text/css" if n.endswith("css") else "text/javascript")
             for n in ("sound.js","sound-worklet.js","world.js","effects.js","driver.js","paddles.js","reach.js","occupant.js","head.js","car.js","rain.js","light.js","film.js","sight.js","slim.js","forest.js","air.js","gauge.js","pits.js","pulse.js",
-                      "garage.js","garage.css","controls.js","human.js","network.js","qr.js","talk.js","tunnel.js","workshop.js","learn.js","lookback.js","learn.css","partmesh.js","look.js","shell.js","mechanic.js","pose.js","figure.js","glove.js",
+                      "garage.js","garage.css","controls.js","human.js","network.js","qr.js","talk.js","tunnel.js","workshop.js","learn.js","lookback.js","learn.css","partmesh.js","look.js","shell.js","mechanic.js","second.js","pose.js","figure.js","glove.js",
                       *("shop/"+n+".js" for n in ("arms","body","figure","hand","kit","noise","room","seat","shop","skin","sound","sound-worklet","thin","thrift","tools")))},
          "/words.js":("words.js","text/javascript"),"/zh.json":("zh.json","application/json"),
          "/shop/tools.json":("shop/tools.json","application/json"),"/shop/hidden.json":("shop/hidden.json","application/json")}

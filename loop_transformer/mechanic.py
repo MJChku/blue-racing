@@ -23,7 +23,7 @@ _lib=engine._lib
 for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('bent',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
                  ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('body',None,[V,D,D]),('second',None,[V,D,D,D,D,D]),('lifts',D,[V]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),('read_second',I,[V,P]),
                  ('changed',I,[V,I,C.POINTER(I),P,I]),('way',I,[V,I,P]),('room',I,[V,I,I,D,P]),('gap',D,[V,I,P]),('metal',D,[V,P,I]),('spot',I,[V,I,P,P]),('twin',None,[V,I,I]),('swapped',I,[V]),
-                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('manages',I,[V,I,P]),('rests',I,[V,I]),('low',D,[V,I]),('dragged',I,[V]),('broad',I,[V,I])]:
+                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('manages',I,[V,I,P]),('rests',I,[V,I]),('low',D,[V,I]),('dragged',I,[V]),('broad',I,[V,I]),('takes_two',I,[V,I]),('called',I,[V,C.POINTER(I)]),('share',None,[V,I])]:
     _f=getattr(_lib,'work_'+_n);_f.restype,_f.argtypes=_r,_a
 def _p(a):return a.ctypes.data_as(P)
 def row(*x):return np.array([float(v) for v in np.hstack(x)])
@@ -173,6 +173,16 @@ class Shop:
     def dragged(self):
         """Whether the last screw turned hard before its head was down."""
         return _lib.work_dragged(self.w)>0
+    WHY={1:'The {} is too heavy for one. {} helps me.',2:'The {} is too heavy for one hand while the other turns its screws. {} holds it.',3:'The {} is too wide for one. {} takes the other side.',4:'The {} has to be turned over. {} helps me.'}
+    def calls(self):
+        """The sentence with which the other one is asked to come, once for each time; None when nobody is asked."""
+        if not self.two:return
+        why=C.c_int();i=_lib.work_called(self.w,C.byref(why))
+        if i>=0:return self.WHY[why.value].format(PARTS[self.part_of(i)]['name'][0].lower()+PARTS[self.part_of(i)]['name'][1:],self.partner)
+    partner='My colleague'
+    def takes_two(self,i):
+        """Whether it is too much for one body, and the two who are here can do it."""
+        return _lib.work_takes_two(self.w,AT[i])>0
     def broad(self,i):
         """Whether it takes two to lay it down without letting it fall."""
         return _lib.work_broad(self.w,AT[i])>0

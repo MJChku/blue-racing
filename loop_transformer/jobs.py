@@ -65,7 +65,7 @@ class Planner:
     def __init__(self,shop,car,do,say,known=None):
         self.shop,self.car_,self.step,self.say=shop,car,do,say;k=known or {};self.first={i:list(dict.fromkeys(u for u in map(unit,v) if u!=i)) for i,v in k.get('first',{}).items()};self.tools=dict(k.get('tools',{}))
         self.said='';self.note='';self.who=(0,'');self.gone=[];self.todo=[];self.late=[];self.short=[];self.last={};self.blame={};self.weak=0.;self.cracked=set();self.moved={};self.used=set();self.sure=set();self.begun=set();self.slack=0;self.why={};self.stopped=[];self.whole=False;self.seen_ever=set();self.hangs=set()
-        self.tries={};self.offs={};self.moves=self.stirred=0;self.pains={};self.full={};self.lain=set();self.eased=[];self.renews={*k.get('renews',()),*(k.get('renews with two',()) if shop.two else ())};self.fitting=False;self.asked=set();self.vain={};self.tried_on=set();self.trouble='';self.waited=0.;self.shifted=set();self.let=set()
+        self.tries={};self.offs={};self.moves=self.stirred=0;self.pains={};self.full={};self.lain=set();self.eased=[];self.renews=set(k.get('renews',()));self.fitting=False;self.asked=set();self.vain={};self.tried_on=set();self.trouble='';self.waited=0.;self.shifted=set();self.let=set()
     @property
     def car(self):return self.car_()
     # ---------- single steps ----------
@@ -673,9 +673,12 @@ class Planner:
                 if (v:=self.shop.shows(x,self.car))[0]:self.seen[x]=v[1];self.seen_ever.add(x);met.add(x)
         for n in l:
             hurt=self.seen.get(n)
-            easy=self.whole and n in self.renews                 # a whole repair leaves no damage that he is known to get done
+            easy=self.whole and self.easy(n)                 # a whole repair leaves no damage that he is known to get done
             if hurt and (easy or not self.slight(n)) and (self.car.harm.get(n,{}).get('kind') in RUINED or self.cracks and (easy or not hurt.startswith('a little'))):out.append(n)
         return out
+    def easy(self,n):
+        """Known to get done; or it is too much for one body, and two are here who can do it."""
+        return n in self.renews or self.shop.two and self.shop.takes_two(n)
     cracks=False                                             # whether what is clearly cracked gets a new part, too
     def slight(self,n):
         """Bent so little that it does its work."""
@@ -710,7 +713,7 @@ class Planner:
         for i in lost:                                             # what lies about goes on again, but not cracked when he can get a new one
             if not self.missing(i) and i not in bad and self.do(dict(do='look',at=i)):
                 self.seen_ever.add(i);self.seen[i]=self.shop.shows(i,self.car)[1]
-                if self.seen[i] and i in self.renews:bad.append(i);self.say(f'The {name(i)} lies here, and it is damaged: {self.seen[i]}.')
+                if self.seen[i] and self.easy(i):bad.append(i);self.say(f'The {name(i)} lies here, and it is damaged: {self.seen[i]}.')
         if not any(self.stands(i) or self.deep(i) for i in bad if self.there(i)) and self.height(HEIGHTS[0]):under=self.under();bad+=[i for i in self.broken(under,[under]) if i not in bad]      # none of this brings him under the car, so he looks there now
         self.change(sorted(bad,key=turn),True,[i for at in hurt for i in self.region(at)],lost)      # everything in one go: one order, once up, once down
         off=[i for i in BOOK.order if not self.car.on[i]]
