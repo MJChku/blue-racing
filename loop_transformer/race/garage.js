@@ -636,7 +636,7 @@ export async function createGarage(host,view,post,noise=null){
   const line=(name,text,what)=>[el('b',{text:name}),el('code',{class:'g-code',tabindex:0,text}),el('div',{class:'g-row'},copy(text,what))],quote=x=>/[^\w./-]/.test(x)?"'"+x.replaceAll("'","'\\''")+"'":x
   const run=invited&&quote(invited.python)+' '+quote(invited.program),ask='Be my mechanic in Slipstream. Wait for my messages, answer them, and work on the car.'
   const send=agents?sure(agents>1?'Send '+agents+' mechanics away':'Send the mechanic away','The key stops working. Sure?',async()=>{try{await post({op:'revoke'});agents=0;invited=null;said='';drawAgent();draw()}catch(e){note(e.message,'bad')}}):null
-  const grant=button(invited||agents?'New key':'Let a mechanic in',async()=>{try{invited=await post({op:'grant'});agents=invited.agents;nextNews=0;draw()}catch(e){note(e.message,'bad')}},invited||agents?{}:{class:'g-main'})
+  const grant=button(invited||agents?'New key':'Let a mechanic in',async()=>{try{invited=await post({op:'grant'});agents=invited.agents;touchedNews=0;draw()}catch(e){note(e.message,'bad')}},invited||agents?{}:{class:'g-main'})
   if(agents&&!invited)return [el('div',{class:'g-row'},grant,send)]
   if(!invited)return [el('details',{class:'g-more'},el('summary',{text:'Connect an AI as mechanic'}),el('p',{class:'g-soft',text:'The mechanic is an AI that thinks for itself, for example Claude Code on this computer. You say what you want, and you see the mechanic walk round the car, fetch the tools and do every step.'}),el('div',{class:'g-row'},grant))]
   return [el('h4',{text:'Connect a mechanic'}),

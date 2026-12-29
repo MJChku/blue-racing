@@ -56,6 +56,25 @@ class Jobs(Case):
             return r
         self.assertTrue(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience()).repair(),said);self.assertTrue(all(car.on.values()));self.assertFalse(car.harm);self.assertTrue(car.inspect()['ready'])
         self.assertEqual(({i:k for i,k in n['off'].items() if k>1},{i:k for i,k in n['on'].items() if k>1},n['down']),({},{},1),said);self.assertIn('All that I saw broken is new',said[-1])
+    def whole(self,car,run,**k):
+        """A job by the planner that ships with the game, with a van that is always there. Returns whether it went well and what he said."""
+        shop=Shop(car);said=[]
+        def do(s):
+            if s['do']=='order':shop.deliver(s['id'],None,car);return dict(ok=True)
+            try:r=shop.perform(s,car);shop.write(car)
+            except ValueError as e:return dict(ok=False,said=str(e),note='refused')
+            return r
+        return run(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience())),said
+    def test_a_repair_renews_what_is_cracked(self):
+        """A whole repair leaves no crack in a part that he is known to renew; what is too heavy for one person stays, and he names it."""
+        car=Assembly();easy=('canard_upper.l','mirror.l')
+        for i in easy:car.harm[i]=dict(kind='cracked',amount=.05)
+        car.harm['door.r']=dict(kind='cracked',amount=.05);ok,said=self.whole(car,lambda p:p.repair());self.assertTrue(ok,said)
+        self.assertEqual(list(car.harm),['door.r'],said);self.assertTrue(any('I left it' in t and 'door, right' in t for t in said),said);self.assertTrue(car.inspect()['ready']);self.assertTrue(set(easy)<=set(jobs.experience()['renews'])<=set(PARTS))
+    def test_what_was_broken_loose_is_tight_again(self):
+        """The wheel nuts are broken loose before the car goes up. Also when the wheel then stays on, they get their torque at the end."""
+        car=Assembly();ok,said=self.whole(car,lambda p:p.change(['canard_lower.l'],False));self.assertTrue(ok,said)
+        self.assertEqual([f for f in SCREWS if car.screws[f][0]<=0 or car.screws[f][3]<=0],[]);self.assertEqual([p for p in car.inspect()['problems'] if 'below' in str(p)],[],said)
     def test_a_full_workshop_does_not_hold_him_for_ever(self):
         """Where no place is left for a part he asks each place once, puts it down where he stands, and goes on with his hands free."""
         l=[];car=Assembly();shop=Shop(car);i=next(i for i in PARTS if PARTS[i]['group']=='body' and len(PARTS[i]['fasteners'])==3 and not any(i in p['needs'] for p in PARTS.values()))

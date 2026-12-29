@@ -791,11 +791,11 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    go.push_back([this,l,t,h,skip,two,single](double)->int{
     Body b=body;if(two)bulk={{t.i,pose(t)}};if(two&&thin(t.i)>=0&&parts[t.i].where==lying){const Whole& w=whole(t.i);V m=pose(t).at(w.middle);m.y=w.far+.03;balls={{m,w.far}};}bool ok=near_enough(l,skip)&&crowded(body)<.6;
     if(!ok){if(two){// turn the two points with the place to stand
-       std::vector<std::pair<double,Body>> places;for(int k=0;k<8;k++){const double a=k*pi/4;Body q;
-        const V out{std::sin(a),0,std::cos(a)};const double most=edge(t.i,pose(t),out);for(double n:{0.,.15,.3,.45}){if(n>most)break;const std::vector<Reach> m=beside_it(t.i,pose(t),out,n);if(stand(m,q,skip)){const double w=2*n+3*crowded(q)+std::hypot(q.x-body.x,q.z-body.z)+.8*std::abs(q.high-1.3)+q.lean+20*(arm_metal(shoulder(q,0),m[0].p,0,skip)+arm_metal(shoulder(q,1),m[1].p,1,skip));places.push_back({w,q});break;}}}
+       bool found=false;for(int fine=0;fine<2&&!found;fine++){std::vector<std::pair<double,Body>> places;for(int k=0;k<(fine?16:8);k++){const V own=pose(t).turn({0,0,1});const double a=fine?std::atan2(own.x,own.z)+k*pi/8:k*pi/4;Body q;      // fine: along the sides of the thing itself and closer, only when none of the first places gives both hands a hold
+        const V out{std::sin(a),0,std::cos(a)};const double most=edge(t.i,pose(t),out);for(double n:{0.,.15,.3,.45}){if(n>most+(fine?.32:0))break;const std::vector<Reach> m=beside_it(t.i,pose(t),out,n);if(stand(m,q,skip)){const double w=2*n+3*crowded(q)+std::hypot(q.x-body.x,q.z-body.z)+.8*std::abs(q.high-1.3)+q.lean+20*(arm_metal(shoulder(q,0),m[0].p,0,skip)+arm_metal(shoulder(q,1),m[1].p,1,skip));places.push_back({w,q});if(!fine)break;}}}
        // The nearest place from which both hands find a hold; if there is none, the nearest.
-       std::sort(places.begin(),places.end(),[](const auto& a,const auto& c){return a.first<c.first;});if(!places.empty()){b=places[0].second;ok=true;}
-       for(const auto& p:places)if(both_hold(t,p.second)){b=p.second;break;}}
+       std::sort(places.begin(),places.end(),[](const auto& a,const auto& c){return a.first<c.first;});if(!places.empty()&&!ok){b=places[0].second;ok=true;}
+       for(const auto& p:places)if(both_hold(t,p.second)){b=p.second;found=true;break;}}}
      else ok=stand(l,b,skip);
      if(!ok&&two&&one_hand(t)){const V c=pose(t).at(whole(t.i).middle);ok=stand({{c+unit(V{body.x,1.3,body.z}-c)*(std::min(.12,.5*whole(t.i).far)+.05),h}},b,skip);*single=ok;}
      bulk.clear();balls.clear();if(!ok)return fail(far,t);soon={walk(b)};}
