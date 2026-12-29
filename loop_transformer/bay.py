@@ -3,7 +3,7 @@
 The solver (engine/hands_work.cpp through mechanic.py) has one clock, the working time. A person's work runs with the clock on the wall. An agent's steps
 run as fast as they can when nobody watches, and at the speed that the owner has chosen while the page is open. The steps are the same.
 """
-import threading,time
+import threading,time,weakref
 from collections import OrderedDict,deque
 from assembly import PARTS,SCREWS
 import jobs,sight
@@ -93,18 +93,22 @@ def shown(rows):
 
 class Hands:
     """The part of a Garage that is work by hand. Needs its file(), car(), save(), tell(), read(), write(), lock and tallies."""
-    def begin_hands(self):self.bays=OrderedDict();self.opening=threading.Lock()
+    def begin_hands(self):self.bays=OrderedDict();self.opening=threading.Lock();self.doors=weakref.WeakValueDictionary()      # opening: held only to look something up; doors: one for each garage that is being opened
     def bay(self,owner):
         name=self.file(owner).name
-        with self.opening:
-            b=self.bays.pop(name,None)
-            if b is None:
-                with self.lock:car=self.counted(owner);kept=self.read(owner,'bay',{})
-                b=Bay(car,kept)
-            self.bays[name]=b
-            b.used=time.monotonic()
-            for n in [n for n,x in self.bays.items() if n!=name and not x.work and b.used-x.used>AWAY]:del self.bays[n]      # what it held then lies on the mat
-        return b
+        def known(b=None):
+            with self.opening:
+                if b:self.bays[name]=b
+                elif not (b:=self.bays.get(name)):return
+                b.used=time.monotonic()
+                for n in [n for n,x in self.bays.items() if n!=name and not x.work and b.used-x.used>AWAY]:del self.bays[n]      # what it held then lies on the mat
+                return b
+        if b:=known():return b
+        with self.opening:door=self.doors.get(name) or self.doors.setdefault(name,threading.Lock())
+        with door:                                             # it takes a second, and only who wants the same garage waits for it
+            if b:=known():return b
+            with self.lock:car=self.counted(owner);kept=self.read(owner,'bay',{})
+            return known(Bay(car,kept))
     def same(self,b,owner):
         """The car may have been out since: on the road, in the paint shop, or exchanged. The bay lock is held."""
         with self.lock:car=self.counted(owner)

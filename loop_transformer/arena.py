@@ -608,15 +608,24 @@ class Arena:
                 live.touch(a,True)
                 return dict(looks={k:json.loads(x) for k in d.get('ids',[]) if (x:=live.look(str(k)))})
             if agent and op=='action':live.admit_action(a)
-            def command(stamp):
-                self.session(d)
-                result=self.serve(d,op,room,a,agent,stamp)
-                if op!='leave':live.touch(a,not agent)
-                return result
-            result=live.submit(command)
-            if op=='leave' and live.stopping:live.stop()
+        if not agent or op!='garage':return self.turn(d,op,room,a,agent)
+        # Hands take their time, so the race does not wait for them: whether the garage is open and what the room looks like afterwards take their turn in it, the work itself does not.
+        self.turn(d,op,room,a,agent);do=d['do'];work=dict(ops=do) if isinstance(do,list) else do
+        out=self.garage.request(dict(work,owner=a.owner,inspect=bool(d.get('inspect',True))),agent=True)
+        return dict(self.turn(d,'observe',room,a,agent),garage=out)
+    def turn(self,d,op,room,a,agent):
+        """One request between two ticks of the race."""
+        live=room.live
+        if not live:
+            with room.lock:return self.serve(d,op,room,a,agent)
+        def command(stamp):
+            self.session(d)
+            result=self.serve(d,op,room,a,agent,stamp)
+            if op!='leave':live.touch(a,not agent)
             return result
-        with room.lock:return self.serve(d,op,room,a,agent)
+        result=live.submit(command)
+        if op=='leave' and live.stopping:live.stop()
+        return result
     def run_room(self,room):
         # Embedders which step manually never create a background thread.
         with room.lock:
@@ -763,7 +772,6 @@ class Arena:
         if not room.live:room.tick(now);self.keep(room)
         if agent:
             if not a.external:raise ValueError('Local model has control')
-            extra={}
             if op=='action':
                 if d.get('race',room.race)!=room.race:raise ValueError('Stale driver command from the previous race. Observe again.')
                 seq=d.get('seq')
@@ -801,12 +809,9 @@ class Arena:
                 if d.get('brief') is True:return dict(seq=a.action_seq,clock=room.t)
             elif op=='garage':
                 if room.run!='waiting':raise ValueError('The garage is closed once the race starts')
-                do=d.get('do')
-                if not isinstance(do,(dict,list)):raise ValueError('Garage work is an operation or a list of operations')
-                work=dict(ops=do) if isinstance(do,list) else dict(do)
-                extra=dict(garage=self.garage.request(dict(work,owner=a.owner,inspect=bool(d.get('inspect',True))),agent=True))
+                if not isinstance(d.get('do'),(dict,list)):raise ValueError('Garage work is an operation or a list of operations')
             elif op!='observe':raise ValueError('Agent access only')
-            return dict(room.snapshot(a),image=a.camera,messages=a.messages[-30:],memory=a.recent if room.live else self.journal.read(a.owner,12),**extra)
+            return dict(room.snapshot(a),image=a.camera,messages=a.messages[-30:],memory=a.recent if room.live else self.journal.read(a.owner,12))
         if op=='restart':
             if not room.solo:raise ValueError('Only a solo practice can restart during a race')
             if a.stop and a.stop['state']=='work':raise ValueError('Finish pit work before restarting practice')

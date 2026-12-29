@@ -13,7 +13,7 @@ from wear import shelved
 from parts.tables import CORNERS
 from parts.holding import fittings
 from talk import Talk
-from bay import Hands
+from bay import Bay,Hands
 from parts.handtools import PLACES,listed
 import mechanic,sight
 
@@ -29,7 +29,7 @@ KEY='garage-'                            # how an agent's key starts; it opens o
 def drawings():
     """The catalogue as JSON, built once per process in a thread: placing the screws takes seconds and must not hold up the server."""
     pool=ThreadPoolExecutor(1);job=pool.submit(lambda:json.dumps(dict(catalogue(),joined=held(),fittings=fittings(),handtools=listed(),places=PLACES,order=list(PARTS)),separators=(',',':')).encode());pool.shutdown(wait=False)
-    threading.Thread(target=lambda:(job.exception(),mechanic.ready()),daemon=True).start();return job      # and then what the bay needs
+    threading.Thread(target=lambda:(job.exception(),mechanic.ready(),Bay(Assembly())),daemon=True).start();return job      # and then what every bay needs: the first one costs more, so nobody waits for that one
 
 @lru_cache(1)
 def packed():
@@ -267,8 +267,12 @@ class Garage(Talk,Hands):
         """Another car has come, as it is delivered. What was fitted, set and painted on the old one goes with it; what else was ordered stays."""
         with b.lock:
             if b.work:raise ValueError('The mechanic is at work on this car')
-            with self.lock:
-                name=self.file(owner).name;new=Counted(None,self.car(owner).seed);self.tallies[name]=new.tally;self.bays.pop(name,None);self.save(owner,new);self.write(owner,'bay',{k:v for k,v in b.shop.keep().items() if k=='boxes'});self.tell(owner)
+            name=self.file(owner).name
+            with self.lock:                                            # until the new car is saved nobody opens the garage with the old one
+                with self.opening:
+                    if self.bays.get(name) is not b:return             # somebody else has just done it
+                    del self.bays[name]
+                new=Counted(None,self.car(owner).seed);self.tallies[name]=new.tally;self.save(owner,new);self.write(owner,'bay',{k:v for k,v in b.shop.keep().items() if k=='boxes'});self.tell(owner)
         self.post(owner,'garage','The other car is here, as delivered. The old one is gone.')
     def request(self,d,agent=False,crew=()):
         """One request from the page or a mechanic. Work on the car is `hands` (bay.py). `crew` has the operations of assembly.py that the caller may use directly;
