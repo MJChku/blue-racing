@@ -85,7 +85,7 @@ struct Station;
 // The ground beyond the rails, as the page draws it (land.cpp).
 struct Land {
  using Point=V;
- std::vector<Point> points;std::vector<int> start,list,course;std::vector<std::uint16_t> grid;std::vector<float> sunk;std::vector<unsigned char> cover;
+ std::vector<Point> points;std::vector<int> start,list,course;std::vector<std::array<unsigned char,4>> spans;std::vector<std::uint16_t> grid;std::vector<float> sunk;std::vector<unsigned char> cover;
  double left=0,low=0,ox=0,oz=0,level_from,level_to;int across=0,deep=0,nx=0,nz=0,cell=0,base=0,n,wood_x,wood_z;
  Land(const std::vector<Station>& road,const unsigned char* data,std::size_t size,const unsigned char* trees,int w,int h,double from,double to);
  double hill(double x,double z)const,height(double x,double z)const;      // of the grid alone; of the highest surface there
@@ -167,7 +167,10 @@ struct Envelope {double peak=0,slip=0,low=1e300,high=-1e300,shear=0;
  void add(const Joint& j){peak=std::max(peak,j.peak);slip+=j.slip;low=std::min(low,j.axial_min);high=std::max(high,j.axial_max);shear=std::max(shear,j.shear_squared);}};
 struct FreePath {double station=0;bool seeded=false,left_parent=false;};
 // A part, or several that still hang together, on its own way. `counted`: its mass is still part of the specification of the shell.
+// The parts and their screws, and what has come off, go at the step of the drive, also while the shell is in contact and takes finer ones.
+constexpr double parts_step=.0005;
 struct Debris {Body b{};int part=0;V centre{},inertia{},half{};bool counted=true;FreePath path{};std::vector<Panel> sails{};bool placed=false;Road ground{};V over{};      // its panels about its mass centre; the ground under it, as seen when it was at `over`
+ V anchor{};Q laid{};V air{};double still=0;bool rests=false;      // where it has lain for `still` seconds, in which wind; at rest it takes no steps, see Car::strew()
 };
 struct Scrape {V point{};double slip=0,load=0;};
 
@@ -208,6 +211,10 @@ struct Car {
   for(int i=0;i<4;i++)if(mount_k[i]>0 && !joints[J_engine_mount+i].broken)return true;
   return false;
  }
+ bool adrift()const{                                    // the engine is off at least one of its mounts
+  for(int i=0;i<4;i++)if(mount_k[i]>0 && joints[J_engine_mount+i].broken)return true;
+  return false;
+ }
  V hub(int i)const;
  Q orient(int i)const;
  bool fit();void settle();void place(Road,double offset,double speed);
@@ -232,10 +239,16 @@ struct Car {
  LifeSums life;double slip_work=0,aged_rack=0;int aged_gear=0;HeatNode clutch_plate{3*480,340.};HeatSwings swings[4];
  [[gnu::noinline,gnu::cold]] void age(double rpm,double opening,double h);
  Holdings held;Envelope seen[2][nj];void drain();bool hold_wear();
- [[gnu::noinline]] void holding(double h,bool plate);void hold_signals(double h);[[gnu::noinline,gnu::cold]] void hold_rest(double seconds);[[gnu::noinline,gnu::cold]] void hold_move(double h,bool on_plate);[[gnu::noinline,gnu::cold]] void let_go(int piece);      // holding.cpp
+ [[gnu::noinline]] void holding(double h,bool plate);void shed();void take_back();void strew(double h,bool plate,const Track*);double strewn=0;bool strewing=false;void repay(double h);void hold_signals(double h);[[gnu::noinline,gnu::cold]] void hold_rest(double seconds);[[gnu::noinline,gnu::cold]] void hold_move(double h,bool on_plate);[[gnu::noinline,gnu::cold]] void let_go(int piece);      // holding.cpp
  JointState hold_joint(int j)const;void hold_joints(bool all);
  // How long and how finely this car has to be stepped because of a contact, and the cars that share its steps. See World::step.
- double impact_window=0;int party=0;bool stepping=true;
+ double impact_window=0,calm=0;      // calm: s that shell, engine and corners have not moved
+ V stood[2]{};Q stood_turn[2]{};bool lies=false;      // where shell and engine were when that began; lies: a wreck in which nothing moves any more, see World::step()
+ bool settled()const{return calm>.5;}
+ // Two seconds in which shell and engine went nowhere and nothing loose fell: a heap has used up what it had by then (estimate). Nobody asks for power. It lies, with all the
+ // forces in it as they are, until something touches it. One piece alone must not stop in a heap: it may be what the engine lies on.
+ bool at_rest()const{return calm>2 && held.any() && held.h.loose_count>12 && input[1]<.01 && held.h.lying();}
+ int party=0;bool stepping=true;
  signed char rod_side[4][5]{};
  // Rare work, kept out of the code of the tick.
  [[gnu::noinline,gnu::cold]] void internals(double rpm,double load,double h);

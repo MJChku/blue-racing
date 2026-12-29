@@ -337,9 +337,10 @@ void Car::mounts(double h){
    double len=norm(delta);V n=len>1e-9?delta/len:unit(velocity);
    // Isotropic elastomer mount, one implicit radial row, tangential damping.
    double proj=dot(n,body.R.y),transverse=std::sqrt(std::max(0.,1-proj*proj));
-   double limit=m.breakaway>=0?m.breakaway:m.limit,old_slip=m.slip;
+   const bool slides=m.breakaway>=0 && std::abs(m.offset)<m.room;      // friction holds it as far as its holes let it go, then the shanks bear
+   double limit=slides?m.breakaway:m.limit,old_slip=m.slip;
    double speed=dot(velocity,n),inv=mobility(body,a,n)+mobility(motor,b,n),demand;
-   double f=scalar_load(m,len,speed,mount_k[i],3600,inv,h,transverse>1e-9?limit/transverse:1e300,demand);
+   double f=scalar_load(m,len,speed,mount_k[i],3600,inv,h,!slides?limit:transverse>1e-9?limit/transverse:1e300,demand);
    m.slip=old_slip+(m.slip-old_slip)*transverse;
    V drag=(velocity-n*speed)*(-1100*std::min(1.,m.factor));force=n*(m.broken?demand:f)+drag;
   }
@@ -427,7 +428,14 @@ void Car::tick(double h,bool plate,const Track* track){
   if(point.y<g){Body ground;ground.set_mass(0,{});Ledger loss;impact(motor,ground,point,n,.08,.62,loss);
    separate(motor,ground,n,(g-point.y)*n.y);heat+=loss.heat+loss.deformation;}
  }
+ strewn+=h;strewing=strewn>=parts_step-1e-9 || impact_window<=0;if(strewing){strew(strewn,plate,track);strewn=0;}
+ if(fuel_accounted-fuel>.05)mass_update();
+ acceleration=(body.v-initial)/h;
+}
+// What has come off, one step.
+void Car::strew(double h,bool plate,const Track* track){
  for(auto& part:debris){
+  if(part.rests){const V gust=wind-part.air;if(dot(gust,gust)<.25 && dot(part.b.v,part.b.v)+dot(part.b.w,part.b.w)<1e-12)continue;part.rests=false;part.still=0;}
   // What has come off flies by the same law as before, with air on both faces. A part without a panel of its own tumbles as a box that shows a third of
   // its faces, with a drag coefficient of 1.1 (estimate).
   const V a=part.half;Body& b=part.b;
@@ -439,16 +447,21 @@ void Car::tick(double h,bool plate,const Track* track){
   // It lies where it fell, however far the car has gone on: the ground is that of its own place.
   if(track && (!part.placed || norm(b.p-part.over)>.25)){part.ground=track->project(b.p,part.placed?part.ground.s:road.s);part.over=b.p;part.placed=true;}
   const Road& here=part.placed?part.ground:road;
-  V n=plate?V{0,1,0}:surface_normal(here,b.p);int surface;const V low=support({{},a},b,-n);
+  int surface;if(b.p.y>terrain(here,b.p,surface,plate)+4*norm(a)+.5)continue;      // far above any slope
+  V n=plate?V{0,1,0}:surface_normal(here,b.p);const V low=support({{},a},b,-n);
   if(low.y<terrain(here,low,surface,plate)+2*norm(a)){
    // Every corner stands on the ground below itself, two sweeps over them. With the lowest one alone a flat part would rock from corner to corner and walk downhill.
    Body ground;ground.set_mass(0,{});Ledger loss;double depth[8],deepest=0;V corner[8];
    for(int k=0;k<8;k++){corner[k]=b.p+b.R*V{k&1?a.x:-a.x,k&2?a.y:-a.y,k&4?a.z:-a.z};depth[k]=(terrain(here,corner[k],surface,plate)-corner[k].y)*n.y;deepest=std::max(deepest,depth[k]);}
-   for(int sweep=0;sweep<2;sweep++)for(int k=0;k<8;k++)if(depth[k]>-1e-4)impact(b,ground,corner[k],n,.16,.65,loss);
-   separate(b,ground,n,deepest);}
+   double borne=0;for(int sweep=0;sweep<2;sweep++)for(int k=0;k<8;k++)if(depth[k]>-1e-4)borne+=impact(b,ground,corner[k],n,.16,.65,loss).impulse;
+   // Nothing here is round: what tumbles is braked by the edge that it goes over next, by about half a g (accident reconstruction finds .4 to .65 g for vehicles that roll over; for parts an estimate).
+   if(const double turns=norm(b.L);turns>0 && borne>0){b.L=b.L*std::max(0.,1-.5*borne*std::cbrt(a.x*a.y*a.z)/turns);b.sync();}
+   separate(b,ground,n,deepest);
+   // Half a second within two millimetres: it lies (what is left is the trembling of its corners on the ground). Whatever strikes it or a wind that turns moves it again.
+   const Q turned=b.q*conj(part.laid);const V off=b.p-part.anchor;part.still+=h;
+   if(dot(off,off)>4e-6 || (turned.x*turned.x+turned.y*turned.y+turned.z*turned.z)*4*dot(a,a)>4e-6){part.anchor=b.p;part.laid=b.q;part.still=0;}
+   else if(part.still>.5){part.rests=true;part.air=wind;b.v=b.w=b.L={};}}
  }
- if(fuel_accounted-fuel>.05)mass_update();
- acceleration=(body.v-initial)/h;
 }
 bool Car::fit(){
  for(int i=0;i<4;i++){const auto& a=setup->c[i];V fixed[5],local[5];double length[5];unsigned held=0;
@@ -474,6 +487,7 @@ void Car::settle(){
  for(auto& j:joints){j.peak=0;j.slip=0;}
 }
 void Car::place(Road r,double offset,double speed){
+ calm=0;
  // Before departure the brake sees the warm inner barrel through part of its solid angle.
  for(auto& t:c)t.disc.temperature=enclosure_equilibrium(t.core.temperature,sky.temperature,.20,.78,16.);
  aero_age=0;road=r;road.y=offset;
@@ -493,6 +507,7 @@ void Car::place(Road r,double offset,double speed){
  acceleration={};pushed={};pushed_v=body.v;change={};change.seen=std::abs(dot(body.v,body.R.z));
 }
 bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links){
+ calm=0;
  Car fresh(b);fresh.sea=sea;fresh.sky=sky;fresh.rack=rack;fresh.individual_mounts=individual_mounts &&
      std::equal(b->s.mount_rate,b->s.mount_rate+4,setup->s.mount_rate);
  if(fresh.individual_mounts)std::copy(mount_k,mount_k+4,fresh.mount_k);

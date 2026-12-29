@@ -56,6 +56,8 @@ void Car::state(State& o,double time)const{
   if(!t.detached)H+=basis(orient(i)).x*(t.spin.inertia*t.spin.speed);}
  for(auto& p:debris)add(p.b);
  put(o.angular_momentum_com,H-cross(first/mass,P));
+ for(int k:held.h.nodes){const auto& q=held.h.pieces[k];const Body& on=q.base==0?body:q.base<5?c[q.base-1].b:motor;P+=on.R*(q.v*q.m);}      // what has come loose goes on by itself
+ put(o.momentum,P);
  o.on_roof[0]=body.R.y.y<-.5;
 }
 int Car::measure(Measure& m)const{

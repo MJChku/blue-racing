@@ -44,3 +44,4 @@ X(jolt,1) /* m/s that the speed of the shell has changed within about the last f
 X(change,4) /* the last change of gear that was asked for: from, to (0 is reverse), s since then, s the drive is cut */
 X(change_due,2) /* s until the automatic asks for another gear if the revs go on like this, 99 for never, and which gear */
 X(seat_push,3) /* m/s, all that the seat has done to a person so far: the integral of acceleration less gravity, left, up, ahead */
+X(momentum,3)

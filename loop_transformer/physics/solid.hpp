@@ -140,6 +140,8 @@ struct Joint {
  double axial_min=1e300,axial_max=-1e300,shear_squared=0,preload=-1,breakaway=-1;
  double room=0,seat=0,side=1;                          // clamped faces may slide this far each way once friction is spent; where they sit; which way they are pulled
  double give()const{return play+room;}
+ double tears=1e30;                                    // m that it can be stretched for good before it parts; the way in its holes does not count
+ void yield(double way){offset+=way;slip+=std::abs(way);if(std::abs(offset)-room>tears)broken=true;}
  double bound()const{return room>0 && side*seat<room?std::min(limit,friction_limit()):limit;}      // load at which the joint gives way for good, or slides in its holes
  void record(double axial,double shear){
   axial_min=std::min(axial_min,axial);axial_max=std::max(axial_max,axial);
@@ -225,7 +227,7 @@ inline double scalar_load(Joint& j,double extension,double speed,double k,double
  demand=-(k*elastic+viscous*speed)/(1+h*viscous*inverse_mass);
  if(!j.accepts(demand))return 0;
  double f=std::clamp(demand,-limit,limit);
- if(f!=demand){double dx=(f-demand)/std::max(1.,k);j.offset+=dx;j.slip+=std::abs(dx);}
+ if(f!=demand){j.yield((f-demand)/std::max(1.,k));}
  return f;
 }
 // The same implicit radial row, evaluated along d without normalizing d. Tangential
@@ -321,8 +323,7 @@ template<int N> inline void connect(Body& a,Body& b,Row (&rows)[N],double h,Ledg
   if(exchange){initial_extension[i]=deadband(r.error-j.offset,j.play);slip_before[i]=j.slip;}
   r.demand=f;if(!j.accepts(f))continue;
   double limited=std::clamp(f,-j.limit,j.limit);
-  if(limited!=f){double dx=(limited-f)/std::max(1.,r.k*j.factor);
-   j.offset+=dx;j.slip+=std::abs(dx);}
+  if(limited!=f){j.yield((limited-f)/std::max(1.,r.k*j.factor));}
   r.applied=limited;double t=limited*h;impulse+=r.n*t;ta+=u[i]*t;tb+=v[i]*t;
  }
  a.impulse(-impulse,-ta);b.impulse(impulse,tb);

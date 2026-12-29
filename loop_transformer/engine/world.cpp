@@ -381,13 +381,14 @@ void World::loose_contacts(Car& owner){
     Box band{{},{.04,.335,reach+1}};V n;double depth;
     if(overlap(box,piece,band,beam,n,depth)){
      V point=support_face(box,piece,-n,piece.p);Ledger loss;
-     impact(piece,beam,point,n,.12,.35,loss);separate(piece,beam,n,depth);
+     const auto hit=impact(piece,beam,point,n,.12,.35,loss);separate(piece,beam,n,depth);if(&piece==&owner.motor)report(owner,-1,point,hit);      // through the crushed tail
      owner.heat+=loss.heat;owner.rail_work+=loss.deformation;
     }
    }
   }
   for(auto& car:cars)if(car.stepping){
-   bool own=&car==&owner;Box shell=car.hull();V delta=piece.p-car.body.point(shell.centre),n;double depth;
+   bool own=&car==&owner;if(own && &piece==&owner.motor && owner.held.any())continue;      // its own shell it meets part by part, see Car::hold_move()
+   Box shell=car.hull();V delta=piece.p-car.body.point(shell.centre),n;double depth;
    double range=reach+norm(shell.half);
    if(dot(delta,delta)>range*range || !overlap(box,piece,shell,car.body,n,depth)){
     if(own)path.left_parent=true;
@@ -413,7 +414,7 @@ void World::loose_contacts(Car& owner){
  };
  if(owner.motor.im && !owner.motor_supported())
   collide(owner.motor,{{},{.28,.23,.32}},owner.motor_path,true);
- for(auto& p:owner.debris)collide(p.b,{{},p.half},p.path,true);
+ if(owner.strewing)for(auto& p:owner.debris)collide(p.b,{{},p.half},p.path,!p.rests);
  for(int i=0;i<4;i++)if(owner.loose_wheels&(1u<<i)){
   auto& t=owner.c[i];auto& s=owner.setup->s;if(s.wheel_mass[i]<=0)continue;
   FreePath path{t.loose_station,t.loose_seeded,t.left_parent};double r=s.tyre_radius[i];
@@ -478,7 +479,7 @@ bool World::near(const Car& a,const Car& b){
 void World::step(double h){
  flow_time-=h;
  if(flow_time<=0){air_field();flow_time+=.010;}
- auto fine=[h](const Car& c){return c.active && c.impact_window>0 && h>contact_step*(1+1e-9);};
+ auto fine=[h](const Car& c){return c.active && c.impact_window>0 && !c.settled() && h>contact_step*(1+1e-9);};
  bool any=false;for(auto& c:cars){c.party=0;any|=fine(c);}
  if(any){
   const int n=int(cars.size());
@@ -496,29 +497,47 @@ void World::step(double h){
 void World::step(double h,int party){
  double finest=h;bool any=false;
  for(auto& c:cars){c.stepping=c.active && c.party==party;
-  if(c.stepping){any=true;if(c.impact_window>0)finest=std::min(finest,contact_step);}}
+  if(c.stepping){any=true;if(c.impact_window>0 && (!c.settled() || party))finest=std::min(finest,contact_step);}}
  if(!any)return;
  if(h>finest*(1+1e-9)){
   int count=int(std::ceil(h/finest));double base=clock.step;clock.step=h/count;
   for(int i=0;i<count;i++)step(clock.step,party);
   clock.step=base;return;
  }
- for(auto& c:cars)if(c.stepping)c.impact_window=std::max(0.,c.impact_window-h);
+ for(auto& c:cars)if(c.stepping){c.impact_window=std::max(0.,c.impact_window-h);
+  // What leans on a rail and stands needs no fine steps for that. The first movement, or a car near it that is in a blow, brings them back.
+  // A wreck on its rims trembles with a few cm/s and goes nowhere: what counts is the way, six centimetres at its ends.
+  bool still=true;for(int k=0;k<2;k++){const Body& b=k?c.motor:c.body;if(k && !b.im)continue;const V off=b.p-c.stood[k];const Q q=b.q*conj(c.stood_turn[k]);
+   if(dot(off,off)+4*4*(q.x*q.x+q.y*q.y+q.z*q.z)>36e-4 || dot(b.v,b.v)>.04){still=false;c.stood[k]=b.p;c.stood_turn[k]=b.q;}}
+  c.calm=still?std::min(10.,c.calm+h):0;}
+ // A wreck in which nothing moves costs no contacts and no joints. Its heat, its fluids and its loose wheels go on. A push that would move it by 2 cm/s, a car that comes near or work on it wakes it.
+ for(auto& c:cars)if(c.stepping){if(c.lies && dot(c.body.v,c.body.v)>4e-4)c.calm=0;const bool rest=c.at_rest() && std::none_of(cars.begin(),cars.end(),[&](const Car& o){
+   return &o!=&c && o.active && !o.lies && dot(o.body.v,o.body.v)>.04 && dot(o.body.p-c.body.p,o.body.p-c.body.p)<100;});
+  if(rest && !c.lies)for(Body* b:{&c.body,&c.motor,&c.c[0].b,&c.c[1].b,&c.c[2].b,&c.c[3].b}){b->v=b->w=b->L={};b->sync();}
+  c.lies=rest;}
  for(auto& patch:patches)if(cars[patch.a].stepping)patch.live=false;
  for(auto& a:cars)if(a.stepping){
   a.door_force[0]=a.door_force[1]={};a.shell_elastic=a.rail_elastic=0;a.before_w=a.body.w;a.before_v=a.body.v;a.struck=false;
   a.road=track->project(a.origin(),a.road);
   bool seat_load=!track->stations.empty() && a.road.near_rail();
   if(seat_load)start_seats(a);
+  if(a.lies){
+   Body was[6]={a.body,a.motor,a.c[0].b,a.c[1].b,a.c[2].b,a.c[3].b},rim[4]={a.c[0].loose,a.c[1].loose,a.c[2].loose,a.c[3].loose};
+   for(auto& b:was){b.v=b.w=b.L={};}
+   a.tick(h,track->stations.empty(),track.get());if(a.loose_wheels && !track->stations.empty())free_beams(a);
+   a.body=was[0];a.motor=was[1];for(int i=0;i<4;i++){a.c[i].b=was[2+i];if(!a.c[i].detached)a.c[i].loose=rim[i];}
+   a.acceleration={};a.held.owed=0;if(seat_load)finish_seats(a,h);
+   continue;}
   a.tick(h,track->stations.empty(),track.get());if(a.loose_wheels && !track->stations.empty())free_beams(a);
-  V before=a.body.v;contacts(a);a.acceleration+=(a.body.v-before)/h;
+  V before=a.body.v;a.shed();contacts(a);a.take_back();a.acceleration+=(a.body.v-before)/h;
   if(seat_load)finish_seats(a,h);
   a.holding(h,track->stations.empty());
  }
+ for(auto& a:cars)if(a.stepping && !a.lies)a.shed();
  for(auto& a:cars)if(a.stepping && (a.loose_wheels || !a.debris.empty() || (a.motor.im && !a.motor_supported())))loose_contacts(a);
  for(std::size_t i=0;i<cars.size();i++)for(std::size_t j=i+1;j<cars.size();j++){
   auto& a=cars[i];auto& b=cars[j];V delta=a.body.p-b.body.p;
-  if(!a.stepping||!b.stepping)continue;
+  if(!a.stepping||!b.stepping||(a.lies&&b.lies))continue;
   if(dot(delta,delta)>32){if(a.loose_wheels||b.loose_wheels)wheel_pairs(a,b);continue;}
   wheel_pairs(a,b);
   auto A=a.hull(),B=b.hull();V n;double depth;
@@ -526,6 +545,7 @@ void World::step(double h,int party){
    V va=a.body.v,vb=b.body.v;pair_hit(a,b,n,depth);
    a.acceleration+=(a.body.v-va)/h;b.acceleration+=(b.body.v-vb)/h;}
  }
+ for(auto& a:cars)if(a.stepping)a.take_back();
  // What people in the car go through: how much its speed has changed within about the last fifth of a second, beside what gravity does. As a vector: the push of the
  // ground and that of the rail on the other side take each other away.
  for(auto& a:cars)if(a.stepping)a.jolt=a.jolt*(1-h/.2)+(a.body.v-a.before_v-gravity*h);
@@ -609,7 +629,7 @@ int car_mount_rates(World* w,int i,const double rates[4]){
 void car_input(World* w,int i,const double in[8]){if(auto c=get(w,i);c&&in)for(int j=0;j<8;j++)c->input[j]=std::isfinite(in[j])?in[j]:0;}
 int car_starter(World* w,int i,int held){if(auto c=get(w,i)){c->starter_key=held!=0;return 0;}return -1;}
 int car_clutch(World* w,int i,double pedal){if(auto c=get(w,i);c&&std::isfinite(pedal)){c->clutch_foot=clip(pedal,0,1);return 0;}return -1;}
-void car_joint(World* w,int i,int j,const double p[4]){if(auto c=get(w,i);c&&p)c->joint(j,p);}
+void car_joint(World* w,int i,int j,const double p[4]){if(auto c=get(w,i);c&&p){c->calm=0;c->joint(j,p);}}
 int world_air(World* w,double kelvin,double pascal,double humidity){
  if(!w || !(kelvin>200 && kelvin<340) || !(pascal>3e4 && pascal<1.2e5) || !(humidity>=0 && humidity<=1))return -1;
  w->sky={kelvin,pascal,humidity,moist_density(kelvin,pascal,humidity)};
@@ -636,6 +656,14 @@ int car_joints(World* w,int i,double* out){auto c=get(w,i);if(!c||!out)return -1
 int world_events(World* w,double* out,int max){if(!w||!out||max<0)return -1;
  int n=std::min(max,w->count);for(int i=0;i<n;i++){std::memcpy(out+i*7,&w->events[w->first],sizeof(Event));
   w->first=(w->first+1)%w->events.size();}w->count-=n;return n;}
+// For checks: which loose parts have gone out through one that is still fixed (rows part, part), and first where the engine stands in the shell against where it was built (x, y, z).
+int world_passed(World* w,int i,double* place,int* out,int max){
+ if(!w || i<0 || std::size_t(i)>=w->cars.size() || !place || (!out && max))return -1;
+ auto& c=w->cars[i];const V d=transpose(c.body.R)*(c.motor.p-c.body.p)+c.cg-c.setup->engine_pos;put(place,d);
+ if(!c.held.any())return 0;
+ int n=0;for(const auto& x:c.held.h.passed())if(n<max){out[2*n]=x[0];out[2*n+1]=x[1];n++;}
+ return n;
+}
 int world_loose(const World* w,double* out,int max){
  if(!w||max<0||(!out && max))return -1;
  int n=0;for(auto& c:w->cars)if(c.active){

@@ -114,6 +114,7 @@ int car_feel(World*,int car,double *out);
 int world_events(World*,double *out,int max);
 /* car, joint or 1000 plus the row of a part, world position xyz, orientation wxyz, velocity xyz, and for a part where on the car its middle was; 15 doubles per row. */
 int world_loose(const World*,double *out,int max);
+int world_passed(World*,int car,double *engine,int *pairs,int max);   /* for checks: see world.cpp */
 /* Peak sliding-power sample per loaded hull corner during the last world_step.
    car, corner (hull zone), world xyz, slip speed m/s, normal force N. Non-consuming. */
 int world_scrapes(const World*,double *out,int max);

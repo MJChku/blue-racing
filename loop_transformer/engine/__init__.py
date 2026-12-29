@@ -210,6 +210,7 @@ for _name, _result, _args in [
     ('car_uprights',I,[V,I,P]), ('car_tread_bands',I,[V,I,P]), ('car_tread_marks',I,[V,I,P]),
     ('car_joints',I,[V,I,P]), ('car_joint_loads',I,[V,I,P]), ('car_joint_feedback',I,[V,I,P]), ('car_joint_clamp',I,[V,I,I,D,D]), ('car_joint',None,[V,I,I,P]), ('car_measure',I,[P,P,P]), ('car_measure_installed',I,[P,P,P,P]),
     ('engine_cylinder',I,[P,P]), ('engine_breath',I,[P,P]), ('engine_motor',I,[P,P]), ('engine_rated',I,[P,P]), ('engine_matter',I,[P,I,P]), ('engine_weigh',I,[P,I,I,P]),
+    ('world_passed',I,[V,I,P,C.POINTER(I),I]),
     ('car_hold',I,[V,I,C.POINTER(P),C.POINTER(I)]), ('car_held',I,[V,I,P,P,P]), ('car_holds',I,[V,I,C.POINTER(I)]), ('car_ties',I,[V,I,P,I]), ('car_moving',I,[V,I,P,I]), ('car_seat',I,[V,I,I,P]), ('car_work',I,[V,I,P,D]), ('joint_state',I,[P,I,P,I,P,P,P]), ('screw_turn',I,[P,D]), ('car_screw_torque',I,[V,I,I,D,D,P]), ('car_screw_set',I,[V,I,I,D,D,D,D,P]), ('bench_grip',I,[V,I,I,I,P,P,P]), ('car_bench',I,[V,I,D,P,D]), ('car_part_place',I,[V,I,I,P,P]), ('car_part_take',I,[V,I,I]), ('car_part_hook',I,[V,I,I,I]), ('car_part_way',I,[V,I,I,P,D,P]), ('screw_turns_for',D,[P,D]), ('screw_gives',D,[P,P,D]),
     ('car_hands',I,[V,I,P]), ('car_clutch',I,[V,I,D]), ('car_starter',I,[V,I,I]), ('engine_start',I,[P,P]), ('car_feel',I,[V,I,P]),
     ('engine_hull',D,[P,I,I,C.c_void_p,C.c_void_p,P,I,D,D,D,D]), ('engine_hull_home',None,[C.c_char_p]), ('engine_metal',I,[C.c_char_p]), ('engine_skin',I,[D,P,P,I]), ('engine_stream',I,[D,P,P]), ('engine_gap',I,[P,I,P,P]), ('engine_under',I,[D,D,D,P]),
@@ -709,6 +710,13 @@ class World:
         a = np.empty((maximum,15))
         n = _lib.world_loose(self._w,_ptr(a),maximum)
         return a[:n].tolist()
+
+    def world_passed(self,car,maximum=512):
+        # For checks: where the engine stands in the shell against where it was built, m, and (part, part it went out through) by their rows in car_hold().
+        at = np.zeros(3); pairs = (C.c_int*(2*maximum))()
+        n = _lib.world_passed(self._w,car,_ptr(at),pairs,maximum)
+        if n < 0:raise ValueError('no such car')
+        return at.tolist(),[(pairs[2*k],pairs[2*k+1]) for k in range(n)]
 
     def world_scrapes(self,maximum=128):
         a = np.empty((maximum,7))

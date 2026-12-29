@@ -44,10 +44,12 @@ static void bracket_rates(const Spec& spec){
   if(n.y)measured[i]=expected;
   if(i==0){
    Car slide=car;for(int j=1;j<4;j++)slide.joints[J_engine_mount+j].broken=true;
-   auto& joint=slide.joints[J_engine_mount];joint.breakaway=900;
+   auto& joint=slide.joints[J_engine_mount];joint.breakaway=900;joint.room=.002;
    slide.motor.p+=n*.001;slide.mounts(h);
    if(n.y){near(joint.slip,0,0,"no slip along bolt axis");near(joint.axial_max,expected,1e-7,"axial loading bypasses shear stop");}
-   else{check(joint.slip>0,"transverse bracket slip");near(joint.shear_max(),900,1e-7,"seat slip force");}
+   else{check(joint.slip>0,"transverse bracket slip");near(joint.shear_max(),900,1e-7,"seat slip force");
+    Car stop=car;for(int j=1;j<4;j++)stop.joints[J_engine_mount+j].broken=true;auto& end=stop.joints[J_engine_mount];end.breakaway=900;end.room=.002;end.offset=.002;stop.motor.p+=n*.003;stop.mounts(h);
+    check(end.shear_max()>900,"at the end of its hole the shank bears");}
   }
  }
  Spec empty=spec;empty.engine_mass[0]=0;Car shell(std::make_shared<Build>(empty));

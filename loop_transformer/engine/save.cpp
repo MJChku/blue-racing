@@ -13,22 +13,24 @@ static_assert(plain<Corner> && plain<Joint> && plain<Body> && plain<Rotor> && pl
 struct Known {Clock a;double b;std::shared_ptr<const Track> f;Sky g;std::vector<Car> h;std::vector<RailPost> i;std::vector<CollisionPatch> j;
  std::array<Event,512> k;int l,m;std::vector<TreadContact> n;};
 static_assert(sizeof(Known)==sizeof(World));
+template<class B,class F> bool beside_fields(B& q,F&& f){return f(q.p) && f(q.m) && f(q.couple) && f(q.next) && f(q.zero) && f(q.due) && f(q.looked) && f(q.ringed) && f(q.spared) && f(q.dent) && f(q.pairs);}
 // What the parts of a car are held by, field after field in the order in which they stand, but for the ground, which is only there within a step.
 template<class H,class F> bool holding_fields(H& h,F&& f){
- return f(h.pieces) && f(h.screws) && f(h.ties) && f(h.stack) && f(h.shapes) && f(h.pushes) && f(h.signals) && f(h.bases) && f(h.planned) && f(h.loose_count) && f(h.clock) &&
-  f(h.asked) && f(h.stale) && f(h.parts) && f(h.order) && f(h.nodes) && f(h.own) && f(h.knot) && f(h.hung) && f(h.nip) && f(h.band) && f(h.limit) && f(h.weak) && f(h.riding) &&
-  f(h.look) && f(h.long_look) && f(h.looks) && f(h.calm) && f(h.awake) && f(h.sorted_out) && f(h.lived) && f(h.solved) && f(h.trek) && f(h.stride) && f(h.size_of) && f(h.met) &&
-  f(h.low) && f(h.looked) && f(h.ground) && f(h.lines) && f(h.hits) && f(h.busy) && f(h.tied) && f(h.first) && f(h.A) && f(h.rhs) && f(h.home) && f(h.home_turned) && f(h.knock) &&
-  f(h.left) && f(h.pushed) && f(h.metals) && f(h.drawn) && f(h.rims) && f(h.points) && f(h.of) && f(h.middle) && f(h.wide) && f(h.pairs) && f(h.was) && f(h.was_turned) && f(h.known) && f(h.rode) && f(h.stood_at) && f(h.strays) && f(h.heard) && f(h.steps) && f(h.heard_of) &&
-  f(h.burden) && f(h.laden) && f(h.rank) && f(h.touches) && f(h.ridden);
+ return f(h.pieces) && f(h.screws) && f(h.ties) && f(h.stack) && f(h.shapes) && f(h.pushes) && f(h.signals) && f(h.bases) && f(h.planned) && f(h.loose_count) && f(h.clock) && f(h.asked) && f(h.stale) &&
+  f(h.parts) && f(h.order) && f(h.nodes) && f(h.own) && f(h.knot) && f(h.hung) && f(h.nip) && f(h.band) && f(h.limit) && f(h.weak) && f(h.riding) && f(h.look) && f(h.long_look) && f(h.looks) && f(h.calm) &&
+  f(h.awake) && f(h.sorted_out) && f(h.lived) && f(h.solved) && f(h.tufts) && f(h.rim_tufts) && f(h.patches) && f(h.between) && f(h.couples) && f(h.besides) && f(h.coupled) && f(h.crossed) && f(h.dues) &&
+  f(h.walks) && f(h.met) && f(h.low) && f(h.ground) && f(h.above) && f(h.ground_near) && f(h.lines) && f(h.hits) && f(h.busy) && f(h.tied) && f(h.rhs) && f(h.knock) && f(h.left) && f(h.pushed) &&
+  f(h.metals) && f(h.drawn) && f(h.rims) && f(h.points) && f(h.of) && f(h.middle) && f(h.wide) && f(h.shelter) && f(h.free_then) && f(h.next_to) && f(h.heart) && f(h.rode) && f(h.stood_at) && f(h.leapt) &&
+  f(h.roomy) && f(h.under_all) && f(h.under_of) && f(h.strays) && f(h.heard) && f(h.steps) && f(h.heard_of) && f(h.burden) && f(h.laden) && f(h.rank) && f(h.touches) && f(h.ridden) && f(h.crossings) &&
+  f(h.slow) && f(h.slow_turn) && f(h.dozing) && f(h.pulled) && f(h.driven);
 }
 template<class H,class F> bool held_fields(H& a,F&& f){
- return f(a.h) && f(a.rows) && f(a.seats) && f(a.knobs) && f(a.machine) && f(a.rows_of) && f(a.lid) && f(a.want) && f(a.panel) && f(a.touched) && f(a.before_v) && f(a.before_w) && f(a.started) && f(a.wait) && f(a.fresh) && f(a.given) &&
-  f(a.last) && f(a.grips) && f(a.regrip) && f(a.asleep) && f(a.calm) && f(a.still);
+ return f(a.h) && f(a.rows) && f(a.seats) && f(a.knobs) && f(a.machine) && f(a.rows_of) && f(a.lid) && f(a.want) && f(a.panel) && f(a.touched) && f(a.lent) && f(a.before_v) && f(a.before_w) && f(a.started) &&
+  f(a.wait) && f(a.fresh) && f(a.owed) && f(a.shaken) && f(a.blow) && f(a.air) && f(a.given) && f(a.last) && f(a.grips) && f(a.regrip) && f(a.asleep) && f(a.calm) && f(a.still);
 }
 template<class L,class F> bool look_fields(L& l,F&& f){return f(l.on) && f(l.n) && f(l.seconds);}
 template<class R,class F> bool row_fields(R& r,F&& f){return f(r.screws) && f(r.data);}
-template<class D,class F> bool debris_fields(D& d,F&& f){return f(d.b) && f(d.part) && f(d.centre) && f(d.inertia) && f(d.half) && f(d.counted) && f(d.path) && f(d.sails) && f(d.placed) && f(d.ground) && f(d.over);}
+template<class D,class F> bool debris_fields(D& d,F&& f){return f(d.b) && f(d.part) && f(d.centre) && f(d.inertia) && f(d.half) && f(d.counted) && f(d.path) && f(d.sails) && f(d.placed) && f(d.ground) && f(d.over) && f(d.anchor) && f(d.laid) && f(d.air) && f(d.still) && f(d.rests);}
 // Walks through the fields and sees that none is left out: each one begins where the one before it ends, but for the gap that its type asks for.
 struct Whole {
  std::size_t at;template<class T> bool operator()(const T& v){const std::size_t p=reinterpret_cast<std::size_t>(&v),due=(at+alignof(T)-1)/alignof(T)*alignof(T);at=p+sizeof v;return p==due;}
@@ -52,9 +54,12 @@ struct Out {
  template<class T,std::size_t n> bool operator()(const std::array<T,n>& v){if constexpr(plain<T>)bytes(&v,sizeof v);else for(const auto& x:v)(*this)(x);return true;}
  template<class A,class B> bool operator()(const std::pair<A,B>& v){return (*this)(v.first) && (*this)(v.second);}
  bool operator()(const std::function<Floor(int,V)>&){return true;}
+ bool operator()(const std::function<double(int,V)>&){return true;}
+ bool operator()(const std::function<Floor(int,V,V&,V&,V&)>&){return true;}
  bool operator()(const Holding::Solved&){return true;}      // only saves time, and starts empty
  bool operator()(const Holding::Metals&){return true;}      // where the surfaces are in this process
  bool operator()(const Holding& h){return holding_fields(h,*this);}
+ bool operator()(const Holding::Beside& q){return beside_fields(q,*this);}
  bool operator()(const Holding::Look& l){return look_fields(l,*this);}
  bool operator()(const ScrewRow& r){return row_fields(r,*this);}
  bool operator()(const Holdings& a){return held_fields(a,*this);}
@@ -75,9 +80,12 @@ struct In {
  template<class T,std::size_t n> bool operator()(std::array<T,n>& v){if constexpr(plain<T>)return bytes(&v,sizeof v);else{for(auto& x:v)if(!(*this)(x))return false;return true;}}
  template<class A,class B> bool operator()(std::pair<A,B>& v){return (*this)(v.first) && (*this)(v.second);}
  bool operator()(std::function<Floor(int,V)>&){return true;}
+ bool operator()(std::function<double(int,V)>&){return true;}
+ bool operator()(std::function<Floor(int,V,V&,V&,V&)>&){return true;}
  bool operator()(Holding::Solved& s){s.of.clear();return true;}
  bool operator()(Holding::Metals& m){m.of.clear();return true;}
  bool operator()(Holding& h){return holding_fields(h,*this);}
+ bool operator()(Holding::Beside& q){return beside_fields(q,*this);}
  bool operator()(Holding::Look& l){return look_fields(l,*this);}
  bool operator()(ScrewRow& r){return row_fields(r,*this);}
  bool operator()(Holdings& a){return held_fields(a,*this);}

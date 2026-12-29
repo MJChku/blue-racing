@@ -3,7 +3,7 @@
 #include "internal.hpp"
 #include "shop.hpp"
 using phys::Screw;using phys::Tie;
-static Car* on_bench(World* w,int i){return !w || i<0 || std::size_t(i)>=w->cars.size() || !w->cars[i].active || !w->cars[i].held.any()?nullptr:&w->cars[i];}
+static Car* on_bench(World* w,int i){if(!w || i<0 || std::size_t(i)>=w->cars.size() || !w->cars[i].active || !w->cars[i].held.any())return nullptr;w->cars[i].calm=0;return &w->cars[i];}      // work on it wakes a wreck that lay
 static bool finite3(const double* r){return r && std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2]);}
 static void put(double* o,std::initializer_list<double> x){if(o)for(double v:x)*o++=v;}
 // How far the hole of a part stands off the thread, along the screw: more than what the faces give.
@@ -113,7 +113,7 @@ int car_part_place(World* w,int i,int part,const double moved[3],const double tu
  auto& a=c->held;auto& h=a.h;auto& p=h.pieces[part];if(p.there || (p.fixed && p.lies<0))return -1;
  if(p.fixed && norm(vec(moved))+norm(vec(turned))>1e-3)return -1;      // the engine moves it: on the bench it is in its place or away
  p.there=true;p.loose=!p.fixed;p.landed=false;p.c=p.centre;p.x=vec(moved);const V t=vec(turned);const double angle=norm(t),half=angle>1e-9?std::sin(.5*angle)/angle:.5;p.q={std::cos(.5*angle),t.x*half,t.y*half,t.z*half};p.R=basis(p.q);
- p.v=p.w=p.way=p.turned={};p.adrift=false;p.quiet=0;p.rested=h.lived;h.looked=-1;h.forget(part);
+ p.v=p.w=p.way=p.turned={};p.adrift=false;p.quiet=0;p.rested=h.lived;h.forget(part);
  for(auto& s:h.screws){if(s.part==part && s.host!=part)s.off=s.slid=s.bent=s.shift={};if(s.part==part || s.host==part)s.stood={};}
  changed(*c);h.plan();
  // A pin goes into the hole that it stands before.

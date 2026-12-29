@@ -214,25 +214,63 @@ class Builds(unittest.TestCase):
 class Hits(unittest.TestCase):
     """What the engine says about a crash is what happened to the car, however seldom somebody asks."""
     def crash(self,s,side,v,read):
-        """Into the rail with the wheel turned; what was named, and the momentum lost square to the rail, over .12 s from the first touch."""
+        """Into the rail with the wheel turned; what was named, and the momentum lost square to the rail, over .12 s from the first touch; how fast it touched."""
         from arena import TRACK,World,pack,spot
         import circuit,numpy as np
         w=World(TRACK);car=A.Assembly();c=w.car_add(pack(car.spec()),s,0.,v);named=0.;first=None;fast=0.
         for k,x in car.installed_joints().items():w.car_joint(c,spot(k),x)
-        w.car_input(c,(side*.5,)+(0.,)*7)
+        car.board(w,c);w.car_input(c,(side*.5,)+(0.,)*7)
         def speed(a):
             q,x,y,z=a['quaternion'];turn=np.array([[1-2*(y*y+z*z),2*(x*y-q*z),2*(x*z+q*y)],[2*(x*y+q*z),1-2*(x*x+z*z),2*(y*z-q*x)],[2*(x*z-q*y),2*(y*z+q*x),1-2*(x*x+y*y)]]);return turn@np.array(a['velocity'])
         for n in range(8000):
             a=w.car_state(c);w.world_step(read);E=[e for e in w.world_events() if e[1]==-1];self.assertLess(len(E),2)
             if E and first is None:
-                first=n;i=int(a['s']//4);t=circuit.center[i+1]-circuit.center[i];t/=np.linalg.norm(t);out=np.array([-t[1],0,t[0]])*(1 if a['y']>0 else -1);u=speed(a)
-            named+=sum(e[3] for e in E);fast=max([fast,*(e[2] for e in E)])
+                first=n;i=int(a['s']//4);t=circuit.center[i+1]-circuit.center[i];t/=np.linalg.norm(t);out=np.array([-t[1],0,t[0]])*(1 if a['y']>0 else -1);u=speed(a);all_=np.array(a['momentum'])
+            named+=sum(e[3] for e in E);fast=max([fast,*(e[2] for e in E if (n-first)*read<=.02)])      # later the tail comes round, faster than that
             if first is not None and (n-first)*read>=.12-1e-9:break
-        b=w.car_state(c);return named,sum(car.spec()['mass'])*float((u-speed(b))@out),fast,float(u@out),b['jolt']
+        b=w.car_state(c);return named,float((all_-np.array(b['momentum']))@out),fast,float(u@out),b['jolt']
     def test_named_impulses_are_the_momentum_that_the_car_loses(self):
-        """65 and 85 m/s, both sides; in the second a wheel comes off, stays in its arch and hands the push of the rail on."""
+        """65 and 85 m/s, both sides; in the second a wheel comes off, stays in its arch and hands the push of the rail on. Of all that belongs to the car: engine and loosened parts still swing
+        when the shell has already stopped. What is left is the push of the tyres on the road."""
         for job in ((500.,-1,65.),(400.,1,85.),(1000.,1,65.),(5000.,1,85.)):
-            named,lost,fast,into,_=self.crash(*job,.0005);self.assertLess(abs(named-lost),.15*lost,(job,named,lost));self.assertLess(abs(fast-into),.2*into,(job,fast,into))
+            named,lost,fast,into,_=self.crash(*job,.0005);self.assertLess(abs(named-lost),.08*lost,(job,named,lost));self.assertLess(abs(fast-into),.2*into,(job,fast,into))
+    def test_a_loose_engine_stays_in_its_bay(self):
+        """Head-on into the rail at 45 m/s, 50 m before the tightest bend: whether the mounts hold or are undone beforehand, nothing of the engine that weighs more than 3 kg goes through
+        a part that is still attached. With the mounts undone it moves, but not farther than the room round it."""
+        from arena import TRACK,World,pack,spot
+        from parts import holding as H
+        import circuit,random,numpy as np
+        name=list(H.PARTS)
+        for loose in (False,True):
+            r=random.Random(1);w=World(TRACK);car=A.Assembly();steer=r.uniform(-.02,.02);c=w.car_add(pack(car.spec()),float(np.argmax(np.abs(circuit.bend))*circuit.STEP-50),r.uniform(-.3,.3),45.)
+            for k,x in car.installed_joints().items():w.car_joint(c,spot(k),x)
+            car.board(w,c)
+            if loose:
+                for k in range(4):w.car_joint(c,spot('engine_mount.%d'%k),[1,0,1,1])
+            for n in range(120):
+                w.car_input(c,[steer]+[0.]*7);w.world_step(.025);off,passed=w.world_passed(c)
+                big=[(name[p],name[m]) for p,m in passed if H.BASE[name[p]]==5 and H.BASE[name[m]]==0 and H.PARTS[name[p]]['mass']>3]
+                self.assertEqual(big,[],(loose,n*.025));self.assertLess(np.linalg.norm(off),.15,(loose,n*.025))
+            self.assertLess(np.linalg.norm(w.car_state(c)['velocity']),25.)
+    def test_a_wreck_lies_until_something_touches_it(self):
+        """50 m/s into the rail. After some seconds not one figure of its motion changes any more, though the engine still runs; a hand on a joint or another car that runs into it moves it again."""
+        from arena import TRACK,World,pack,spot
+        import numpy as np
+        w=World(TRACK);car=A.Assembly();c=w.car_add(pack(car.spec()),8160.,0.,50.)
+        for k,x in car.installed_joints().items():w.car_joint(c,spot(k),x)
+        car.board(w,c);speed=lambda:float(np.linalg.norm(w.car_state(c)['velocity'])+np.linalg.norm(w.car_state(c)['angular_velocity']))
+        def lies(most):
+            for n in range(round(most/.025)):
+                w.car_input(c,[.05]+[0.]*7);w.world_step(.025)
+                if speed()==0:return True
+            return False
+        self.assertTrue(lies(30.));at=np.array(w.car_state(c)['position'])
+        for _ in range(40):w.world_step(.025)
+        self.assertEqual(float(np.abs(np.array(w.car_state(c)['position'])-at).max()),0.)
+        k,x=next(iter(car.installed_joints().items()));w.car_joint(c,spot(k),x);w.world_step(.025);self.assertGreater(speed(),0);self.assertTrue(lies(10.))
+        a=w.car_state(c);d=w.car_add(pack(A.Assembly().spec()),float(a['s'])-12.,float(a['y']),15.);before=np.array(a['position']);far=0.
+        for _ in range(60):w.car_input(d,[0.]*8);w.world_step(.025);far=max(far,float(np.linalg.norm(np.array(w.car_state(c)['position'])-before)))
+        self.assertGreater(far,.05)
     def test_no_record_is_lost_between_two_readings(self):
         from arena import TRACK,World,pack
         sums=[]

@@ -249,6 +249,14 @@ static void woken(){
  double at,slid;drop(.05,.02,at,slid);check(at<0,"what is laid on it does not wake it");drop(1,4,at,slid);check(at>=0 && at<=.0011,"a blow wakes it at once");check(slid>1e-5,"and it slides");
  std::cout<<"  a sleeping plate hit by 1 kg at 4 m/s wakes "<<at*1e3<<" ms after the first touch and is moved by "<<slid*1e3<<" mm\n";
 }
+static void lightest(){
+ // A washer of 3 g falls 2 cm onto a plate, far from the middle of the axes: it turns about its own centre, lies down and goes to sleep.
+ Holding h;h.size(2,0);h.signals.assign(1,{});h.bases[0].a={0,9.81,0};for(auto& p:h.pieces)p.there=true;h.pieces[0].fixed=true;auto& p=h.pieces[1];p.mass=.003;p.centre={1,.52,2};p.inertia=V{1,2,1}*2e-8;
+ h.shapes={{0,Bulk::box,{1,.45,2},{.3,.05,.3},{}},{1,Bulk::round,p.centre,{.0045,.0012,.0045},{}}};h.plan();h.release(1);h.plan();check(norm(p.c-p.centre)<1e-9,"a light piece has its centre where it is");
+ p.w={3,0,2};double top=0;for(int i=0;i<4000;i++){if(!h.planned)h.plan();h.move(.0005);if(i>400)top=std::max(top,norm(p.v));}
+ std::cout<<"  a washer of 3 g lies "<<(p.c.y+p.x.y-.5)*1e3<<" mm above the plate, half as thick as "<<2.4<<", asleep: "<<h.walks[0].dozes<<"\n";
+ near(p.c.y+p.x.y-.5,.0007,1e-4,"it lies flat, as far in as the shapes of parts may overlap");check(h.walks[0].dozes,"and sleeps");
+}
 static void poking(){
  // A plate glides against a peg that is smaller than it, so that none of its own corners touches. The peg stops it, whether the peg sits tight or its screws are worked out as they move.
  auto run=[](bool awake){Holding h;h.size(3,4);h.signals.assign(1,{});for(auto& p:h.pieces)p.there=true;h.pieces[0].fixed=true;auto& peg=h.pieces[1];peg.mass=.3;peg.centre={0,0,0};peg.inertia=V{1,1,1}*1e-4;
@@ -269,8 +277,11 @@ static void remembering(){
  for(int i=0;i<6000;i++){h.signals[1].mean=5*std::sin(.01*i);h.bases[0].a={3*std::sin(.4*i),9.81,0};if(i%53==0)for(int k=0;k<3;k++)h.release(1+int(dice()%(N-1)));
   if(!h.planned){auto fresh=h;fresh.solved.of.clear();h.plan();fresh.plan();plans++;free=std::max(free,h.loose_count);check(h.nodes==fresh.nodes && h.limit==fresh.limit,"the same bodies and limits");
    for(std::size_t k=0;k<h.parts.size();k++)check(h.parts[k].size()==fresh.parts[k].size() && std::equal(h.parts[k].begin(),h.parts[k].end(),fresh.parts[k].begin(),same),"the same share on every screw");
-   if(!h.nodes.empty()){auto kept=h,anew=h;anew.rode.clear();kept.meet();anew.meet();std::vector<std::array<int,4>> x,y;for(auto& q:kept.pairs)x.push_back({q.shape,q.host,q.node,q.other});for(auto& q:anew.pairs)y.push_back({q.shape,q.host,q.node,q.other});
-    std::sort(x.begin(),x.end());std::sort(y.begin(),y.end());check(x==y,"the same neighbours");}}
+   if(!h.nodes.empty()){auto kept=h,anew=h;anew.rode.clear();kept.meet();anew.meet();std::vector<std::array<int,4>> x,y;
+    // What two pieces knew of each other is kept while they rest on one body, and when they have moved apart: more than a fresh search finds, never less, and what more there is lies apart.
+    auto list=[](Holding& g,auto& to){for(auto& q:g.besides)if(q.couple>=0){const auto& t=g.couples[q.couple];to.push_back({std::min(q.p,q.m),std::max(q.p,q.m),t.a,t.b});}};list(kept,x);list(anew,y);
+    std::sort(x.begin(),x.end());std::sort(y.begin(),y.end());check(std::includes(x.begin(),x.end(),y.begin(),y.end()),"no neighbour is missing");
+    kept.hearts();for(const auto& q:x)if(!std::binary_search(y.begin(),y.end(),q))check(norm(kept.heart[q[0]]-kept.heart[q[1]])>kept.wide[q[0]]+kept.wide[q[1]]+.25,"what a fresh search leaves out is far away");}}
   h.wake();h.move(.0005);}
  std::cout<<"  "<<plans<<" plans with up to "<<free<<" bodies: kept neighbours and shares are those of a fresh search\n";check(plans>50 && free>2,"enough has happened");
 }
@@ -343,4 +354,4 @@ static void borne(){
   std::cout<<"  slack caps came down "<<cap*1e3<<" mm, the shaft "<<low*1e3<<"\n";check(p.there && low>0 && low<cap+1e-4,"the shaft comes to lie in its caps, no lower");}
  {auto h=make();h.pieces[2].there=h.pieces[3].there=false;h.planned=false;h.plan();check(h.pieces[1].loose,"without caps it is free");go(h,.2);near(-h.pieces[1].x.y,.5*9.81*.04,.02,"and falls");}
 }
-int main(){junker();screw();turning();switching();resting();woken();poking();remembering();leaning();housed();leaving();dragging();overlapping();bouncing();swinging();light();denting();metal();names();hinge();passing();pinched();lever();stretching();tiring();borne();breathing();cost();std::cout<<"holding scenes passed\n";}
+int main(){junker();screw();turning();switching();resting();woken();lightest();poking();remembering();leaning();housed();leaving();dragging();overlapping();bouncing();swinging();light();denting();metal();names();hinge();passing();pinched();lever();stretching();tiring();borne();breathing();cost();std::cout<<"holding scenes passed\n";}

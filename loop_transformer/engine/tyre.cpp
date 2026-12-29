@@ -80,17 +80,27 @@ static void tread_heat(Corner& t,const Spec& s,int i,double radius,double width,
   t.skin.rolling_energy=0;
   t.gas=heat_added(t.gas,dt*gas_heat);
 }
+// What rolls on something soft or over its own edges is braked by `share` of what the ground bears, at the lever r.
+static void drag_turning(Body& b,V about,double borne,double share,double r){
+ const double turns=dot(b.L,about);b.L=b.L-about*std::copysign(std::min(std::abs(turns),share*borne*r),turns);b.sync();}
 static void free_ground(Car& car,int i,double h,bool plate,const Track* track){
  auto& t=car.c[i];auto& b=t.b;auto& s=car.setup->s;auto& road=car.road;
+ {// The air on a wheel by itself: .58 on what it shows from the front while it turns (Fackrell and Harvey 1975), 1.17 on its side as on a flat disc (Hoerner 1965); on the upright as on a block.
+  const double r=s.tyre_radius[i],wide=s.tyre_width[i];auto brake=[&](Body& o,V u,double area,double cd){const double k=h*.5*car.sky.density*cd*area*norm(u)/o.mass;o.v=o.v-u*(k/(1+k));};
+  const V u=t.loose.v-car.wind,side=t.loose.R.x*dot(u,t.loose.R.x),along=u-side;
+  if(t.loose.mass>0){const double speed=norm(u);if(speed>1e-6){brake(t.loose,along,2*r*wide*speed/std::max(1e-6,norm(along)),.58);brake(t.loose,side,pi*r*r*speed/std::max(1e-6,norm(side)),1.17);}}
+  if(b.mass>0)brake(b,b.v-car.wind,.03,1.1);}
   t.free_previous=t.loose.p;t.loose.v.y-=G*h;t.loose.advance(h);
   Road local=track?track->project(t.loose.p,t.loose_seeded?t.loose_station:road.s):road;
   t.loose_station=local.s;t.loose_seeded=true;int surf;
   V n=plate?V{0,1,0}:surface_normal(local,t.loose.p);double g=terrain(local,t.loose.p,surf,plate);
   double depth=(g-t.loose.p.y)*n.y+rolling_radius(n,t.loose.R.x,s.tyre_radius[i]);Body ground;ground.set_mass(0,{});
-  if(depth>0){Ledger loss;impact(t.loose,ground,t.loose.p+circular_contact(n,t.loose.R.x,s.tyre_radius[i]),n,.08,.65,loss);
+  if(depth>0){Ledger loss;const double borne=impact(t.loose,ground,t.loose.p+circular_contact(n,t.loose.R.x,s.tyre_radius[i]),n,.08,.65,loss).impulse;
+   drag_turning(t.loose,t.loose.R.x,borne,surf>=2?.1:.015,s.tyre_radius[i]);      // rolling resistance: asphalt .015, grass about .1 (usual values)
    car.heat+=loss.heat+loss.deformation;separate(t.loose,ground,n,depth);}
   n=plate?V{0,1,0}:surface_normal(road,b.p);g=terrain(road,b.p,surf,plate);depth=(g-b.p.y)*n.y+.104;
-  if(depth>0){Ledger loss;impact(b,ground,b.p-n*.104,n,.03,.55,loss);car.heat+=loss.heat+loss.deformation;separate(b,ground,n,depth);}
+  if(depth>0){Ledger loss;const double borne=impact(b,ground,b.p-n*.104,n,.03,.55,loss).impulse;if(const double much=norm(b.w);much>0)drag_turning(b,unit(b.L),borne,.5,.104);      // it tumbles, see Car::strew
+   car.heat+=loss.heat+loss.deformation;separate(b,ground,n,depth);}
   t.load=0;t.grip={};t.ratio=t.slip_side=t.skating=0;t.spin.speed=dot(t.loose.w,t.loose.R.x);
 }
 void Car::tyres(int i,double h,bool plate,const Track* track){

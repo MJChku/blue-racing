@@ -34,7 +34,7 @@ static void loose_obstacles(const Spec& s){
  double data[5*60]{};for(int i=0;i<60;i++)data[5*i+1]=4.*i;
  World w;w.track=std::make_shared<Track>(data,60);auto build=std::make_shared<Build>(s);
  w.cars.emplace_back(build);w.cars.emplace_back(build);Car& owner=w.cars[0];auto& target=w.cars[1];
- owner.place(w.track->at(72),0,0);target.place(w.track->at(120),0,0);
+ owner.strewing=true;owner.place(w.track->at(72),0,0);target.place(w.track->at(120),0,0);
  for(int i=0;i<4;i++)owner.joints[J_engine_mount+i].broken=true;
  auto& motor=owner.motor;motor.p={9.725,.56,72};motor.v={10,0,0};motor.L={};motor.sync();
  w.loose_contacts(owner);

@@ -70,7 +70,12 @@ struct Maker {
              j0=int(std::floor(std::min({p[0]->z,p[1]->z,p[2]->z})/wide)-l.low),j1=int(std::floor(std::max({p[0]->z,p[1]->z,p[2]->z})/wide)-l.low);
    for(int j=j0;j<=j1;j++)for(int i=i0;i<=i1;i++)f(std::size_t(j)*l.across+i,t);}};
   each([&](std::size_t k,int){l.start[k+1]++;});for(std::size_t k=1;k<l.start.size();k++)l.start[k]+=l.start[k-1];
-  l.list.resize(l.start.back());auto to=l.start;each([&](std::size_t k,int t){l.list[to[k]++]=t;});
+  l.list.resize(l.start.back());auto to=l.start;l.spans.resize(l.list.size()+8,{255,255,255,255});each([&](std::size_t k,int t){
+   // What it covers of the cell, in 32nds of a metre and a little more: most triangles are ruled out by that.
+   const Land::Point* p[3];l.corners(t,p);const double x=(l.left+double(k%l.across))*wide,z=(l.low+double(k/l.across))*wide;
+   auto low=[](double a,double b,double c,double from){return static_cast<unsigned char>(std::min(255.,std::max(0.,std::floor((std::min({a,b,c})-from)*32)-1)));};
+   auto high=[](double a,double b,double c,double from){return static_cast<unsigned char>(255-std::min(255.,std::max(0.,std::floor((std::max({a,b,c})-from)*32)+1)));};
+   l.spans[to[k]]={low(p[0]->x,p[1]->x,p[2]->x,x),high(p[0]->x,p[1]->x,p[2]->x,x),low(p[0]->z,p[1]->z,p[2]->z,z),high(p[0]->z,p[1]->z,p[2]->z,z)};l.list[to[k]++]=t;});
   for(int j=0;j<l.deep;j++)for(int i=0;i<l.across;i++){const Near q=nearest((l.left+i+.5)*wide,(l.low+j+.5)*wide,40);if(q.i>=0 && q.past<.75*wide+2.5)l.course[std::size_t(j)*l.across+i]=q.i;}
   l.sunk.resize(l.grid.size());
   for(int j=0;j<l.nz;j++)for(int i=0;i<l.nx;i++){const double e=nearest(l.ox+i*l.cell,l.oz+j*l.cell,84).d;l.sunk[std::size_t(j)*l.nx+i]=float(e<84?mix(7,.4,fade(40,84,e)):.1);}
@@ -100,9 +105,14 @@ double Land::height(double x,double z)const{
  double best=a+b<=1?h(g)*(1-a-b)+h(g+1)*a+h(g+nx)*b:h(g+nx+1)*(a+b-1)+h(g+1)*(1-b)+h(g+nx)*(1-a);
  const double p=std::floor(x/wide)-left,q=std::floor(z/wide)-low;
  if(p>=0 && q>=0 && p<across && q<deep){const std::size_t k=std::size_t(q)*across+std::size_t(p);
-  for(int m=start[k];m<start[k+1];m++){const Point* c[3];corners(list[m],c);const double bx=c[1]->x-c[0]->x,bz=c[1]->z-c[0]->z,cx=c[2]->x-c[0]->x,cz=c[2]->z-c[0]->z,d=bx*cz-bz*cx;if(d==0)continue;
+  // The upper limits are stored from the other end, so that all four are lower limits, eight triangles at a time.
+  const int e=int((x-std::floor(x/wide)*wide)*32),f=int((z-std::floor(z/wide)*wide)*32);unsigned char here[32];
+  for(int i=0;i<8;i++){here[4*i]=static_cast<unsigned char>(e);here[4*i+1]=static_cast<unsigned char>(255-e);here[4*i+2]=static_cast<unsigned char>(f);here[4*i+3]=static_cast<unsigned char>(255-f);}
+  for(int from=start[k],end=start[k+1];from<end;from+=8){
+   std::uint32_t out[8];{unsigned char t[32];const unsigned char* w=spans[from].data();for(int i=0;i<32;i++)t[i]=here[i]<w[i];std::memcpy(out,t,32);}
+   for(int m=from;m<std::min(end,from+8);m++){if(out[m-from])continue;const Point* c[3];corners(list[m],c);const double bx=c[1]->x-c[0]->x,bz=c[1]->z-c[0]->z,cx=c[2]->x-c[0]->x,cz=c[2]->z-c[0]->z,d=bx*cz-bz*cx;if(d==0)continue;
    const double s=((x-c[0]->x)*cz-(z-c[0]->z)*cx)/d,t=(bx*(z-c[0]->z)-bz*(x-c[0]->x))/d;if(s<-1e-9 || t<-1e-9 || s+t>1+1e-9)continue;
-   best=std::max(best,c[0]->y*(1-s-t)+c[1]->y*s+c[2]->y*t);}}
+   best=std::max(best,c[0]->y*(1-s-t)+c[1]->y*s+c[2]->y*t);}}}
  return best;
 }
 int Land::road(double x,double z)const{
