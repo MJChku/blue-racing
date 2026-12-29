@@ -3361,6 +3361,7 @@
 "Nothing is off the car, and I see nothing broken.":"车上什么都不缺，我也没看到坏的地方。",
 "The blow went through this corner. I check the screws that I had no reason to touch.":"撞击传过了这个车角。没动过的螺丝我也检查一遍。",
 "At last the torque wrench goes once round all four wheels.":"最后用扭力扳手把四个车轮都走一遍。",
+"The car is ready.":"车修好了。",
 "Still off the car: {list}.":"还没装回车上：{list}。",
 "On the car, but not with all its screws: {list}.":"装上了，但螺丝不全：{list}。",
 "Still broken: {list}.":"仍然是坏的：{list}。",

@@ -51,7 +51,7 @@ export class Film{
  step(dt){
   if(!this.pose)return false;if(!this.queue.length){this.now=this.pose;return false}
   // A little behind the newest picture, so that there is always one to go to.
-  const want=(this.hurry?.9:this.near?.055:this.speed>2?.35:.13)*this.speed,rate=clamp(1+(this.lag-want)/want*.35,.6,this.lag>want*(this.hurry?2.5:6)?8:2);let left=dt*this.speed*rate
+  const want=(this.hurry?.9:this.near?.055:this.speed>2?.8:.13)*this.speed,rate=clamp(1+(this.lag-want)/want*.35,.6,this.lag>want*(this.hurry?2.5:6)?8:2);let left=dt*this.speed*rate
   for(const {pose:{time,rate:r=1}} of this.queue){const all=(time-this.clock)/r;if(all>left){this.clock+=left*r;break}left-=Math.max(0,all);this.clock=Math.max(this.clock,time)}return this.run()
  }
  run(){
@@ -82,11 +82,11 @@ export function createMechanic({scene,room,tools,places,quality,on}){
   p.put(m.compose(t.p,t.q,ONE))
  }
  // ---------- sounds: from what moves, how fast and against what
- // In a hurry one hears a step or a blow now and then, and no wrench: a rattle of hundreds of them is no sound of a workshop.
- let heard=null,noise=null,hush=0;const blow=(kind,o)=>{if(film.hurry){const now=performance.now();if(now<hush)return;hush=now+240+260*Math.random()}noise.shop[kind](o)},at=p=>[p.x,p.y,p.z],spot=V()
+ // In a hurry one hears a soft step with each step that is drawn and a blow now and then, and no wrench: a rattle of hundreds of them is no sound of a workshop.
+ let heard=null,noise=null,hush=0;const blow=(kind,o)=>{if(film.hurry){const now=performance.now();if(now<hush)return;hush=now+500+600*Math.random();if(o.speed)o={...o,speed:o.speed*.5}}noise.shop[kind](o)},at=p=>[p.x,p.y,p.z],spot=V()
  function sounds(n,o){
   const s=noise?.shop;if(!s||!o)return;const dt=Math.max(.01,n.time-o.time),h=n.hands[0].at,here=[h[0],h[1],h[2]],fast=film.hurry
-  if(Math.floor(n.body[5]/.68)!==Math.floor(o.body[5]/.68))blow('step',{mass:82,speed:.7,on:'floor',at:[n.body[0],0,n.body[1]]})
+  if(!fast&&Math.floor(n.body[5]/.68)!==Math.floor(o.body[5]/.68))blow('step',{mass:82,speed:.7,on:'floor',at:[n.body[0],0,n.body[1]]})
   const v=Math.abs(n.lift-o.lift)/dt;s.lift({speed:v>.002?v:0,load:14000,at:[1.6,1.6,-.1]})
   const same=n.job.on&&o.job.on&&n.job.screw===o.job.screw,w=same?(n.job.angle-o.job.angle)/dt:0,t=n.job.on&&n.job.tool>=0?tools[n.job.tool]:null,turned=same&&!fast&&film.turned>1e-4,gun=t?.id==='impact_gun'
   s.screw({speed:turned&&!gun?film.turned/dt:0,torque:n.job.torque,at:here});s.ratchet({speed:t?.ratchet&&!turned&&!fast?Math.abs(w):0,teeth:72,torque:n.job.torque,at:here});s.gun({speed:gun&&turned?140:0,blows:gun&&n.job.torque>30?28:0,torque:n.job.torque,at:here});film.turned=0
@@ -96,7 +96,7 @@ export function createMechanic({scene,room,tools,places,quality,on}){
  const film=new Film(t=>{if(t.kind===TOOL)drawTool(t);else{if(t.kind===SCREW){film.turned+=Math.abs(t.a-(t.last??t.a))*Math.PI*2;t.last=t.a}on(t)}},(what,a,b)=>{
   if(what==='picture')sounds(a,b);if(what==='landed'&&noise?.shop){const [i,speed]=a;blow('hit',{mass:on.mass?.(i)??1,speed,of:on.stuff?.(i)??'steel',on:'mat',at:at(b.p)})}on.event?.(what,a,b)})
  film.turned=0
- let before=null,going=0,rest=0,quiet=0,still='',life=0
+ let before=null,gait=0,going=0,rest=0,quiet=0,still='',life=0
  const idle=(p,dt,works)=>{
   const key=p.body.map(x=>x.toFixed(3)).join()+p.hands[0].at[1].toFixed(3)+p.hands[1].at[1].toFixed(3);quiet=key!==still||works||p.lie>.02||p.job.on||p.hands.some(h=>h.kind)?0:quiet+dt;still=key
   const to=quiet>1.4?1:0;if(to&&rest===0)turned=null;rest=clamp(rest+(to?dt/1.3:-dt/.45),0,1);life+=dt;return rest>0}
@@ -121,7 +121,10 @@ export function createMechanic({scene,room,tools,places,quality,on}){
   // The mechanic up to now. `own`: seen through the mechanic's own eyes, so that only the arms are there.
   frame(dt,own,shown=true,near=false,works=false,eye=null){film.near=near;
    const moved=film.step(dt);let p=film.now;const rests=p&&!own&&shown&&idle(p,Math.min(dt,.1),works);if(rests){turned??=eye?(()=>{const to=Math.atan2(eye.x-p.body[0],eye.z-p.body[1]),d=near_(p.body[2],to);return p.body[2]+clamp(d,-1.1,1.1)})():p.body[2];p=resting(p,rest,life,turned)}if(p&&shown)p=steady(p,Math.min(dt,.1));this.seen=p;group.visible=shown;arms.right.root.visible=arms.left.root.visible=shown&&!!p;figure.root.visible=shown&&!!p;figure.head.visible=!own;plug.visible=own&&shown&&!!p;if(!p||!shown)return moved
-   const v=before?Math.hypot(p.body[0]-before[0],p.body[1]-before[1])/Math.max(dt,.004)/film.speed:0;before=[p.body[0],p.body[1]];going+=(clamp(v/.6,0,1)-going)*Math.min(1,dt*9*film.speed);figure.going=going
+   const v=before?Math.hypot(p.body[0]-before[0],p.body[1]-before[1])/Math.max(dt,.004)/film.speed:0;
+   // In a hurry the legs would flicker: they walk at a pace that the eye can follow, however far each step takes him.
+   if(film.hurry){const o=gait;gait+=Math.min(1.7,v*film.speed)*Math.min(dt,.1);p={...p,body:[...p.body.slice(0,5),gait]};if(Math.floor(gait/.68)!==Math.floor(o/.68))noise?.shop?.step({mass:82,speed:.4,on:'floor',at:[p.body[0],0,p.body[1]]})}else gait=p.body[5]
+   before=[p.body[0],p.body[1]];going+=(clamp(v/.6,0,1)-going)*Math.min(1,dt*9*film.speed);figure.going=going
    if(rests&&rest===1&&!moved&&going<.01&&own===this.own&&++calm%3)return false      // who only breathes is drawn less often
    if(moved||rests||going>.01||own!==this.own||leans>0&&leans<1){if(p.board&&shop.moves?.creeper){const c=shop.moves.creeper.group;c.position.set(p.board[0],0,p.board[1]);c.rotation.y=p.board[2]}figure.pose({body:p.body,hands:p.hands,lie:p.lie,reach:.80,look:rest>.5&&eye?[eye.x,Math.min(eye.y,1.9),eye.z]:going>.3||!p.hands.some(h=>h.kind)?null:p.gaze});arms.show(p.hands,figure.shoulders);if(own&&figure.joints)plug.position.fromArray(figure.joints.J.neck);this.own=own;return moved||rests}return moved},
   // The eyes of the mechanic, and what they look at.

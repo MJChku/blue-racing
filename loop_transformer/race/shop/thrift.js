@@ -37,7 +37,7 @@ export function createThrift({car,parts,shell,batches,screws,inst,shanks,camera,
  // ---------- is a part still what was measured? The mark of its shape and place, see thin.js, against that of the table: for a part as it is now, and for a screw as the
  // catalogue has it. Where they differ, the part neither covers nor is left out, and test_shop.py says that the table has to be made again.
  const clear=m=>m.look.transparent||m.material.alphaTest>0,mm=x=>Math.round(x*1e4)/10,mark=p=>{if(p.printed!==p.mesh){p.printed=p.mesh;p.stamp=print(p.mesh.map((g,i)=>({P:g.attributes.position.array,I:g.index?.array,clear:clear(p.inst[i][0]),both:p.inst[i][0].material.side===T.DoubleSide})))}return [...p.stamp,...[...p.rest.toArray(),...p.turn.toArray(),...(p.home?.[0]||p.rest).toArray()].map(mm)]}
- const same=p=>{const w=table?.prints[p.id||''];if(!w)return false;const key=[...p.rest.toArray(),...p.turn.toArray()].join();if(p.printed!==p.mesh||p.checked!==key){p.fits=alike(w,mark(p),true);p.checked=key}return p.fits}
+ const same=p=>{const w=table?.prints[p.id||''];if(!w)return false;const a=p.rest,q=p.turn,k=p.checked;if(p.printed!==p.mesh||!k||k[0]!==a.x||k[1]!==a.y||k[2]!==a.z||k[3]!==q.x||k[4]!==q.y||k[5]!==q.z||k[6]!==q.w){p.fits=alike(w,mark(p),true);p.checked=[a.x,a.y,a.z,q.x,q.y,q.z,q.w]}return p.fits}
  for(const f of screws.values()){const w=table?.heads[f.id],n=[...f.home[0].toArray(),f.flats,f.len].map(mm);if(!w||w.some((x,i)=>Math.abs(x-n[i])>1))f.behind=[]}
  // ---------- coarser shapes, made by a worker
  const made=new WeakMap(),plainest=new WeakMap(),asked=new Set();let waiting=0,tell;t.ready=new Promise(r=>tell=r)
@@ -68,15 +68,15 @@ export function createThrift({car,parts,shell,batches,screws,inst,shanks,camera,
  for(const o of lying){o.castShadow=true;o.receiveShadow=false;o.loose=0;o.onBeforeRender=()=>{o.count=0};o.onBeforeShadow=()=>{o.count=o.loose}}
  const put=(o,from,i,colour)=>{const A=o.instanceMatrix.array,B=from.instanceMatrix.array,n=o.count++*16;for(let k=0;k<16;k++)A[n+k]=B[i*16+k];if(colour&&from.instanceColor){const a=o.instanceColor.array,b=from.instanceColor.array;for(let k=0;k<3;k++)a[(o.count-1)*3+k]=b[i*3+k]}}
  // ---------- before each picture. Low counts in the points of the page, so a sharp screen costs no more there.
- const eye=V(),c=V(),box=new T.Box3(),m4=new T.Matrix4(),frustum=new T.Frustum(),ball=new T.Sphere();let bounds=null
+ const eye=V(),c=V(),box=new T.Box3(),m4=new T.Matrix4(),frustum=new T.Frustum(),ball=new T.Sphere();let bounds=null,covers=0      // covers: counts how often a part began or ceased to be a cover
  t.on=t.coarse=t.hide=t.dim=true                                // for comparison: draw everything, everything finely, or also what is hidden
  t.update=shadow=>{
   const {explode,xray,windy,selected,screw,bare,visible}=state();car.updateMatrixWorld();camera.updateMatrixWorld()
   if(!bounds){bounds=new T.Box3();for(const p of all)bounds.union(box.copy(p.box).translate(p.rest))}
   frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(car.matrixWorld));eye.setFromMatrixPosition(camera.matrixWorld);car.worldToLocal(eye)
   const inside=bounds.containsPoint(eye)||!t.on,pixel=2*Math.tan(camera.fov*Math.PI/360)/(low?(renderer.domElement.clientHeight||renderer.domElement.height)/2.6:renderer.domElement.height),still=explode===0
-  for(const p of all)p.solid=still&&p.on&&!p.kit&&!(p.move<1)&&p!==bare&&!(xray&&p.panel)&&visible(p)&&!/^(broken|burst|cracked)$/.test(p.damage?.kind)&&same(p)
-  const closed=l=>{for(const c of l)if(!c.solid)return false;return true},shut=o=>{for(const l of o.behind)if(closed(l))return true;return false}
+  for(const p of all){const was=p.solid;p.solid=still&&p.on&&!p.kit&&!(p.move<1)&&p!==bare&&!(xray&&p.panel)&&visible(p)&&!/^(broken|burst|cracked)$/.test(p.damage?.kind)&&same(p);if(p.solid!==was)covers++}
+  const closed=l=>{for(const c of l)if(!c.solid)return false;return true},shut=o=>{if(o.lidAt!==covers){o.lidAt=covers;o.lid=o.behind.some(closed)}return o.lid}
   for(const p of all){p.veiled=t.hide&&p.behind.length>0&&p.solid&&shut(p);p.box.getCenter(c).applyQuaternion(p.q).add(p.at);ball.center.copy(c);ball.radius=p.radius*1.02+(windy?.2:.002);p.seen=!(p.veiled&&!inside&&p!==selected)&&frustum.intersectsSphere(ball)
    const px=Math.max(.02,c.distanceTo(eye)-p.radius)*pixel*(p.peep<.004&&p.solid&&!inside?2.5:1)*(p.panel?low?.8:.2:1);const l=p.panel?SKIN:TOL;p.level=0;if(t.on&&t.coarse)while(p.level<l.length&&px>l[p.level])p.level++}
   for(const b of batches.values()){const m=b.mesh;if(!m.thrifty){m.thrifty=true;const old=m.onBeforeRender;m.onBeforeRender=function(r,scene,cam,g,mat){if(m.sortObjects||(!scene&&!t.on))return old.call(this,r,scene,cam,g,mat);const I=m._instanceInfo,l=b.list??=[];l.length=0
