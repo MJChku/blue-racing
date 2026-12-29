@@ -10,9 +10,9 @@ KEYS=('gear','shift','due','push','steering','v','brake','gas')
 def drive(seconds,hand=None,setup=lambda a:None):
     """States of a car alone on the course, one per tick. `hand(t)` is the gear a person asks for."""
     with tempfile.TemporaryDirectory() as tmp:
-        random.seed(4);room=Room(True,Journal(Path(tmp)/'t.db'),'Dry',alone=True);room.seed='4';a=room.join('Test',secret(),False);room.log=lambda *_:None;room.laps=1;setup(a);room.place(a);room.run='racing';out=[];decide=room.decide
-        if hand:room.decide=lambda a:(decide(a),setattr(a.driver,'gear',hand(room.t)))[0]
+        random.seed(4);room=Room(True,Journal(Path(tmp)/'t.db'),'Dry',alone=True);room.seed='4';a=room.join('Test',secret(),False);room.log=lambda *_:None;room.laps=1;setup(a);room.place(a);room.run='racing';out=[]
         while room.t<seconds:
+            if hand:a.direct=None;a.direct=room.decide(a);a.driver.gear=hand(room.t)
             room.step();t=a.telemetry();out.append(dict(clock=room.t,raw=[float(a.raw['velocity'][2]),float(a.raw['acceleration'][2])],**{k:t[k] for k in KEYS}))
         return out
 def changes(states):return [(a,b) for a,b in zip(states,states[1:]) if a['gear']!=b['gear']]

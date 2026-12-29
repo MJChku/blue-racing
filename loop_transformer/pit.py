@@ -50,40 +50,6 @@ LANE=0.
 def station(slot):return BOX+14.*(slot-2)
 def distance(s,box=BOX):return (box-s)%LENGTH
 
-def dock(room,a):
-    """Follow a low-speed bay entry or exit with a bicycle lookahead, in track coordinates."""
-    leaving=a.exit_station is not None
-    box=a.exit_station if leaving else a.stop['station']
-    offset=a.s-box
-    def path(x):
-        t=max(0.,min(1.,(x+13)/12 if not leaving else 1-x/10))
-        return LANE+(SIDE-LANE)*t*t*(3-2*t)
-    sight=max(3.,min(6.,3.+a.v*.32))
-    target=path(offset+sight)
-    # Change lanes in front of a parked car only when our swept path clears it.
-    speed=7. if offset < -23 else 5.
-    if not leaving:speed=min(speed,max(0.,(-offset-.1)*.95))
-    for b in room.cars:
-        if b is a or b.gone:continue
-        gap=(b.s-a.s+LENGTH/2)%LENGTH-LENGTH/2
-        if 0<gap<30 and min(abs(b.y-path(offset+gap)),abs(b.y-a.y) if gap<6 else 99)<2.5:
-            speed=min(speed,max(0.,b.v+(gap-7.)*.65))
-            if gap<5.5:speed=0.
-        if leaving and offset<6 and -max(7.,2*b.v)<gap<=0 and b.v>a.v+.8 and abs(b.y-LANE)<2.6:
-            speed=0.
-        # A car that still stands in its box lets everyone beside it in the lane go first.
-        if leaving and offset<1.5 and (-5.<gap<6.5 or -9.<gap<=0 and b.v>.3) and abs(b.y-LANE)<2.:speed=0.
-    heading=a.yaw+a.beta
-    curvature=bend[index(a.s+sight)]+2*((target-a.y)*math.cos(heading)-sight*math.sin(heading))/(sight*sight)
-    wheel=max(-.65,min(.65,math.atan(2.8*curvature)))
-    gas,brake=a.driver.pedals(a,speed,index(a.s))
-    # Nobody races past the others while they come in, are worked on or pull out of their boxes.
-    if leaving and offset>15 and not any(b is not a and not b.gone and (b.stop and
-            b.stop['state']!='called' or b.exit_station is not None) and -5<(b.s-a.s+LENGTH/2)%LENGTH-LENGTH/2<55 for b in room.cars):
-        a.exit_station=None;a.swing=a.y-line[index(a.s)]
-    a.driver.gear=0
-    return wheel,gas,brake
-
 def torn(car):
     """Fitted or lost parts that need work: damaged, or with a lost, broken or loose screw."""
     from assembly import SCREWS,PARTS

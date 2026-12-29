@@ -19,6 +19,7 @@ void world_assign(World *to,const World *from);
 /* car_add returns a stable id, -1 invalid spec, -2 incompatible link lengths. */
 int car_add(World*,const double *spec,double s,double y,double speed);
 void car_respec(World*,int car,const double *spec);
+void* car_prepare(World*,int car); /* 0 or a thing for the next two; car_prepared_spec may run on any thread while the world goes on */ int car_prepared_spec(void*,const double *spec); int car_prepared(World*,int car,void*); void car_prepared_free(void*);
 int car_adjust(World*,int car,const double *spec); /* what loose screws change on the move: same motion, 0 when taken */
 /* Replacement bits: tyres 0..3, discs 4..7, pads 8..11, rims 12..15. FL FR RL RR within each group.
    Zero uses spec differences. Returns 0, -1 invalid arguments, -2 incompatible geometry. */

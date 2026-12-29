@@ -60,7 +60,8 @@ struct Cloud {
   n[0]=int((hi.x-lo.x)/cell)+1;n[1]=int((hi.y-lo.y)/cell)+1;n[2]=int((hi.z-lo.z)/cell)+1;const std::size_t cells=std::size_t(n[0])*n[1]*n[2];head.assign(cells+1,0);
   // The points cell after cell, in rows of numbers: those of cell c are head[c] to head[c+1], and cells above each other follow each other.
   std::vector<int> in(p.size()),next;for(std::size_t i=0;i<p.size();i++){in[i]=at(int((p[i].x-lo.x)/cell),int((p[i].y-lo.y)/cell),int((p[i].z-lo.z)/cell));head[in[i]+1]++;}
-  for(std::size_t c=0;c<cells;c++)head[c+1]+=head[c];next=head;x.resize(p.size());y=z=x;for(std::size_t i=0;i<p.size();i++){const int k=next[in[i]]++;x[k]=p[i].x;y[k]=p[i].y;z[k]=p[i].z;}
+  for(std::size_t c=0;c<cells;c++)head[c+1]+=head[c];
+  next=head;x.resize(p.size());y=z=x;for(std::size_t i=0;i<p.size();i++){const int k=next[in[i]]++;x[k]=p[i].x;y[k]=p[i].y;z[k]=p[i].z;}
   // Two passes over the grid pass the distance on from cell to cell (chamfer distance 1, 1.41, 1.73).
   std::vector<float> d(cells);for(std::size_t i=0;i<d.size();i++)d[i]=head[i+1]>head[i]?0.f:1e6f;
   for(int s:{1,-1})for(int x=s>0?0:n[0]-1;x>=0&&x<n[0];x+=s)for(int y=s>0?0:n[1]-1;y>=0&&y<n[1];y+=s)for(int z=s>0?0:n[2]-1;z>=0&&z<n[2];z+=s){float& b=d[at(x,y,z)];

@@ -3,10 +3,11 @@
 `Log` watches one car tick by tick. testdrive.py reads it after a lap by the built-in driver, human.py after a person has driven.
 """
 import math
+from types import SimpleNamespace
+from native import Handle,lib,load
 from assembly import CORNERS,PARTS
 from sight import covered
 from circuit import LENGTH,section
-from hearing import Ears
 PLACES=dict(zip(CORNERS,('front left','front right','rear left','rear right')))
 SPLITS=5                                      # parts of the lap that are timed separately
 def clock(t):return f'{int(t//60)}:{t%60:04.1f}'
@@ -15,46 +16,28 @@ def balance(rows):
     return round(math.degrees(sum(f-r for f,r in rows)/len(rows)),2) if len(rows)>40 else None
 
 class Log:
-    def __init__(self,a,s0=None):
-        self.begin=a.assembly.save();self.start=a.s;self.s0=a.s if s0 is None else s0;self.fuel=float(a.fuel);self.life=[a.assembly.worn['tyre.'+c] for c in CORNERS]
-        self.times=[];self.splits=[];self.last=self.mark=self.top=self.slide=0.;self.off=[];self.peak=dict(disc=[0.]*4,tyre=[-99.]*4,coolant=0.,oil=0.);self.low=[999.]*4
-        self.slow,self.fast=[],[];self.blows=self.locked=self.spun=self.full=self.bumps=self.n=self.slides=self.spins=0;self.touched=[];self.where='';self.sliding=self.round_=False;self.ears=Ears()
+    """One car, tick by tick. The writing is in C++ (game/room/diary.cpp); here it is read."""
+    def __init__(self,a,s0=None,ratio=0.,length=0.,newest=0):
+        self.begin=a.assembly.save();self.start=a.s;self.s0=a.s if s0 is None else s0;self.fuel=float(a.fuel);self.life=[a.assembly.worn['tyre.'+c] for c in CORNERS];self.off=[]
+        self._d=Handle(lib.diary_new(self.start,self.s0,ratio,length,newest),lib.diary_free)
+    laps=property(lambda self:lib.diary_laps(self._d))
+    def heard(self):return load(lib.diary_heard(self._d))      # of loose things, as words
+    def data(self):return SimpleNamespace(**load(lib.diary_data(self._d)))
     def step(self,a,t):
         """After a tick of the room, whose clock now shows t."""
-        self.n+=1;done=a.s-self.s0;self.top=max(self.top,a.v);temps,discs=a.temps,a.many('disc_temp');peak=self.peak
-        peak['disc']=[max(x) for x in zip(peak['disc'],discs)];peak['tyre']=[max(x) for x in zip(peak['tyre'],temps)]
-        if done>LENGTH/3:self.low=[min(x) for x in zip(self.low,temps)]
-        peak['coolant']=max(peak['coolant'],a.one('coolant_temp'));peak['oil']=max(peak['oil'],a.one('oil_temp'))
-        self.bend=None
-        if abs(a.ay)>6 and a.v>12:
-            f,r=(sum(map(abs,x))/2 for x in (a.angles[:2],a.angles[2:]));self.bend=(f,r);(self.slow if a.v<36 else self.fast).append(self.bend)
-        self.lock=a.brake>.2 and min(a.slips)<-.2
-        self.locked+=self.lock;self.spun+=a.gas>.2 and max(a.slips[2:])>.2;self.full+=a.gas>.94;self.bumps+=max(a.many('stop_load'))>1500
-        left,_,ahead=a.many('velocity');angle=self.angle=abs(math.degrees(math.atan2(left,ahead))) if math.hypot(left,ahead)>5 else 0.      # between where the car points and where it goes
-        if angle>self.slide:self.slide,self.where=angle,section(a.s)
-        if angle>8 and not self.sliding:self.slides+=1;self.sliding=True
-        if angle<4:self.sliding=self.round_=False
-        if angle>90 and not self.round_:self.spins+=1;self.round_=True
-        now=len(a.impacts)+len(a.bumps)
-        road=all(x.get('under') for x in a.impacts) and all(x['other']==-2 for x in a.bumps.values())      # so far only the road under the car
-        if now>self.blows and (not self.touched or self.touched[-1][0]!=section(a.s)):self.touched.append((section(a.s),round(a.v*3.6),road))
-        self.blows=now
-        self.events(a);self.ears.step(a,t)
-        if done>=(len(self.splits)+1)*LENGTH/SPLITS:self.splits.append(round(t-self.mark,2));self.mark=t
-        if done>=(len(self.times)+1)*LENGTH:self.times.append(round(t-self.last,2));self.last=t
+        lib.diary_step(self._d,a._c,t);self.events(a)
     def events(self,a):
         for e in a.events:
             if e.startswith(('Off','Hit','Heavy','Lost','Car f','Engine f')):self.off.append(f'{section(a.s)}: {e}')
         a.events.clear()
-    def result(self,a,t,used,**about):
+    def result(self,a,t,used,splits=None,s0=None,**about):
         """The figures of the whole drive, once the assembly has heard of it. `used` is the fuel in litres."""
-        after=a.assembly;n=max(1,self.n);km=(a.s-self.start)/1000;share=lambda x:round(x*t/n,1);begin=self.begin
-        names=[section(self.s0+k*LENGTH/SPLITS+30) for k in range(SPLITS+1)]
-        return dict(distance_km=round(km,2),**about,tyres=a.fitted['tyres'],top_speed_kmh=round(self.top*3.6,1),
-            splits=[dict(part=f'{names[k]} to {names[k+1]}',seconds=x) for k,x in enumerate(self.splits[:SPLITS])],
-            balance_slow=balance(self.slow),balance_fast=balance(self.fast),full_throttle=round(self.full/n,3),wheels_locked_s=share(self.locked),wheelspin_s=share(self.spun),bump_stops_s=share(self.bumps),
-            largest_slide=round(self.slide,1),slide_at=self.where,slides=self.slides,spins=self.spins,
-            tyre_temp_max=[round(x) for x in self.peak['tyre']],tyre_temp_min=[round(x) for x in self.low] if km>LENGTH/3000 else None,disc_temp_max=[round(x) for x in self.peak['disc']],coolant_max=round(self.peak['coolant']),oil_max=round(self.peak['oil']),
-            tyre_wear=[round(after.worn['tyre.'+c]-w,4) for c,w in zip(CORNERS,self.life)],fuel_used_l=round(used,1),events=self.off[:12],touched=[dict(place=p,kmh=v,road=r) for p,v,r in self.touched[:12]],
-            heard=self.ears.words(),
+        d=self.data();after=a.assembly;n=max(1,d.n);km=(a.s-self.start)/1000;share=lambda x:round(x*t/n,1);begin=self.begin
+        names=[section((d.s0 if s0 is None else s0)+k*LENGTH/SPLITS+30) for k in range(SPLITS+1)]
+        return dict(distance_km=round(km,2),**about,tyres=a.fitted['tyres'],top_speed_kmh=round(d.top*3.6,1),
+            splits=[dict(part=f'{names[k]} to {names[k+1]}',seconds=x) for k,x in enumerate((splits or d.splits)[:SPLITS])],
+            balance_slow=balance(d.slow),balance_fast=balance(d.fast),full_throttle=round(d.full/n,3),wheels_locked_s=share(d.locked),wheelspin_s=share(d.spun),bump_stops_s=share(d.bumps),
+            largest_slide=round(d.slide,1),slide_at=d.where,slides=d.slides,spins=d.spins,
+            tyre_temp_max=[round(x) for x in d.tyre],tyre_temp_min=[round(x) for x in d.low] if km>LENGTH/3000 else None,disc_temp_max=[round(x) for x in d.disc],coolant_max=round(d.coolant),oil_max=round(d.oil),
+            tyre_wear=[round(after.worn['tyre.'+c]-w,4) for c,w in zip(CORNERS,self.life)],fuel_used_l=round(used,1),events=self.off[:12],touched=[dict(place=p,kmh=round(v),road=r) for p,v,r in d.touched[:12]],heard=self.heard(),
             damaged=[PARTS[i]['name'] for i,h in after.harm.items() if i not in begin.get('harm',{}) and not covered(after,i)][:20])

@@ -15,7 +15,7 @@ def main(which=''):
         tmp=Path(tmp);http=server(tmp);port=free()
         net=http.network=lan.Network(http,port=port,home=tmp/'network',find=lambda:['127.0.0.1'],name=lambda:'anna.local');s=net.request(dict(op='on'))
         air=subprocess.Popen([sys.executable,str(HERE/'wifi.py'),str(port),str(port)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True);air.stdout.readline();got={};heard={}
-        from human import Pilot
+        from racing import Pilot
         hear=Pilot.hear
         def listen(self,d,now):
             old=heard.get(id(self));heard[id(self)]=now

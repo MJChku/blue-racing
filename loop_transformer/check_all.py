@@ -84,7 +84,7 @@ def checks(long, memory):
     yield 'play on this network', 1, 1, ['test_lan.py']
     yield 'a drive that was left', 1, 1, ['test_left.py']
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
-    for file in ('test_assembly','test_internals','test_careless','test_hearing','test_bench','test_wear','test_shells','test_garage_agent','test_mechanic','test_jobs','test_human','test_damage','test_private_weights','test_seams','test_saved','test_shift'):
+    for file in ('test_assembly','test_internals','test_careless','test_hearing','test_bench','test_wear','test_ageing','test_lost_parts','test_book','test_car_parts','test_shells','test_garage_agent','test_mechanic','test_jobs','test_human','test_damage','test_private_weights','test_seams','test_saved','test_shift'):
         yield file, 1, 1, [file+'.py']
     yield 'moving parts', 3, 3, ['test_moving.py']
     yield 'explanations and experiments', 1, 2, ['test_learn.py']
@@ -140,11 +140,12 @@ def run(name, args, folder, env):
             cwd.mkdir()
             for source in GAME.glob('*.py'):
                 shutil.copyfile(source,cwd/source.name)
-            for group in ('parts','race','engine','physics'):
-                (cwd/group).symlink_to(GAME/group,target_is_directory=True)
+            for group in ('parts','race','engine','physics','game','.cache/native'):
+                (cwd/group).parent.mkdir(exist_ok=True);(cwd/group).symlink_to(GAME/group,target_is_directory=True)
+            shutil.copyfile(GAME/'Makefile',cwd/'Makefile')
             seed=Path(env['RACE_CHECK_TRIALS'])
             if seed.is_dir():
-                shutil.copytree(seed,cwd/'.cache/drivers')
+                shutil.copytree(seed/'drivers',cwd/'.cache/drivers')
             if args[0]=='check_all.py':
                 benches=cwd.parent/'loop_benchmark'
                 benches.mkdir()
@@ -176,12 +177,12 @@ def main():
             env.pop(key,None)
         # These are game tests. Private journals and garages live only in the fixtures.
         # Build once before independent snapshots copy the fingerprinted library.
-        if not run('native library',['-c','import engine'],folder,env):return 1
+        if not run('native library',['-c','import native'],folder,env):return 1
         # Share the six measured dry calibrations. Each check can subsequently
         # train in rain or change a build without altering any sibling's inputs.
         seed=GAME/'engine/.cache/engine/check-dry-trials'
         env['RACE_CHECK_TRIALS']=str(seed)
-        calibrate="import arena,os; from pathlib import Path; arena.driving._KEEP=Path(os.environ['RACE_CHECK_TRIALS']); " \
+        calibrate="import arena,os; from pathlib import Path; arena.native.open_(Path(os.environ['RACE_CHECK_TRIALS'])); " \
                   "arena.learnt(arena.Assembly()); [arena.learnt(arena.tuned(n)) for n in arena.RIVALS]"
         if not run('dry driver trials',['-c',calibrate],folder,env):return 1
         pending=list(checks(options.long,options.memory))

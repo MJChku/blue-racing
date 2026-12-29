@@ -2,9 +2,9 @@
 import math,random,sys,tempfile,unittest
 from pathlib import Path
 import numpy as np
-import arena,driver
+import arena,driver,native
 from arena import Assembly,Car,Room,HALF,LENGTH,index,spot
-from driver import Driver,HUMAN,_Trial,_keep,learn,ring
+from driver import BODY,Driver,Trial,ask,hand,keep,learn,ring
 from engine import SPEC,pack
 
 def build(aids=True,rearward=0):
@@ -17,8 +17,8 @@ def build(aids=True,rearward=0):
 
 def hands_still(kind,radius,aids,rearward=0,share=.96,foot=.35):
     """Hold a bend at this share of the grip, then make the mistake and leave the hands where they are. The most the car turns away from its course, in degrees."""
-    spec,joints,skill=build(aids,rearward);v=share*math.sqrt(10.4*radius);t=_Trial(spec,joints,ring(radius),v);gear=Driver(skill).hand(t,v);most=0.
-    while t.t<2.5:held=_keep(t,1/radius,skill);t.go(held,.35 if t.v<v else .1,0,gear)
+    spec,joints,skill=build(aids,rearward);v=share*math.sqrt(10.4*radius);t=Trial(spec,joints,ring(radius),v);gear=hand(Driver(skill),t,v);most=0.
+    while t.t<2.5:held=keep(t,1/radius,skill);t.go(held,.35 if t.v<v else .1,0,gear)
     while t.t<12 and t.speed>3:
         t.go(*dict(throttle=(held,1.,0.),brake=(held,0.,foot))[kind],gear);most=max(most,math.degrees(abs(math.atan2(t.side,t.ahead))) if t.speed>3 else 0.)
     return most
@@ -48,9 +48,9 @@ class Spins(unittest.TestCase):
         """Steady circle of 100 m at 0.9 g: with more of the load transfer in front the front tyres need more slip against the rear ones."""
         def slip(front,rear):
             a=Assembly();a.set.update(map_tc=0,map_esc=0);s=a.spec();s['arb_rate']=[s['arb_rate'][0]*front,s['arb_rate'][1]*rear];spec=pack(s);joints={spot(k):x for k,x in a.installed_joints().items()};skill=build(False)[2]
-            v=math.sqrt(900.);t=_Trial(spec,joints,ring(100.),v);gear=Driver(skill).hand(t,v);gas=.2;seen=[]
+            v=math.sqrt(900.);t=Trial(spec,joints,ring(100.),v);gear=hand(Driver(skill),t,v);gas=.2;seen=[]
             while t.t<6:
-                gas+=.005*(v-t.v);t.go(_keep(t,.01,skill),driver.clip(gas+.12*(v-t.v),0,1),0,gear)
+                gas+=.005*(v-t.v);t.go(keep(t,.01,skill),driver.clip(gas+.12*(v-t.v),0,1),0,gear)
                 if t.t>4.5:seen.append((abs(t.angles[0]+t.angles[1])-abs(t.angles[2]+t.angles[3]))/2)
             return math.degrees(np.mean(seen))
         soft,middle,stiff=slip(.25,3.),slip(1.,1.),slip(3.,.25);self.assertGreater(middle,soft+.04);self.assertGreater(stiff,middle+.04)
@@ -64,12 +64,12 @@ class Spins(unittest.TestCase):
         """A sudden slide reaches the hands after the reaction time, and not before."""
         class Seat:v=speed=ahead=40.;s=2600.;y=yaw=side=rate=ay=ax=beta=0.;slips=angles=(0.,)*4;stress=20.;gear=5
         d=Driver(build()[2]);seat=Seat()
-        for _ in range(30):d.look(seat)
+        for _ in range(30):ask(d,'look',seat)
         seat.beta=.2;seat.yaw=-.2;late=0
-        while abs(d.look(seat).beta)<.1:late+=1
-        self.assertAlmostEqual(late*d.step,d.delay(seat),delta=d.step);self.assertGreaterEqual(late*d.step,.1)
-        seat.stress=100.;self.assertGreater(d.delay(seat),late*d.step-.5*d.step)
-        d.talent=.85;self.assertGreater(d.delay(seat),HUMAN['react'])
+        while abs(ask(d,'look',seat)[0])<.1:late+=1
+        self.assertAlmostEqual(late*d.step,ask(d,'delay',seat),delta=d.step);self.assertGreaterEqual(late*d.step,.1)
+        seat.stress=100.;self.assertGreater(ask(d,'delay',seat),late*d.step-.5*d.step)
+        d.talent=.85;self.assertGreater(ask(d,'delay',seat),BODY['react'])
     def test_driver_misses_lost_downforce(self):
         """In fast bends the car slides further than it used to for the same force: the driver gets careful, then plans with less grip at speed. Slow bends, rain and another car's air tell nothing."""
         class Seat:v=55.;s=2600.;y=beta=brake=0.;wake=False;towed=lambda c:c.wake
@@ -82,7 +82,7 @@ class Spins(unittest.TestCase):
                     a=0.
                     while a<.999 and 3*a-3*a*a+a**3<use/hold:a+=.002
                     x+=[a*limit]*2
-                seat.angles=x;new+=d.compare(seat,.05)
+                seat.angles=x;new+=ask(d,'compare',seat,.05)
             return new
         for front,rear,told in((1.,1.,False),(.99,.985,False),(.90,1.,True),(1.03,.93,True)):
             with self.subTest(front=front,rear=rear):
@@ -91,14 +91,14 @@ class Spins(unittest.TestCase):
         for change in(dict(v=30.),dict(wake=True)):
             with self.subTest(**change):
                 d=Driver(build()[2]);seat=Seat();drive(d,seat);seat.__dict__.update(change);self.assertEqual(drive(d,seat,.9,.9,40.),0)
-        d=Driver(build()[2]);seat=Seat();drive(d,seat);d.film=[1];self.assertEqual(drive(d,seat,.9,.9,40.),0)
+        d=Driver(build()[2]);seat=Seat();drive(d,seat);native.ask(d._at,op='film');self.assertEqual(drive(d,seat,.9,.9,40.),0)
     def test_hands_and_feet_take_time(self):
         """No jump of the wheel or the pedals in a whole stretch of attack."""
-        room,c=alone(2600.,40.);most=math.radians(HUMAN['hands'])/HUMAN['rack']*arena.TICK;last=None
+        room,c=alone(2600.,40.);most=math.radians(BODY['hands'])/BODY['rack']*arena.TICK;last=None
         while room.t<50:
             room.step();now=(c.driver.wheel,c.gas,c.brake)
             if last:
-                self.assertLessEqual(abs(now[0]-last[0]),most+1e-9);self.assertLessEqual(max(now[1]-last[1],now[2]-last[2]),max(HUMAN['down'])*arena.TICK+1e-9)
+                self.assertLessEqual(abs(now[0]-last[0]),most+1e-9);self.assertLessEqual(max(now[1]-last[1],now[2]-last[2]),BODY['press']*arena.TICK+1e-9)
             last=now
     def test_after_a_spin(self):
         """Turned round on the narrow road, in both directions: hard on the brake, stand, turn, drive on, and tell the pit wall."""
@@ -120,7 +120,7 @@ class Spins(unittest.TestCase):
             n=0
             for seed in(117,152,176,303,324):
                 random.seed(seed);room,c=alone(18800.,24.);spec=c.spec.copy();spec[SPEC['tc_on']]=0.;room.world.car_respec(c.car,spec);press=room.world.car_clutch
-                if not foot:room.world.car_clutch=lambda *_:None
+                c.driver.forgetful=not foot
                 for n_ in range(400):
                     room.world.car_input(c.car,((.2 if n_<12 else -.24),1. if n_<60 else 0.,0. if n_<60 else 1.,2.));press(c.car,float(foot and c.turned>1.1));room.world.world_step(arena.TICK);c.refresh(room.world);room.slide(c)
                     if c.turned>1.8:break
@@ -145,8 +145,9 @@ class Spins(unittest.TestCase):
     def test_only_the_jolt_ends_a_drive(self):
         """Along the rail at 300 km/h: the body feels a hard jolt once, however many small pushes the rail gives after it. Hard braking alone is none."""
         def most(s,v,controls,seconds):
-            room,a=alone(s,v);steer=room.decide;room.decide=lambda c,ghost=False:controls or (steer(c)[0],0.,1.);room.back_out=lambda c,dt:None;top=0.
-            for _ in range(round(seconds/arena.TICK)):room.step();top=max(top,a.knock)
+            room,a=alone(s,v);top=0.
+            for _ in range(round(seconds/arena.TICK)):
+                a.direct=None;a.direct=controls or (room.decide(a)[0],0.,1.);room.step();top=max(top,a.knock)
             return top
         rail=most(2000.,85.,(-.5,0.,0.),4.);self.assertGreater(rail,arena.HURT);self.assertLess(rail,32.)
         self.assertLess(most(17200.,60.,None,1.5),5.)
@@ -165,6 +166,16 @@ class Spins(unittest.TestCase):
                 i=index(c.s)
                 if c.v>15 and c.turned<.3:worst=max(worst,abs(arena.LINE[i]+c.swing)+.95-arena.HALF[i])
         self.assertLess(worst,.5)
+    def test_a_wet_race_does_not_depend_on_earlier_ones(self):
+        """The first race of a car in the rain, when nobody has tried it yet, goes like the second one, to the last bit."""
+        import subprocess,sys;tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        race="""if 1:
+            import sys,random,arena;from pathlib import Path
+            arena.native.open_(Path(sys.argv[1])/'cars');random.seed(4);room=arena.Room(True,arena.Journal(Path(sys.argv[1])/'race.db'),'Rain');room.join('Player',arena.secret(),False);room.start()
+            while room.t<8:room.step()
+            print([(c.s,c.y,c.v) for c in room.cars])"""
+        go=lambda:subprocess.run([sys.executable,'-B','-c',race,tmp.name],cwd=Path(__file__).parent,capture_output=True,text=True,check=True).stdout.splitlines()[-1]
+        first=go();self.assertTrue(any((Path(tmp.name)/'cars').rglob('*.json')));self.assertEqual(first,go())
     def test_no_traction_control(self):
         """The drift build has no traction control. Its driver gets away from a normal dry start all the same."""
         room=Room(True,None);room.log=lambda *_:None

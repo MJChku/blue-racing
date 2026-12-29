@@ -512,6 +512,10 @@ The turbine inlet flange sees exhaust gauge pressure times the port area. When t
 
 A floating disc first transmits friction at its hat. Beyond breakaway, its inertia and the pad torque determine when the bolt reaches the side of its hole. The pitch radius estimate is 82 mm. This produces a delay in torque on engagement or reversal. A brake applied steadily in one direction seats the bolts. Axle roll resistance now takes up the two link clearances and mount clearance before loading the bar. Damper eye clearance shifts the seat, then the hole supports the nominal spring and damper rates. Detached eyes still remove support. The stored-energy and garage rate calculations use the same seating geometry. `audit_springs` checks a 2 ms clearance crossing, bar take-up, seated damping, hot exhaust leakage and the resulting change in shaft acceleration.
 
+#### When the engine hears of a loss
+
+What breaks gives way at once. The engine itself drops joints and loose parts, and a part that wears out changes the play and hold of its joints in the tick in which the game finds it (`car_seat`). What the car is like without the part (power, brakes, cooling, seals: everything `car_adjust` takes over) follows 0.4 s later, or up to 0.8 s when another specification is already on its way. The game works it out beside the race from a copy (`Room.work_out` in arena.py) and takes it in at a fixed tick, so a race can be repeated. The delay is there because the specification takes 40 to 240 ms while it is still worked out in Python. It is to be measured again when that part is C++: the aim is the same tick.
+
 #### Game integration and numerical cost
 
 On the 12 m road the Room completed the standard single-car Balanced lap in 491.97 s. The standard and drift configured steady circles remain distinct. The drift build held 19 ± 2° at 25 m radius and 19 ± 3° at 40 m. In an earlier two-lap six-car run against game b6f5a8e all six finished the five road-driving strategies. The Push player left the road once at Spiegelkurve. The separate Drift strategy recorded four off-track excursions.

@@ -15,9 +15,9 @@ def drive(car,mode='Balanced',weather='Dry',laps=1,counts=False):
         room=Room(True,Journal(Path(tmp)/'test.db'),weather,STANDARD);a=room.join('Test',secret(),False,assembly=Assembly(car));room.log=lambda *_:None
         if room.weather:room.weather.shoe(room.cars);a.build()
         a.mode=mode;a.study();a.driver.seed=1.;room.place(a);room.laps=laps+1;room.run='racing'
-        log=Log(a);fuel=log.fuel;times=log.times
-        while len(times)<laps and not a.wrecked and a.finish is None and room.t<1500:room.step();log.step(a,room.t)
-        used=fuel-float(a.fuel);ok=len(times)==laps
+        log=Log(a);fuel=log.fuel
+        while log.laps<laps and not a.wrecked and a.finish is None and room.t<1500:room.step();log.step(a,room.t)
+        used=fuel-float(a.fuel);times=log.data().times;ok=len(times)==laps
         a.settle(world=room.world)
     out=dict(finished=ok,laps=times,**log.result(a,room.t,used,mode=mode,weather=weather));off=log.off;km=(a.s-log.start)/1000
     out['service_due']=[d['name'] for d in a.assembly.due()][:12];best=min(times) if times else None

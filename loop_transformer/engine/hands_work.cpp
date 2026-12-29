@@ -488,7 +488,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    return v;};
   // Bent so far ahead that he would fall over his toes he needs something before the hips or under the chest to lie on.
   auto rests=[&](const Body& b){const V c=chest(b),h=hip(b);for(double q:{.25,.45,.65,.85})if(metal(c+(h-c)*q,.17,skip)<.16)return true;return false;};
-  auto consider=[&](const Body& b){if(b.lean>.65&&!rests(b))return;double go_;const double v=cost(b,cheap(b,go_),go_,least,before_me);if(v<least){least=v;best=b;}};
+  auto consider=[&](const Body& b){if(b.lean>.65&&!rests(b))return;double go_{};const double v=cost(b,cheap(b,go_),go_,least,before_me);if(v<least){least=v;best=b;}};
   if(skip>=0)whole(skip);for(const auto& [i,at]:bulk)whole(i);      // worked out before several threads ask
   consider(body);const double aside=aim>1||l[0].hand<0?0:l[0].hand?-.12:.12;       // the shoulder of the working hand before the work
   double wide=0;for(std::size_t i=0;i<aim;i++)wide=std::max(wide,std::hypot(l[i].p.x-t.x,l[i].p.z-t.z));wide=std::max(0.,wide-.18);      // hands further apart than the shoulders reach outwards too, and he has to be that much closer
@@ -501,7 +501,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    const bool open_=least>good;all.clear();soon.clear();int count_=0,first=-1;      // first: which of these is the best one so far, -1 one from before
    for(double high:{1.42,1.32,1.2,1.1,.92,.74,.60,.48})for(double lean:{.05,.22,.42,.62,.80})if((high>.65||lean>.3)&&(lean<.5||open_)&&(lean<.7||high>.95))for(int k=0;k<24;k++)for(const double* r_=radii;r_<rest_;r_++){const double r=*r_;
     Body b=body;b.lie=0;b.yaw=k*pi/12;b.high=high;b.lean=lean;const V f=ahead(b);const double up=t.y-high,r2=!sought.empty()?r:std::min(r,std::sqrt(std::max(.004,(REACH-.045)*(REACH-.045)-up*up-wide*wide)));const double by=aside+beside;b.x=t.x-f.x*(r2+lean)+f.z*by;b.z=t.z-f.z*(r2+lean)-f.x*by;
-    count_++;if(std::abs(up)>=(sought.empty()?.57:1.1))continue;double go_;const double v=cheap(b,go_);if(v<least)all.push_back({b,v,go_,count_,lean>=.5});}
+    count_++;if(std::abs(up)>=(sought.empty()?.57:1.1))continue;double go_{};const double v=cheap(b,go_);if(v<least)all.push_back({b,v,go_,count_,lean>=.5});}
    // A tie goes to the one that comes first.
    const auto limit=[&](const Try& q){return first>=0&&q.at<first?std::nextafter(least,1e10):least;};
    const auto full=[&](Try& q,double most,Scene& o){return q.b.lean>.65&&!rests(q.b)?1e9:cost(q.b,q.v,q.go_,most,o);};
@@ -525,7 +525,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
   // Under the car, on his back on the roller board.
   if(least>2&&t.y>BOARD+.05&&t.y<BOARD+REACH-.045){std::vector<Body> l_;for(int k=0;k<24;k++)for(double along:{.32,.18,.04,-.10})for(double by:{0.,.2,-.2}){Body b=body;b.lie=1;b.high=BOARD;b.lean=0;b.yaw=k*pi/12;const V f=ahead(b);b.x=t.x-f.x*along+f.z*(aside+by);b.z=t.z-f.z*along-f.x*(aside+by);l_.push_back(b);}
    std::mutex door;std::atomic<int> next{0};int first=-1;
-   crew(l_.size()/8,[&]{Scene o=before_me;for(int i;(i=next++)<int(l_.size());){double go_,most;const double v0=cheap(l_[i],go_);{const std::lock_guard<std::mutex> in(door);most=first>=0&&i<first?std::nextafter(least,1e10):least;}
+   crew(l_.size()/8,[&]{Scene o=before_me;for(int i;(i=next++)<int(l_.size());){double go_{},most;const double v0=cheap(l_[i],go_);{const std::lock_guard<std::mutex> in(door);most=first>=0&&i<first?std::nextafter(least,1e10):least;}
     const double v=cost(l_[i],v0,go_,most,o);if(v<most){const std::lock_guard<std::mutex> in(door);if(v<(first>=0&&i<first?std::nextafter(least,1e10):least)){least=v;best=l_[i];first=i;}}}});}
   if(least<1e8)return true;
   // No place to stand: would there be one if the hand let go that holds on to the car?

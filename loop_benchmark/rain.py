@@ -10,7 +10,7 @@ from weather import MEAN,PACE
 def lap(case):
     mode,kind,mm=case;random.seed(3)
     with tempfile.TemporaryDirectory() as tmp:
-        room=Room(True,Journal(Path(tmp)/'r.db'),'Rain');w=room.weather;w.rain=min(1.,mm/1.2);w.water=mm;w.step=lambda *_:None;w.kind='Test'
+        room=Room(True,Journal(Path(tmp)/'r.db'),'Rain');w=room.weather;w.rain=min(1.,mm/1.2);w.water=mm;w.still=True;w.kind='Test'
         a=room.join('Player',secret(),False);a.mode=mode
         if kind=='wet':w.kind='Rain';w.shoe([a]);w.kind='Test';room.place(a)
         a.study();room.run='racing';off=[];afloat=0

@@ -4,6 +4,7 @@ A look is a small dictionary named by a hash of its content. Cars carry only the
 know, so nothing is sent twice. race/look.js draws it.
 """
 import hashlib,json
+import native
 from assembly import ADJUST,Assembly,CORNERS,JOINTS,JOINED,PARTS
 from engine import PART_ROW
 from parts.holding import IDLE,OWNER,NAMES as HELD_NAMES
@@ -88,16 +89,12 @@ KITS=dict(
  Sora={**each(rim='magnesium',tyre='soft',caliper='four/two'),'vents':'closed','endplate.l':'small','endplate.r':'small'})
 class Look:
     """Mixin for a racing car: keeps `look` in step with its assembly and with the hits since the start."""
-    shown=('',{});seen=None;checked=-9.
-    def appearance(self):
-        burst=[float(x>.5) for x in self.raw['burst']] if getattr(self,'raw',None) else [0.]*4
-        key=(self.assembly,tuple(self.lost),tuple(burst),self.look_revision,len(self.assembly.harm),len(self.assembly.dents))
-        # Sliding along a rail adds a hit at every step, so look at most twice a second unless something came off.
-        if self.seen is None or key[:3]!=self.seen[:3] or (key!=self.seen or self.assembly.harm) and not 0<=self.clock-self.checked<.5:
-            self.seen,self.checked=key,self.clock
-            viewed=after(self.assembly,self.impacts,[NAMES[j] for j in self.lost],burst,self.bumps.values()) if self.lost or self.impacts or self.bumps or any(burst) else self.assembly
-            self.shown=look(viewed,public=True)
-            self.visible_joints=[j for j in self.lost if any(visible(viewed,part.replace('head_bolts','head'))        # a torn head shows, its bolts do not
-                                 for part,_ in JOINED.get(NAMES[j],{}))]
-            self.visible_engine=visible(viewed,'block')
-        return self.shown
+    shown=('',{})
+    def view(self):
+        """The C++ car asks for its look after damage (game/room/tell.cpp)."""
+        burst=[float(x>.5) for x in self.raw['burst']]
+        viewed=after(self.assembly,self.impacts,[NAMES[j] for j in self.lost],burst,self.bumps.values()) if self.lost or self.impacts or self.bumps or any(burst) else self.assembly
+        self.shown=look(viewed,public=True)
+        joints=[j for j in self.lost if any(visible(viewed,part.replace('head_bolts','head'))        # a torn head shows, its bolts do not
+                                                            for part,_ in JOINED.get(NAMES[j],{}))]
+        native.ok(native.lib.car_set(self._c,b'look',json.dumps(dict(name=self.shown[0],look=self.shown[1],joints=joints,engine=visible(viewed,'block'))).encode()))

@@ -8,14 +8,15 @@ from multiprocessing import Pool
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
-import driver
+import native
 from arena import Room,Journal,secret,index,LINE,ARC,SPEC
 PLACES=(9700.,1700.,4400.)        # one straight, two stretches with fast bends
+def drift(angle):native.lib.game_table(b'held_drift',native.numbers([angle]),1)
 def power(case):
     """Body slip to take over at, start of the bend, electronics on from then."""
     angle,s,help_=case;random.seed(1)
     with tempfile.TemporaryDirectory() as tmp:room=Room(True,Journal(Path(tmp)/'race.db'));a=room.join('t',secret(),False)
-    room.log=lambda *_:None;a.study();room.run='racing';room.world.car_remove(a.car);a.mode='Drift';old=driver.DRIFT;driver.DRIFT=math.radians(angle+6)
+    room.log=lambda *_:None;a.study();room.run='racing';room.world.car_remove(a.car);a.mode='Drift';drift(math.radians(angle+6))
     s0=s-110;a.car=room.world.car_add(a.spec,s0,LINE[index(s0)],min(60,a.driver.limit('Drift')[index(s0)]))
     for j,x in a.joints.items():room.world.car_joint(a.car,j,x)
     a.free=False;a.refresh(room.world);state=0;peak=at=rate=v=0.;caught=None
@@ -24,15 +25,15 @@ def power(case):
         if any(h['other']==-1 for h in a.hits) or b>1.4:break
         if state==0:
             if b>=math.radians(angle):
-                state=1;at,rate,v,start=b,abs(a.rate),a.v*3.6,room.t;a.mode='Balanced';a.free=False
-                if help_:a.switch(room.world)
+                state=1;at,rate,v,start=b,abs(a.rate),a.v*3.6,room.t;a.mode='Balanced'
+                if not help_:a.free=False                                    # otherwise the room switches the electronics on at the next step
             continue
         peak=max(peak,b)
         if b<.06 and abs(a.rate-a.v*ARC[index(a.s)])<.2:
             caught=caught or room.t-start
             if room.t-start>caught+1.5:break
         else:caught=None
-    driver.DRIFT=old
+    drift(.359)
     if not state:return None
     hit=any(h['other']==-1 for h in a.hits);what='rail' if hit else 'spun' if b>1.4 else 'saved'
     return dict(what=what,at=math.degrees(at),rate=rate,peak=math.degrees(peak),time=caught or 0.,hit=0.,speed=v,help=help_,case=case)
@@ -46,16 +47,15 @@ def slide(case):
     slick=dry.copy();slick[SPEC['tyre_mu']]*=(1.,1.,grip,grip)
     a.car=room.world.car_add(dry,s,LINE[index(s)],speed/3.6)
     for j,x in a.joints.items():room.world.car_joint(a.car,j,x)
-    a.refresh(room.world);a.mode='Slow down';plain=room.decide
+    a.refresh(room.world);a.mode='Slow down'
     def change(new):
         new=new.copy();new[SPEC['fuel']]=a.raw['fuel'];room.world.car_respec(a.car,new)
-    def decide(c,ghost=False):
-        out=plain(c,ghost)
-        return (-.7*jerk*side,.2,0.) if room.t<.3 else (jerk*side,.2,0.) if room.t<.6 else out
-    room.decide=decide;state=0;peak=at=rate=0.;caught=hit=None;spun=False
+    state=0;peak=at=rate=0.;caught=hit=None;spun=False
     while room.t<16:
         if state==0 and room.t>.5:state=1;change(slick)
         if state==1 and room.t>.5+long:state=2;change(dry);at,rate,start=abs(a.beta),abs(a.rate),room.t
+        a.direct=None
+        if room.t<.6:room.decide(a);a.direct=(-.7*jerk*side if room.t<.3 else jerk*side,.2,0.)      # the driver keeps watching while somebody jerks the wheel
         room.step();b=abs(a.beta) if a.v>4 else 0.;peak=max(peak,b);spun|=b>1.4 or abs(math.remainder(a.yaw,math.tau))>1.7
         if hit is None:hit=next((h['closing']*3.6 for h in a.hits if h['other']==-1),None)
         if state==2:

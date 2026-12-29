@@ -1,6 +1,5 @@
 """Crash checks: meet the rail at a known speed and angle, follow the wreck until it rests, and follow the damage into the owner's garage."""
 import math,sys,tempfile
-from collections import deque
 from multiprocessing import Pool
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
@@ -13,7 +12,7 @@ def crash(case):
         arena=Arena(Journal(Path(tmp)/'race.db'),Garage(Path(tmp)/'garage'));owner=secret()
         room=arena.rooms[arena.request(dict(op='practice',owner=owner,name='Test'))['room']];a=room.cars[0]
         for c in room.cars[1:]:room.world.car_remove(c.car)
-        room.cars=[a];room.run='racing';place(room,a,speed,angle);a.hits=deque();turned=0.;first=None;touch=[];last=a.yaw;roof=False;loose=0
+        room.cars=[a];room.run='racing';place(room,a,speed,angle);a.hits=[];turned=0.;first=None;touch=[];last=a.yaw;roof=False;loose=0
         while a.finish is None and room.t<45:
             before=(a.v,a.yaw+a.beta);a.direct=(0.,0. if first else min(1.,max(0.,.25+(speed/3.6-a.v)*.5)),0.);room.step()
             if first is None and any(h['other']==-1 for h in a.hits):first=before

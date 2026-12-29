@@ -50,7 +50,7 @@ class Assembly(Wear,Damage,Workshop,Internals,Slack):
         self.paint={}                            # what differs from the paint of delivery, see paint.py
         self.reshaped=False
         self.kit={}                              # part that is off the car -> the part it is still mounted on
-        self.film,self.film_args,self.kept_masses,self.same_film=None,None,None,False       # the oil films solved last and for what, see Wear.film_work()
+        self.film,self.film_args,self.kept_masses,self.same_film=None,None,None,False       # the oil films solved last and for what, see Wear.spec_aged()
         self.bedded,self.drifted,self.late,self.poses={},[],{},{};self.struck,self.struck_before,self.knocks={},{},{}      # screw -> metres that its faces have flattened and the share of it that is done; drift of threads and cams, and parts out of their place, on the road
         self.marks={}                            # screw -> what else is not as delivered: lock, friction, lean, thread, load that its gasket has borne (Slack.screw_marks)
         self.serial,self.seed,self.ran={},seed,0.   # part -> how many have been fitted since delivery; draws their sizes, see internals.py; s of hard driving since the last damage()
@@ -252,9 +252,11 @@ class Assembly(Wear,Damage,Workshop,Internals,Slack):
         self.tread_marks.pop(i,None);self.renew(i);self.born(i)
     def do_unpack(self,op):
         """The new part out of its box takes the place of the old one, which is off the car and bare. Small parts can go over to it on the bench."""
-        i=op['id']
+        i=op.get('id');new=op.get('variant')
+        if i not in PARTS:raise ValueError('No such part')
         if self.on[i] or i in self.kit or i in self.kit.values():raise ValueError('The old one is still in use')
-        self.anew(i,op.get('variant'));own=[f for f in PARTS[i]['fasteners'] if SCREWS[f]['onto']==i]
+        if new is not None and (i,new) not in VARIANT:raise ValueError('No such version of this part')
+        self.anew(i,new);own=[f for f in PARTS[i]['fasteners'] if SCREWS[f]['onto']==i]
         for f in own:self.screws[f]=list(RIGHT[f])
         return self.changed(parts=[i],screws=own,adjusters=[a for a in ADJUST if ADJUST[a].get('bare') and ADJUST[a]['part']==i])
     def do_fit(self,op):
@@ -762,10 +764,14 @@ def starting(self):
     return dict(battery=[(v['volts']-1.2*(1-left))*live,v['ohm']/math.sqrt(max(1e-4,left))/(1-.5*self.worn['battery']),CABLE],lug_n=[len(lugs)],lugs=lugs+[0.]*(6-len(lugs)),starter=[m['constant'],m['ohm'],m['drag'],turns])
 def current(self):
     """Electric current the car uses, what the alternator gives (A), and how many minutes the battery lasts alone. Consumer currents are estimates."""
+    on=self.on;use,give,minutes=self.supply()
+    give=give*self.firm('belt')*self.holds(CHARGES)*(not self.free('drive_belt.tensioner'))*self.belt_grip()*(1-.25*self.worn['alternator'])*(not any(self.failed(i) for i in ('alternator','drive_belt','crank_pulley')))        # hot, at medium speed
+    return use,give,minutes*(1-.5*self.worn['battery'])
+def supply(self):
+    """The same three as long as nothing wears or works loose."""
     on=self.on;use=18.+12.*on['headlight.l']+16.*on['radiator_fan']+(14. if self.variant['fuel_pump']=='twin' else 9.)+(25. if self.variant['water_pump']=='electric' else 0.)
-    give=dict(standard=150.,small=90.)[self.variant['alternator']]*.7*on['alternator']*on['drive_belt']*self.firm('belt')*self.holds(CHARGES)*(not self.free('drive_belt.tensioner'))*self.belt_grip()*(1-.25*self.worn['alternator'])*(not any(self.failed(i) for i in ('alternator','drive_belt','crank_pulley')))        # hot, at medium speed
-    return use,give,60*self.now('battery')['hours']/use*on['battery']*(1-.5*self.worn['battery'])
-Assembly.unsupported,Assembly.seal,Assembly.leaks,Assembly.effect,Assembly.current,Assembly.starting=unsupported,seal,leaks,effect,current,starting
+    return use,dict(standard=150.,small=90.)[self.variant['alternator']]*.7*on['alternator']*on['drive_belt'],60*self.now('battery')['hours']/use*on['battery']
+Assembly.unsupported,Assembly.seal,Assembly.leaks,Assembly.effect,Assembly.current,Assembly.supply,Assembly.starting=unsupported,seal,leaks,effect,current,supply,starting
 AIR={}
 SETS_AIR=('air_n','air','com','mass','fuel','hull','wheel_pos','link_len','spring_rate','spring_rise','spring_free','spring_seat','tyre_radius','tyre_pressure','bump_rate')
 def in_the_wind(s,stands=True):

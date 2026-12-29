@@ -6,14 +6,14 @@ drives the races. The look back uses only what was recorded on the road. Nothing
 Reads {trial, car, choice} as JSON and answers with JSON when it is started as a program; garage.py does that in a process of its own.
 """
 import json,math,os,random,re,subprocess,sys,tempfile,threading,traceback
-from collections import deque
 from functools import lru_cache
 from pathlib import Path
 import numpy as np
 from assembly import Assembly,CLAMP,CORNERS,PARTS,SCREWS,TOOLS,USERS
 from circuit import LENGTH,STEP,index,section
 from damage import kind_of
-from engine import World
+from engine import STATE,World
+from native import Raw,lib,load
 from internals import BORE,PUMP,RELIEF,ROD,THROW
 import again,compare,moment
 HERE=Path(__file__).resolve().parent/'learn'
@@ -139,7 +139,7 @@ def follow(car,kmh,seconds,react=1.):
 def lap(car,metres,watch,skill):
     """The start of a lap on the real circuit with the built-in driver, who believes in a sound car. Watches the clamp of some screws."""
     from arena import Room,Journal,secret
-    from driver import Driver
+    from racing import Driver
     random.seed(5)
     with tempfile.TemporaryDirectory() as tmp:
         room=Room(True,Journal(Path(tmp)/'try.db'),'Dry');a=room.join('Trial',secret(),False,assembly=car);room.log=lambda *_:None
@@ -167,7 +167,7 @@ def balance(car,choice):
     for turns in (-3.,6.):c=copy(car);c.set['balance_bar']=turns;r=stop(c,float(choice));r['numbers']['front']=100*float(c.inspect()['sheet']['brake_front']);out.append(r)
     return out
 def nuts(car,choice):
-    from driver import learn
+    from racing import learn
     from arena import spot
     from engine import pack
     l=[f'rim.fl.s{k}' for k in range(1,6)];cars=[copy(car),copy(car)];out=[]
@@ -225,58 +225,44 @@ def held(skill,k,depth=0.):
     return lo
 T,S,V,GAS,BRAKE,Y,SLIDE,OFF,KERB,LOCK,GAP,LEAD,WATER,POWER,SIDE,WHEEL,ON,FRONT,REAR=range(19)
 class Recorder:
-    """Notes ten times per second what the car did. It costs the race next to nothing and tells nobody before the end."""
-    EVERY,TENTH=4,.1
-    def __init__(self,a):
+    """What a drive showed. The notes, ten times per second, and the looks are written in C++ (game/room/diary.cpp), which calls `moment` when something has happened."""
+    TENTH=.1
+    def __init__(self,a,room):
         threading.Thread(target=sight,daemon=True).start()       # it takes a second the first time, which the end of a race does not have
-        self.rows=[];self.events=[];self.n=0;self.kerb=self.off=0;self.sliding=False;self.last={};self.newest=max((h['id'] for h in a.hits),default=0);self.start=a.s;s=a.assembly.spec();self.ratio=math.degrees(float(s['steer_ratio'][0]));self.long=float(np.ptp(np.reshape(s['hull'],(2,3))[:,2]))
-        self.a=a;self.room=None;self.looks=deque(maxlen=round((moment.BEFORE+moment.AFTER+2)*20));self.open=None;self.last_event=-99.;self.moments=[];self.lost=[];self.visible=moment.visible(a.assembly);self.share=float(a.assembly.inspect()['sheet']['brake_front'])
-    def step(self,a,room,angle,on):
-        self.n+=1;t=room.t;self.room=room;again.tape(room).keep(a)
-        if self.n%2:self.looks.append(moment.look(a,room,self.ratio))
-        if len(a.lost)>len(self.lost):self.lost+=[(t,j) for j in a.lost[len(self.lost):]]
-        if self.open and t>=self.open['t']+moment.AFTER:self.close(a,room)
-        self.kerb|=max(a.many('kerb_load'))>0;self.off=max(self.off,a.offroad)
-        for h in a.hits:
-            if h['id']<=self.newest:continue
-            self.newest=h['id']
-            if on and h['closing']>1 and (h['other']!=-2 or h['closing']>3):self.note('car' if isinstance(h['other'],str) else 'hit',a,t,round(h['closing']*3.6))
-        if on and a.offroad>=2:self.note('off',a,t,a.offroad)
-        if angle>12 and not self.sliding:
-            self.sliding=True
-            if on:self.note('slide',a,t,round(angle))
-        elif self.sliding and on and self.events and self.events[-1]['kind']=='slide':self.events[-1]['size']=max(self.events[-1]['size'],round(angle))
-        if angle<5:self.sliding=False
-        if self.n%self.EVERY:return
-        gap=lead=None
-        for b in room.cars:
-            d=(b.s-a.s)%LENGTH-self.long
-            if b is not a and not b.gone and 0<d<150 and abs(b.y-a.y)<2. and (gap is None or d<gap):gap,lead=d,b.v
-        depths=getattr(a,'depths',None) or (0.,)*4;use=[100*moment.force(x) for x in moment.grip(a.spec,a.slips,a.angles,[a.driver.skill.left(1000*d,a.v) for d in depths])];self.rows.append((t,a.s,a.v,a.gas,a.brake,a.y,angle,self.off,self.kerb,min(a.slips)<-.3 and a.brake>.2,gap,lead,1000*sum(depths)/len(depths),max(a.slips[2:])>.2 and a.gas>.3,a.ay,a.steering*self.ratio,on and not a.wrecked,max(use[:2]),max(use[2:])));self.kerb=self.off=0
-        if len(self.rows)>40000:del self.rows[:10000]
-    def note(self,kind,a,t,size):
-        if t-self.last.get(kind,-99)>3:
-            self.events.append(dict(kind=kind,t=t,s=a.s,v=a.v,size=size))
-            if t-self.last_event>=5:
-                if self.open:self.close(a,self.room)
-                b=[max(0.,-min(x[1]['slip_ratio'][i:i+2])) for i in (0,2) for x in list(self.looks)[-12:]];n=len(b)//2;locked='rear' if n and max(b[n:])>.5 and next((k for k,x in enumerate(b[n:]) if x>.5))<next((k for k,x in enumerate(b[:n]) if x>.5),99) else ''
-                said=moment.parts(a,a.raw,self.visible,dict(tc=a.free,abs=a.bare,braked=any(x[3]>.3 for x in list(self.looks)[-40:]),locked=locked,share=self.share,lost=[moment.lost(j) for at,j in self.lost if at<t-.3],knocks=moment.knocks(a)))
-                self.open=dict(t=t,s=a.s,car=said[0],gauges=said[1])
-            self.last_event=t
-        self.last[kind]=t
+        self.start=a.s;s=a.assembly.spec();self.ratio=math.degrees(float(s['steer_ratio'][0]));self.long=float(np.ptp(np.reshape(s['hull'],(2,3))[:,2]))
+        self.a=a;self.room=room;self.open=None;self.moments=[];self.visible=moment.visible(a.assembly);self.share=float(a.assembly.inspect()['sheet']['brake_front'])
+    @property
+    def rows(self):
+        n=lib.diary_notes(self._d,None);a=np.empty((n,19));lib.diary_notes(self._d,a.ctypes.data);out=[]
+        for r in a.tolist():
+            for k in (KERB,LOCK,POWER,ON):r[k]=bool(r[k])
+            for k in (GAP,LEAD):r[k]=None if r[k]!=r[k] else r[k]
+            r[OFF]=int(r[OFF]);out.append(tuple(r))
+        return out
+    def looks(self,t0):
+        """What was seen round t0, as moment.seconds wants it."""
+        span=(self._d,t0-moment.BEFORE-1e-6,t0+moment.AFTER);l=load(lib.diary_looks(*span,None));size=max(x.stop for x in STATE.values());a=np.empty((sum(1+len(x[6]) for x in l),size));lib.diary_looks(*span,a.ctypes.data);raw=iter(Raw(x,STATE) for x in range(a.ctypes.data,a.ctypes.data+a.nbytes,8*size))
+        return [(t,next(raw),gas,brake,wheel,depths,turned,[(*b,next(raw)) for b in near]) for t,gas,brake,wheel,depths,turned,near in l]
+    def moment(self,a,room,begin):
+        t=room.t
+        if not begin:return self.close(a,room)
+        l=load(lib.diary_recent(self._d));lost=load(lib.diary_data(self._d))['lost']
+        b=[max(0.,-min(x[i:i+2])) for i in (0,2) for x in l['slips']];n=len(b)//2;locked='rear' if n and max(b[n:])>.5 and next((k for k,x in enumerate(b[n:]) if x>.5))<next((k for k,x in enumerate(b[:n]) if x>.5),99) else ''
+        said=moment.parts(a,a.raw,self.visible,dict(tc=a.free,abs=a.bare,braked=any(x>.3 for x in l['brakes']),locked=locked,share=self.share,lost=[moment.lost(j) for at,j in lost if at<t-.3],knocks=moment.knocks(a)))
+        self.open=dict(t=t,s=a.s,car=said[0],gauges=said[1])
     def close(self,a,room):
         """The seconds after a moment are over: keep what was seen of it, and the engine's own copy."""
         o,self.open=self.open,None;skill=a.driver.skill
-        limit=lambda s,mm:held(skill,_arc(s),mm);self.moments.append(dict(o,look=moment.seconds(self.looks,o['t'],a.spec,skill,limit),again=again.Kept(room.world,a,o['t'],room.t,room.cars)))
+        limit=lambda s,mm:held(skill,_arc(s),mm);self.moments.append(dict(o,look=moment.seconds(self.looks(o['t']),o['t'],a.spec,skill,limit),again=again.Kept(room.world,a,o['t'],room.t,room.cars)))
         if len(self.moments)>14:del self.moments[1]
     def story(self,a):
         try:
             if self.open:self.close(a,self.room)
-            out=story(self.rows,self.events,a.driver.skill,[float(x) for x in a.used],self.start,self.moments)
+            rows=self.rows;out=story(rows,load(lib.diary_data(self._d))['events'],a.driver.skill,[float(x) for x in a.used],self.start,self.moments)
             if out:
                 kept=[next((k['again'] for k in self.moments if abs(k['t']-m['at_t'])<.01),None) for m in out['moments']];out['id']=hex(random.getrandbits(48))[2:]
                 if a.owner:again.keep(a.owner,out['id'],kept)
-                self.kept=kept;out.update(lap=compare.line(self.rows,T,S,V,Y,BRAKE,GAS,FRONT,REAR,ON),race=None if self.room.solo else self.room.race,who=a.name,wrecked=bool(a.wrecked))
+                self.kept=kept;out.update(lap=compare.line(rows,T,S,V,Y,BRAKE,GAS,FRONT,REAR,ON),race=None if self.room.solo else self.room.race,who=a.name,wrecked=bool(a.wrecked))
             return out
         except Exception:traceback.print_exc();return None       # a mistake in the explanation must not stop a race
 GRAVE=('car','hit','off','slide')             # the graver one names the moment

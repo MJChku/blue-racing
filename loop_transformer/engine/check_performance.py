@@ -17,7 +17,7 @@ from assembly import Assembly
 from engine import pack
 
 # Keep these offline experiments out of the player's learned-car cache.
-driver._KEEP = GAME / 'engine' / '.cache' / 'performance-skills'
+arena.native.open_(GAME / 'engine' / '.cache' / 'performance-skills')
 
 def assembly(recipe):
     a = Assembly()
@@ -44,8 +44,8 @@ def straight(a, start=0., stage=0.):
     spec, joints = ingredients(a)
     track = driver.ring(6000.)
     skill = driver.learn(spec, joints)
-    car = driver._Trial(spec, joints, track, start)
-    steer = lambda: driver._keep(car, 1/6000., skill)
+    car = driver.Trial(spec, joints, track, start)
+    steer = lambda: driver.keep(car, 1/6000., skill)
     while car.t < stage-1e-8:
         car.go(steer(), 1., 1.)
     marks, changes, samples = {}, [], []
@@ -70,7 +70,7 @@ def straight(a, start=0., stage=0.):
     top = car.v
     stops = {}
     for k in (100,200):
-        car = driver._Trial(spec,joints,track,k/3.6+1)
+        car = driver.Trial(spec,joints,track,k/3.6+1)
         for _ in range(25): car.go(steer(),.2,0.)
         while car.v > k/3.6 and car.t < 15: car.go(steer(),0.,.1)
         if car.v > k/3.6: raise ValueError('Could not establish the brake entry speed')
@@ -85,11 +85,11 @@ def pull(a):
     """Fixed fifth-gear WOT sweep. Include boost and actual shaft torque, with no upshift."""
     spec,joints=ingredients(a)
     skill=driver.learn(spec,joints)
-    car=driver._Trial(spec,joints,driver.ring(6000.),11.)
+    car=driver.Trial(spec,joints,driver.ring(6000.),11.)
     spec_map=a.spec()
     rows=[]
     while car.t<55:
-        car.go(driver._keep(car,1/6000.,skill),1,0,5)
+        car.go(driver.keep(car,1/6000.,skill),1,0,5)
         b=car.w.car_state(car.i)
         if car.gear==5 and b['clutch']>.995 and car.t>.5 and b['tc_fraction']>.99:
             rows.append((car.rpm,b['engine_torque'],b['boost']/1e5))
@@ -115,13 +115,13 @@ def limits(a):
         for _ in range(9):
             g=(lo+hi)/2
             radius=target**2/(9.80665*g)
-            car=driver._Trial(spec,joints,driver.ring(radius),target)
+            car=driver.Trial(spec,joints,driver.ring(radius),target)
             gas=.22
             rows=[]
             while car.t<6.:
                 error=target-car.v
                 gas=np.clip(gas+.02*.16*error,0,1)
-                car.go(driver._keep(car,1/radius,skill),np.clip(gas+.45*error,0,1),0)
+                car.go(driver.keep(car,1/radius,skill),np.clip(gas+.45*error,0,1),0)
                 if abs(car.y)>3. or abs(car.beta)>.25:break
                 if car.t>4.:
                     rows.append((car.v,car.y,car.v*car.rate,car.beta,*car.loads))

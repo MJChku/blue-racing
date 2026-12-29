@@ -18,7 +18,8 @@ def installation():
     digest = hashlib.sha256(repr((str(ROOT), sys.prefix, os.environ.get('RACE_DATA_HOME'), sys.version)).encode())
     for directory, patterns in ((ROOT, ('*.py',)), (ROOT/'parts', ('*.py','*.json')),
                                 (ROOT/'engine', ('*.cpp','*.h','*.hpp','*.def','*.py','*.json')),
-                                (ROOT/'physics', ('*.cpp','*.hpp')), (ROOT/'race', ('*', 'assets/*'))):
+                                (ROOT/'physics', ('*.cpp','*.hpp')), (ROOT, ('Makefile',)), (ROOT/'game', ('**/*.cpp','**/*.hpp')),
+                                (ROOT/'race', ('*', 'assets/*', 'shop/*'))):
         for pattern in patterns:
             for path in sorted(directory.glob(pattern)):
                 if path.is_file():

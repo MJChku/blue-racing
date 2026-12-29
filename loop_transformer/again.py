@@ -7,13 +7,15 @@ thing and lets the built-in driver steer. The copies live in memory only, so the
 write its world to a file.
 """
 import hashlib,math,threading
-from collections import OrderedDict,deque
+from collections import OrderedDict
 from copy import copy
 import numpy as np
 from assembly import Assembly,CORNERS
 from circuit import LENGTH,index
 from driver import HALF,HEAD,LINE,clip
-from engine import SPEC,pack
+from engine import SPEC,World,pack
+from native import Handle,fault,lib,load,ok
+import racing
 TICK=.025
 BEFORE,AFTER=6.,2.5                           # seconds kept on both sides of a moment
 SLOWER=10/3.6;EARLIER=.5
@@ -23,19 +25,22 @@ TOLD={'car_add','car_remove','car_respec','car_input','car_joint','car_joint_cla
 BROKEN={'car_joint','car_joint_clamp','car_mount_rates','car_respec'}      # how the game tells the engine what came loose or bent
 
 class Tape:
-    """Stands in front of the engine's world, passes everything on, and remembers it."""
-    def __init__(self,world):self.world=world;self.now=[];self.steps=deque(maxlen=round((BEFORE+AFTER+3)/TICK));self.copies=deque(maxlen=round(BEFORE+AFTER+3));self.n=0;self.wanted=False
+    """Stands in front of the engine's world and passes everything on. The tape itself is in C++ (game/room/tape.hpp) and hears the race there; of the calls from here it only counts the numbers."""
+    def __init__(self,world):self.world=world;self._t=Handle(lib.tape_new(),lib.tape_free);self.calls=OrderedDict();self.count=0
+    n=property(lambda self:lib.tape_at(self._t))
     def __getattr__(self,name):
         f=getattr(self.world,name)
         if name not in TOLD:return f
         def tell(*x,**y):
-            r=f(*x,**y);self.now.append((name,tuple(v.copy() if isinstance(v,np.ndarray) else v for v in x),y))
-            if name=='world_step':self.steps.append((self.n,self.now));self.now=[];self.n+=1
+            r=f(*x,**y);self.count+=1;self.calls[self.count]=(name,tuple(v.copy() if isinstance(v,np.ndarray) else v for v in x),y);lib.tape_made(self._t,self.count,name=='world_step')
+            if len(self.calls)%256==0:
+                old=lib.tape_oldest(self._t)
+                while self.calls and next(iter(self.calls))<old:self.calls.popitem(last=False)
             return r
         self.__dict__[name]=tell;return tell                             # the next call finds it without asking
     def keep(self,car):
-        """Between two steps. `car` is the car of the person, as Python knows it. The built-in driver is kept as it was then: after a crash it is careful, and would crawl where nothing has happened yet."""
-        if not self.copies or self.n-self.copies[-1][0]>=round(1/TICK):self.copies.append((self.n,self.world.world_copy(),len(self.now),copy(car.driver)))
+        """Between two steps. `car` is the car of the person, as Python knows it."""
+        ok(lib.tape_keep(self._t,self.world._w,car.driver._c))
 def tape(room):
     if not isinstance(room.world,Tape):room.world=Tape(room.world)
     return room.world
@@ -44,14 +49,24 @@ class Kept:
     """The seconds round one moment."""
     def __init__(self,tape,a,t,now,cars=()):
         """At `now`, a moment that was at t on the same clock."""
-        at=tape.n-round((now-t)/TICK);fits=[c for c in tape.copies if c[0]<=at-round(1.5/TICK)] or [tape.copies[0]]
-        first=min(fits,key=lambda c:abs(at-c[0]-BEFORE/TICK));self.at=at-first[0]                  # steps from the copy to the moment
-        self.world=first[1];self.steps=[c for n,c in tape.steps if n>=first[0]];self.whole=len(self.steps)==tape.n-first[0] and self.at>0
-        if self.steps:self.steps[0]=self.steps[0][first[2]:]                      # what the copy had heard already
-        self.car=copy(a);self.car.driver=first[3];self.car.pilot=None;self.car.events=deque(maxlen=128);self.car.stop=None;self.wide=float(np.abs(a.spec[SPEC['hull']][[0,3]]).max());self.done={};self.cars=[copy(c) for c in cars if not c.gone and c is not a]
+        k=lib.tape_cut(tape._t,tape.n-round((now-t)/TICK))
+        if not k:raise fault()
+        self._k=Handle(k,lib.kept_free);d=load(lib.kept_told(self._k,0));self.at,self.whole=d['at'],d['whole'];self.calls={k:tape.calls[k] for k in d['made']};self.said=None
+        self.car=copy(a);self.car.driver=racing.Driver(None,own=Handle(lib.kept_driver(self._k),lib.mind_free));self.car.pilot=None;self.car.events=[];self.car.stop=None;self.wide=float(np.abs(a.spec[SPEC['hull']][[0,3]]).max());self.done={};self.cars=[copy(c) for c in cars if not c.gone and c is not a]
+    def world_copy(self):w=object.__new__(World);w._w=lib.kept_world(self._k);return w
+    @property
+    def steps(self):
+        """All calls of these seconds, tick by tick: (name, what was given, by name)."""
+        if self.said is None:
+            def said(c):
+                if type(c) is int:return self.calls[c]
+                name,car,v=c
+                return (name,(v[0],) if name=='world_step' else (car,) if name in('car_remove','car_feel','car_joint_feedback') else (car,np.array(v)) if name=='car_respec' else (car,v[0]) if name in('car_clutch','car_starter') else (car,tuple(v) or None),{})
+            self.said=[[said(c) for c in l] for l in load(lib.kept_told(self._k,1))['steps']]
+        return self.said
     def run(self,change=None):
         """The same seconds again: `change` None is exactly what happened. Returns rows of [t, s, y, v, wheels off the road, slide in degrees] and what was touched."""
-        w=self.world.world_copy();me=copy(self.car);me.car=self.car.car;d=me.driver=copy(self.car.driver);rows=[];hit=None;k=me.car;self.blow={}
+        w=self.world_copy();me=copy(self.car);me.car=self.car.car;d=me.driver=copy(self.car.driver);rows=[];hit=None;k=me.car;self.blow={}
         me.back=me.stop=me.direct=None;me.mode='Balanced';me.refresh(w);ours=lambda c:c[1] and c[1][0]==k
         steps=self.steps
         def say(calls):
@@ -74,7 +89,7 @@ class Kept:
             start=brakes[-1]
             while start-1 in brakes or start-2 in brakes:start-=1
         if change=='tyres':self.renew(w,me)
-        w.car_hands(k,None);w.car_clutch(k,0.);w.car_starter(k,False);d.wheel,d.gas,d.brake=me.steering,*feet[0];d.past=d.hands=();d.extra=None;d.sliding=d.easing=d.spun=False;d.gear=0;d.aim=None;d.wide=0.
+        w.car_hands(k,None);w.car_clutch(k,0.);w.car_starter(k,False);d.wheel,d.gas,d.brake=me.steering,*feet[0];d.forget();d.extra=None;d.sliding=d.easing=d.spun=False;d.gear=0;d.aim=None;d.wide=0.
         off=clip(me.y,1.5-HALF[index(me.s)],HALF[index(me.s)]-1.5)-LINE[index(me.s)];lost=0
         # What broke after the moment broke in the crash that these hands may avoid. It stays out; what came loose before it remains loose.
         for n in range(len(steps)+round(2/TICK)):
@@ -103,7 +118,7 @@ class Kept:
         return hit
     def frames(self):
         """Every car twenty times per second, in the words of the page, for its replay."""
-        w=self.world.world_copy();out=[];cars=[copy(c) for c in (self.car,*self.cars)]
+        w=self.world_copy();out=[];cars=[copy(c) for c in (self.car,*self.cars)]
         for n,calls in enumerate(self.steps):
             for name,x,y in calls:getattr(w,name)(*x,**y)
             if n%2:continue

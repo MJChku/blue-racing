@@ -16,7 +16,6 @@ from urllib.parse import urlsplit
 import agent_client
 import example_agent
 import arena
-import weather
 import pit
 from race_server import Console
 
@@ -98,8 +97,7 @@ def race(root,kind,tcp):
     app=TestClockArena(arena.Journal(root/'history'),arena.Garage(root/'garage'))
     clock=SimpleNamespace(now=100.,monotonic=lambda:clock.now)
     try:
-        with transport(app,tcp) as (url,model_url),patch.object(arena,'time',clock),patch.object(
-                weather._quiet,'submit',lambda fn,*args:fn(*args)):
+        with transport(app,tcp) as (url,model_url),patch.object(arena,'time',clock):
             def manager(op,**values):return agent_client.post(url,dict(op=op,**values))
             home=manager('host',weather=kind,name='Slow',external=True)
             guest=manager('join',code=home['room'],name='Fast',external=True)

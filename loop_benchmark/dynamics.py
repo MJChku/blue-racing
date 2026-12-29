@@ -8,7 +8,7 @@ from multiprocessing import Pool
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
 from arena import Room,Car,Journal,LENGTH,secret,spot
-from driver import _Trial as Trial,ring,_keep,learn
+from driver import Trial,ring,keep,learn
 from engine import pack
 from assembly import Assembly
 from wall import place
@@ -19,16 +19,16 @@ def car(track,v):
 def straight(_):
     wide=ring(6000.);c,skill=car(wide,1.);marks={};top=0
     while c.t<70:
-        c.go(_keep(c,1/6000,skill),1,0);top=max(top,c.v)
+        c.go(keep(c,1/6000,skill),1,0);top=max(top,c.v)
         for k in (100,200,300):
             if c.v*3.6>=k:marks.setdefault(k,round(c.t,2))
     out=f'0-100 {marks.get(100)} s, 0-200 {marks.get(200)} s, 0-300 {marks.get(300)} s, top {top*3.6:.0f} km/h'
     for v in (100,200):
         c,_=car(wide,v/3.6+1)
-        for _ in range(25):c.go(_keep(c,1/6000,skill),.2,0)
-        while c.v>v/3.6:c.go(_keep(c,1/6000,skill),0,.1)
+        for _ in range(25):c.go(keep(c,1/6000,skill),.2,0)
+        while c.v>v/3.6:c.go(keep(c,1/6000,skill),0,.1)
         s0=c.s
-        while c.speed>.3 and c.t<20:c.go(_keep(c,1/6000,skill),0,1)
+        while c.speed>.3 and c.t<20:c.go(keep(c,1/6000,skill),0,1)
         out+=f', {v}-0 {c.s-s0:.1f} m'
     return out
 def pads(_):
@@ -37,8 +37,9 @@ def pads(_):
 def barrier(case):
     kmh,angle=case;room=Room(True,None);room.log=lambda *_:None
     a=Car('t',2);room.cars.append(a);room.place(a);place(room,a,kmh,angle);a.owner='x';room.run='racing'
-    met=None;room.decide=lambda c,ghost=False:(0.,0. if met else min(1.,max(0.,.25+(kmh/3.6-a.v)*.5)),0.)
+    met=None
     while room.t<9 and a.finish is None:
+        a.direct=(0.,0. if met else min(1.,max(0.,.25+(kmh/3.6-a.v)*.5)),0.)
         before=(a.v,a.yaw+a.beta);room.step()
         if met is None and any(h['other']==-1 for h in a.hits):met=before
     first=next((h for h in a.hits if h['other']==-1),None)

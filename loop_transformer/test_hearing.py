@@ -14,7 +14,7 @@ def drive(loose,seconds):
     with tempfile.TemporaryDirectory() as t:
         room=Room(True,Journal(Path(t)/'t.db'),'Dry');a=room.join('T','a'*40,False,assembly=car);room.place(a);room.laps=2;room.run='racing';log=Log(a)
         while room.t<seconds and not a.wrecked:room.step();log.step(a,room.t)
-        return log.ears.words()
+        return log.heard()
 class Hearing(unittest.TestCase):
     def test_places(self):
         self.assertEqual(place([.8,.3,1.4]),'front left');self.assertEqual(place([-.8,.3,-1.4]),'rear right');self.assertEqual(place(EAR+[0,-.3,.1]).split()[-1] in ('left','right','by'),True)

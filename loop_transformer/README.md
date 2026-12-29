@@ -79,7 +79,7 @@ The SDK supplies `jpeg` as bytes. An empty value means there is no frame yet. Th
 | Command | Meaning |
 | --- | --- |
 | Assisted | `mode` is Balanced, Push, Save fuel, Slow down, Protect tyres or Drift. `line` offsets the racing line by −4 to +4 metres, positive right, and never past the edge of the road: the tarmac is 7.3 to 12.3 m wide, and `road_half` in each car's state is half of it where that car is. `pace` scales target speed from 0 to 1.08. The controller follows the chosen line between answers and avoids obstacles. Push with a centred line also lets it choose a passing lane. An assisted external command stays current for eight seconds, allowing a model to take 1–3 s per decision. |
-| Direct | Supply `controls` with `steer` (radians, −0.6 to +0.6), `throttle` and `brake` (0–1), and if you like `clutch` (0–1) and `starter` (true while the button is held): without the clutch a spin can stall the engine, and only the starter brings it back. Refresh within one second. After expiry the assisted controller eases off. An assisted action releases direct control. |
+| Direct | Supply `controls` with `steer` (radians, −0.6 to +0.6), `throttle` and `brake` (0–1), and if you like `clutch` (0–1) and `starter` (true while the button is held): the clutch works by itself, and `clutch` holds it open as a foot would. The starter is for an engine that did stop. Refresh within one second. After expiry the assisted controller eases off. An assisted action releases direct control. |
 | Pit | `pit:true` calls the crew, `pit:false` cancels a call before entry. An order can specify `tyres`, `compound` (Hard, Medium, Soft or Wet), `fuel` (litres to add), `repair` and `work` (up to 40 operations). Calling the crew hands the approach and docking to the controller. |
 | Radio | Include a short `reply` with either driving style. Read `new_messages` for messages received since the last acknowledged decision. |
 
@@ -101,7 +101,7 @@ The reply contains `garage`: what each step did, and what the hands noticed. GET
 | --- | --- | --- | --- |
 | Steer | ← → or A D | left stick | left thumb, or tilt the phone |
 | Throttle, brake | ↑ ↓ or W S | right and left trigger | two pedals, higher is more |
-| Clutch, for a spin: without it the engine stalls | Space | A | Clutch |
+| Clutch: held down, the engine turns freely and drives nothing. It opens by itself to shift, to stop and in a spin | Space | A | Clutch |
 | Start the engine again: hold until it runs | I | X | Start |
 | Gears, if not automatic | E up, Q down | shoulder buttons | + and − |
 | Reverse | hold the brake at rest | the same | the same |

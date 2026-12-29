@@ -151,12 +151,6 @@ class Internals:
         return engine.oil(rpm=BEARING_RPM,pump=pump,relief=RELIEF,feed=k,clearance=[min(g,1e-3) for g in gaps],holes=HEAD_OIL*(1+.5*self.cap_wear())+60e-6*sum(not on[f'oil_plug.{n}'] for n in (1,2,3)),jets=jets,radius=.030,air=clip(litres/2,0.,1.),oil_temperature=temperature,**self.oil_type())
     def bearings(self,litres,charge,temperature=OIL_HOT[0],dry=False,late=(0.,)*5):
         """All 13 crankshaft bearings worked out by the laws, {name: engine/bearing_out.def}, and the oil supply. `charge` in Pa at the inlet valves and the wait of the spark in rad, at BEARING_RPM."""
-        work=self.bearing_steps(litres,charge,temperature,dry,late)
-        while True:
-            try:next(work)
-            except StopIteration as done:return done.value
-    def bearing_steps(self,litres,charge,temperature=OIL_HOT[0],dry=False,late=(0.,)*5):
-        """The same, one bearing at a time, so that a race can go on in between."""
         import engine
         warm=.5*JOURNAL['main'][0]*(self.now('block')['growth']-11e-6)*80                      # the block outgrows a steel journal
         gaps=[max(2e-6,self.clearance(b)*.5e-3+(warm if b[0]=='m' else 0.)) for b in BEARINGS];fires=self.now('crankshaft')['fires'] if self.on['crankshaft'] else [0]*8
@@ -176,12 +170,9 @@ class Internals:
             wide=3e-4*max(0.,1-down/(.3*sum(CLAMP[i] for i in ids[:2])))+max(0.,r['peak_down'][0]-down/.8)/CAP_RATE['down']+max(0.,r['peak_side'][0]-.12*down-sum(clamp[2:])/.8)/CAP_RATE['side']
             return gap+round(wide/2,7) if wide>5e-7 else gap
         # The loads do not depend on the gaps. An open bearing lets the oil out that the others need.
-        wider=[]
-        for b,g in zip(BEARINGS,gaps):
-            wider.append(opened(b,g) if b[0]=='m' else g)
-            if b[0]=='m':yield
+        wider=[opened(b,g) if b[0]=='m' else g for b,g in zip(BEARINGS,gaps)]
         if wider!=gaps:gaps=wider;supply=self.oil_supply(temperature,litres,gaps,dry)
-        for b,g in zip(BEARINGS,gaps):out[b]=solve(b,g);yield
+        for b,g in zip(BEARINGS,gaps):out[b]=solve(b,g)
         return out,supply
     def oil_litres(self):
         """Oil that stays in: a loose joint, a missing crank seal or an open jet lets it out."""

@@ -371,8 +371,8 @@ def _game():
         raise FileNotFoundError('set BLUE_RACING_GAME to the game checkout for the assembly integration checks')
     sys.dont_write_bytecode=True
     sys.path.insert(0,str(game))
-    import arena, driver
-    driver._KEEP=CACHE/"drivers"
+    import arena
+    arena.native.open_(CACHE)
     return arena
 
 
@@ -411,14 +411,9 @@ def benchmark_game():
         car=arena.Car('track benchmark',i+2,owner='local',assembly=assembly)
         car.study();car.driver.seed=float(i)
         room.cars.append(car);room.place(car);starts.append(car.s)
-    step=room.world.world_step
-    physics_time=0.
-    def timed(dt):
-        nonlocal physics_time
-        start=time.process_time();step(dt);physics_time+=time.process_time()-start
-    room.world.world_step=timed;room.run='racing';start=time.process_time()
+    room.run='racing';start=time.process_time()
     while room.t<60-1e-6:room.step()
-    distance=min(c.s-s for c,s in zip(room.cars,starts))
+    distance=min(c.s-s for c,s in zip(room.cars,starts));physics_time=room.cost[0]
     print('six game builds: physics CPU s, room CPU s, minimum distance m',
           round(physics_time,3),round(time.process_time()-start,3),round(distance),flush=True)
     assert all(c.finish is None for c in room.cars) and distance>1500 and physics_time<4
@@ -572,16 +567,10 @@ def _game_lap(mode):
     a.driver.seed=0.  # replay the same driving errors on each thermal lap
     room.cars.append(a);room.place(a);a.mode=mode;room.run='racing'
     peak=0.;hot=[];oil_power=[];thermal=[]
-    def measured(read,i):
-        nonlocal peak
-        rows=read(i)
-        if 813<=a.s<=1408:peak=max(peak,max(rows[JOINTS['engine_mount'],0]))
-        return rows
-    for name in ("car_joint_feedback","car_joints"):
-        read=getattr(room.world,name)
-        setattr(room.world,name,lambda i,read=read:measured(read,i))
     while a.finish is None and a.s<arena.LENGTH and room.t<700:
         room.step()
+        rows=room.world.car_joints(a.car)                   # its own memory of the largest loads: the game reads car_joint_feedback in C++
+        if 813<=a.s<=1408:peak=max(peak,max(rows[JOINTS['engine_mount'],0]))
         if room.t>200:
             hot.append(a.raw['oil_temp'])
             thermal.append((a.raw['block_temp'],a.raw['rpm'],a.raw['oil_cooler_ua'],a.raw['oil_friction_w'],a.raw['air_temp']))
@@ -605,7 +594,7 @@ def _game_lap(mode):
     assert abs(change-integrated)<=bound,(mode,change,integrated,bound)
     assert min(oil_power)>10000 and max(oil_power)<35000 and a.raw['engine_health']>.99
     assert 0<peak<a.assembly.joints()['engine_mount.0'][3]
-    assert not np.any(read(0)[JOINTS['engine_mount'],2])
+    assert not np.any(rows[JOINTS['engine_mount'],2])
 
 
 def test_local_road():

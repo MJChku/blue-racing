@@ -26,7 +26,7 @@ def race(case):
                 c.events.clear()
                 if c.finish is not None and c.name not in end:
                     end[c.name]=dict(at=c.finish,note=c.note,s=c.s,fuel=c.fuel,life=c.life,temps=[round(x) for x in c.temps],discs=[round(float(x)) for x in c.many('disc_temp')],
-                        pads=round(max(map(float,c.many('pad_wear')))*1000,2),oil=float(c.one('oil_temp')),water=float(c.one('coolant_temp')),damage=round(max(*c.zones(),c.engine),2),lost=len(c.lost),stops=c.stops)
+                        pads=round(max(map(float,c.many('pad_wear')))*1000,2),oil=float(c.one('oil_temp')),water=float(c.one('coolant_temp')),damage=round(max(*c.many('damage'),*c.scars,c.engine),2),lost=len(c.lost),stops=c.stops)
                 if c.gone or c.finish is not None:continue
                 if c.best and (not laps[c.name] or c.lapstart!=laps[c.name][-1][0]):laps[c.name].append((c.lapstart,round(c.lapstart-(laps[c.name][-1][0] if laps[c.name] else 0.),1)))
                 h=hot.setdefault(c.name,[0.,0.,0.]);h[0]=max(h[0],*map(float,c.many('disc_temp')));h[1]=max(h[1],float(c.one('oil_temp')));h[2]=max(h[2],float(c.one('coolant_temp')))

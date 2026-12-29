@@ -268,7 +268,7 @@ class Damage:
                     for s in 'lr':g='head_gasket.'+s;self.mark(g,'blown',1-(1-self.hurt(g))*math.sqrt(kept))
                 else:self.mark('crankshaft','scored',1-(1-self.hurt('crankshaft'))*kept)
         if r.get('fuel') is not None:self.set['fuel']=round(clip(number(r['fuel'],0.)/.745,0.,ADJUST['fuel']['max']),3)
-        self.loads={};self.cache=None;out=self.since(old)
+        self.loads={};self.cache=self.watched=None;out=self.since(old)
         out['damage']=[dict(part=i,text=self.fault(i)) for i in PARTS if self.harm.get(i)!=old['harm'].get(i) and i in self.harm]
         return out
     def fault(self,i):

@@ -179,8 +179,9 @@ constexpr IgnitionDelay end_gas{.0035,760.,4e6,10000.,1.15};       // of the cha
 // The air of the day at height zero: K, Pa, share of the vapour it could hold, kg/m3.
 struct Sky {double temperature=293.15,pressure=101325,humidity=.5,density=moist_density(293.15,101325,.5);
  Sky above(double height)const{const double p=pressure_above(pressure,height,temperature);return {temperature,p,humidity,moist_density(temperature,p,humidity)};}};
+struct Prepared{std::shared_ptr<const Build> from,to;Spec given;void work_out(const double* spec);};      // what car_adjust() will need, see Car::adjust()
 struct Car {
- std::shared_ptr<const Build> setup;Body body,motor;Corner c[4];Joint joints[nj];
+ std::shared_ptr<const Build> setup;std::shared_ptr<Prepared> prepared;Body body,motor;Corner c[4];Joint joints[nj];
  bool shaft_engaged=false;
  double input[8]{},damage[8]{},rack=0,gas=0,brake=0,clutch=0,boost=0,fuel=0,burn=0,health=1;
  double engine_torque=0,clutch_load=0,mesh_load=0,rack_force=0,shift=0,hold=0,traction=1,shaft_angle[2]{},drive[2]{},wake=0;

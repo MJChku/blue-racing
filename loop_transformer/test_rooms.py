@@ -6,6 +6,7 @@ The source copy, simulated garages, learned drivers and databases are disposable
 import argparse
 import concurrent.futures as futures
 import contextlib
+import copy
 import io
 import json
 import math
@@ -47,7 +48,9 @@ def snapshot(root):
     shutil.copy2(HERE/'requirements.txt',root/'requirements.txt')
     for path in HERE.glob('*.py'):
         shutil.copy2(path, root / path.name)
-    for name in ('engine', 'physics', 'parts', 'race'):
+    shutil.copy2(HERE/'Makefile',root/'Makefile')
+    if (HERE/'.cache/native').is_dir():shutil.copytree(HERE/'.cache/native',root/'.cache/native')      # make compiles only what is newer
+    for name in ('engine', 'physics', 'parts', 'race', 'game'):
         shutil.copytree(HERE / name, root / name,
                         ignore=shutil.ignore_patterns('.cache', '__pycache__'))
     # The binding fingerprints the compiler and copied sources again at import.
@@ -207,7 +210,7 @@ def endurance(root, api, crash_only=False):
     peak_spin=(0.,0.,0,0.)
     free_samples=0
     free_peak=0.
-    original_close = room.close
+    original_close = room.closed
     def capture(car):
         targets = {}
         for i, corner in enumerate(api.CORNERS):
@@ -219,7 +222,7 @@ def endurance(root, api, crash_only=False):
                 targets[part] = 1-(1-old)*max(0.,min(1.,remaining))
         wear_expected[car.id] = targets
         original_close(car)
-    room.close = capture
+    room.closed = capture
     last_moving = 0.
     base = room.last
     clock = types.SimpleNamespace(monotonic=lambda: base + room.t)
@@ -269,7 +272,7 @@ def endurance(root, api, crash_only=False):
                 first_stop = (round(room.t,2), pitcar.compound())
             app.keep(room)
             if tick % 12000 == 11999:
-                learned = Path(api.driving._KEEP)
+                learned = Path(api.racing.home())
                 files_and_memory.append((round(room.t), len(list(learned.glob('*.json'))),
                                          len(list((root/'garages').glob('*.json'))), process_memory()))
                 checkpoints.append((round(room.t), db_size(app), len(room.fresh),len(room.loose),
@@ -365,31 +368,22 @@ def workload(root,api,nrooms,warm=True,seconds=2):
     app=app_at(root,api)
     grids=[enter_grid(app,8) for _ in range(nrooms)]
     app.garage.parts  # exclude the one-time workshop drawing build from steady racing
-    steps=[];native=[];sqlite_reads=[];cpu=[];decisions=[];attrition=[];plans=[]
-    native_cpu=[]
+    sqlite_reads=[];cpu=[];attrition=[]
     def timer(target,method,values):
         original=getattr(target,method)
         def call(*args,**kwargs):
             begin=time.perf_counter()
-            thread_start=time.thread_time() if method=='world_step' else 0.
             try:return original(*args,**kwargs)
-            finally:
-                values.append(time.perf_counter()-begin)
-                if method=='world_step':native_cpu.append(time.thread_time()-thread_start)
+            finally:values.append(time.perf_counter()-begin)
         setattr(target,method,call)
     timer(app.journal,'read',sqlite_reads)
-    import driver
-    original_plan = driver.plan
-    timer(driver,'plan',plans)
     for room,players in grids:
         # Steady input at the rolling start, freshly issued by each owner.
         for car in room.cars:
             car.mode='Balanced';car.last=time.monotonic()
             if warm:car.driver.limit(car.mode)
         room.lock=TimedLock(room.lock)
-        timer(room,'step',steps);timer(room.world,'world_step',native)
-        timer(room,'decide',decisions);timer(room,'attrition',attrition)
-    plans.clear()
+        timer(room,'attrition',attrition)
     barrier=threading.Barrier(8*nrooms+1)
     start=[0.]
     def client(i,player):
@@ -418,9 +412,8 @@ def workload(root,api,nrooms,warm=True,seconds=2):
         replies=[j.result() for j in jobs]
     elapsed=time.perf_counter()-wall_start
     clocks=[r.t for r,_ in grids]
-    overhead=(sum(r.live.cpu for r,_ in grids)+sum(cpu)-sum(native_cpu))/elapsed/nrooms
+    overhead=(sum(r.live.cpu for r,_ in grids)+sum(cpu)-sum(r.cost[0] for r,_ in grids))/elapsed/nrooms
     app.shutdown()
-    driver.plan = original_plan
     sizes=[]
     for player,(_,_,bodies) in zip((p for _,ps in grids for p in ps),replies):
         for body in bodies:
@@ -428,7 +421,7 @@ def workload(root,api,nrooms,warm=True,seconds=2):
             sizes.append(len(body))
     lat=[s for times,_,_ in replies for s in times]
     late=[s for _,times,_ in replies for s in times]
-    waits=[x for r,_ in grids for x in r.lock.wait];holds=[x for r,_ in grids for x in r.lock.held]
+    ticks=max(1,sum(r.t/api.TICK for r,_ in grids));waits=[x for r,_ in grids for x in r.lock.wait];holds=[x for r,_ in grids for x in r.lock.held]
     check(f'{nrooms} live room clocks', all(abs(t-(wall_start+elapsed-start[0]))<.25 for t in clocks),
           f'virtual {clocks} vs wall {wall_start+elapsed-start[0]:.3f} s')
     if warm:
@@ -437,10 +430,9 @@ def workload(root,api,nrooms,warm=True,seconds=2):
     print(f'MEASURE {nrooms} rooms x 8 cars/clients at 20 Hz ({"warm" if warm else "cold mode plans"}) | replies {len(lat)}/{160*nrooms*seconds}, '
           f'mean bytes {sum(sizes)//len(lat)}, clocks {[round(t,3) for t in clocks]}, '
           f'p50/p99 ms: answer {quantiles(lat)}, from due {quantiles(late)}, '
-          f'room step {quantiles(steps)}, native {quantiles(native)}, room lock wait {quantiles(waits)}, '
+          f'tick mean {1000*sum(r.cost[1] for r,_ in grids)/ticks:.2f} ms, engine {1000*sum(r.cost[0] for r,_ in grids)/ticks:.2f} ms, longest {1000*max(r.cost[2] for r,_ in grids):.1f} ms, room lock wait {quantiles(waits)}, '
           f'held {quantiles(holds)}, journal read {quantiles(sqlite_reads)}, '
-          f'driver decision {quantiles(decisions)}, attrition {quantiles(attrition) if attrition else None}, '
-          f'plans during run {len(plans)}, longest {1000*max(plans,default=0):.1f} ms, '
+          f'attrition {quantiles(attrition) if attrition else None}, '
           f'mean handler thread CPU {1000*statistics.mean(cpu):.3f} ms, outside physics {overhead:.3f} cores/room',flush=True)
 
 
@@ -564,9 +556,9 @@ app.journal.add(owner,'old','result','finish','from old location')
     moved="""
 from arena import Arena
 from pathlib import Path
-import engine, driver, os
+import engine, racing, os
 app=Arena();owner='a'*40;root=Path(os.environ['RACE_DATA_HOME']).resolve()
-assert driver._KEEP.is_relative_to(root) and Path(engine._lib._name).is_relative_to(root)
+assert racing.home().resolve().is_relative_to(root) and Path(engine._lib._name).is_relative_to(root)
 assert app.journal.read(owner)[0]['text']=='from old location' and app.garage.car(owner).set['fuel']==44
 app.garage.request(dict(op='adjust',owner=owner,id='fuel',value=45),crew=('adjust','service','measure'))
 app.journal.add(owner,'new','result','finish','new location')
@@ -760,10 +752,8 @@ def contracts(root,api):
     # Four used tyres enter this stint with different amounts of tread. The
     # native counters are cumulative, including the 20% already recorded.
     raw=dict(car.raw,wear=(.2,.4,.6,.8))
-    with mock.patch.object(car,'used',[0.,.25,.50,.75]),mock.patch.dict(car.wear_base,wear=(.2,)*4), \
-         mock.patch.object(room.world,'car_state',return_value=raw):
-        car.refresh(room.world)
-        reported=car.data()['tyre_life']
+    twin=copy.copy(car);twin.used=[0.,.25,.50,.75];twin.worn_before=(.2,)*4;twin.raw=raw;api.lib.car_work_out(twin._c)
+    reported=twin.data()['tyre_life']
     car.refresh(room.world)
     expected=[100.,56.25,25.,6.25]
     check('tread percentages in corner order', len(reported)==4 and all(abs(a-b)<1.e-8 for a,b in zip(reported,expected)),

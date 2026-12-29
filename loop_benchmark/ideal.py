@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
 import numpy as np
 from arena import Room,Journal,secret,LINE,index
+from types import SimpleNamespace
 from driver import learn,ARC,CREST,SLOPE,G
 from circuit import center,section,LENGTH,STEP
 N=len(ARC);CREST_,SLOPE_=np.array(CREST),np.array(SLOPE)
@@ -53,7 +54,7 @@ def lap(mode):
     a.refresh(w);room.t=20.;rows=[];off=[]
     while a.s<s0+LENGTH+40 and not a.wrecked:
         room.step();rows.append((a.s,a.y,a.v,a.gas,a.brake));off+=[e for e in a.events if e.startswith(('Off','Hit'))];a.events.clear()
-    return mode,skill,np.array(rows),off,np.array(a.driver.limit(mode))
+    return mode,SimpleNamespace(lat=skill.lat,stop=skill.stop,go=skill.go),np.array(rows),off,np.array(a.driver.limit(mode))
 def split(r):
     mode,skill,rows,off,plan=r;car=Car(skill);grid=np.arange(N)*STEP;at=np.where(grid<640,grid+LENGTH,grid)
     y,v,gas,foot=(np.interp(at,rows[:,0],rows[:,i]) for i in range(1,5))

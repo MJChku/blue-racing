@@ -5,8 +5,10 @@ the car. `tables` hands over the parts and screws as they stand, `take` reads ho
 off its bearings or an open pipe mean for the running engine is still told to it from here.
 """
 import math
+import json
 import numpy as np
 import engine
+from native import lib,load,ok
 from parts import geometry as geo
 from parts.materials import MATERIALS
 from parts.holding import *
@@ -105,17 +107,45 @@ class Slack:
         if len(new) and not sits.any():self.given[:,H.STATE_AT]=screws;self.cache=None;return out,fell
         new=new[sits]
         for n in new.tolist():
-            q,v=IDS[n],self.screws[IDS[n]];turns,clamp,good,used,bed,done,*marks=screws[n].tolist();s=SCREWS[q]
+            q=IDS[n];v=self.screws[q];turns,_,good=screws[n,:3].tolist()
             if v[3]>0 and (turns<=0 or good<=0):fell.add(q)
             if v[3]<=0 and driven:continue
-            if driven and turns<=0 and good>0:good=-1.
-            v[:]=[turns,clamp/f[n],s['nut']*s['diameter']*1e-3*clamp/f[n],good];out.append(q)
-            if used>0:self.tired[q]=min(1.,used)
-            else:self.tired.pop(q,None)
-            if bed or done<1:self.bedded[q]=(bed,done)
-            self.screw_marks(q,marks,f[n])
+            self.adopt(q,screws[n].tolist(),f[n],driven);out.append(q)
         if len(new):self.given[:,H.STATE_AT]=screws;self.cache=self.watched=None
         return out,fell
+    def adopt(self,q,row,f,driven):
+        """Screw q is now as the engine has it."""
+        turns,clamp,good,used,bed,done,*marks=row;s=SCREWS[q]
+        if driven and turns<=0 and good>0:good=-1.
+        self.screws[q][:]=[turns,clamp/f,s['nut']*s['diameter']*1e-3*clamp/f,good]
+        if used>0:self.tired[q]=min(1.,used)
+        else:self.tired.pop(q,None)
+        if bed or done<1:self.bedded[q]=(bed,done)
+        self.screw_marks(q,marks,f)
+    def lend(self,c,loads,aged_at):
+        """Nothing is slack or moves: C++ goes on listening to car c (game/room/quiet.hpp) and wakes this assembly when there is something to do."""
+        v=np.array([self.screws[i] for i in IDS])[:,[0,1,3,3]];v[:,3]=spread_of(self.seed);gone=loads[:,2]
+        joints=np.array([[*map(float,self.loads.get(j,(0.,0.,0))),j in self.loads,g>.5] for j,g in zip(JOINTS_IN_ROW,gone.tolist())])
+        before=np.zeros((len(NAMES),3))
+        for n,x in self.struck_before.items():before[ROW_OF_NAME[n]]=(*x,1.)
+        self.lent=[np.ascontiguousarray(x,float) for x in (self.given[:,H.STATE_AT],v,self.drifted,[self.late.get(a,0.) for a in TIMING],joints,before)];g,v,d,l,j,b=(x.ctypes.data for x in self.lent)
+        lib.quiet_lend(c,g,v,bytes(self.on[p] for p in PARTS),d,l,j,b,self.ran,aged_at)
+    def wake(self,c):
+        """Take over what C++ has kept meanwhile. Returns the highest temperatures that it saw."""
+        given,joints=np.empty((len(IDS),SCREW_STATE)),np.empty((len(JOINTS_IN_ROW),4));rows,parts=np.empty_like(given),np.empty((len(NAMES),H.AT['hold_state']['mass'].stop));fresh=np.zeros(len(IDS),np.int8);drifted,hot=np.empty(max(1,len(KNOBS))),np.empty(6)
+        changed=lib.quiet_take(c,*(x.ctypes.data for x in (given,rows,fresh,parts,drifted,joints,hot)));more=load(lib.quiet_heard(c));f=spread_of(self.seed)
+        for n in np.flatnonzero(fresh==1).tolist():self.adopt(IDS[n],rows[n].tolist(),f[n],True)
+        for n in np.flatnonzero(fresh==2).tolist():self.tired[IDS[n]]=min(1.,rows[n,3].item())      # it only used up more of its life
+        if changed:self.given[:,H.STATE_AT]=given;self.cache=self.watched=None
+        self.picture(parts);self.drifted=drifted[:len(KNOBS)].tolist();self.struck_before={n:x[1:3] for n,x in self.struck.items()};self.ran=more['ran']
+        self.knocks={NAMES[n]:(self.struck[NAMES[n]][0],w,hz,self.struck[NAMES[n]][3]) for n,w,hz in more['knocks']};j=joints.tolist()
+        for n,name in enumerate(JOINTS_IN_ROW):
+            if name in self.loads and j[n][3]:self.loads[name]=(j[n][0],j[n][1],j[n][2] or self.loads[name][2])
+        for n in more['order']:self.loads[JOINTS_IN_ROW[n]]=(j[n][0],j[n][1],j[n][2])
+        return hot.tolist()
+    def picture(self,parts):
+        self.poses={NAMES[n]:parts[n,2:9].tolist() for n in np.flatnonzero(parts[:,1]>.5).tolist()}
+        self.struck={NAMES[n]:([*(PIECE_ROWS[n,PA['centre']]+parts[n,MOVED])],*parts[n,STRIKES].tolist()) for n in np.flatnonzero(parts[:,LEADS]>0).tolist()}
     def take(self,world,i):
         """Read what the drive has done to the screws since the last time. Returns the parts that came off, then the ids of screws whose row fell out of a part that stays."""
         now=world.car_held(i)
@@ -125,8 +155,7 @@ class Slack:
             p=NAMES[n]
             if self.on[p]:self.tear(p);off.append(p)
         if off:self.shed=True
-        self.poses={NAMES[n]:parts[n,2:9].tolist() for n in np.flatnonzero(parts[:,1]>.5).tolist()}
-        self.struck={NAMES[n]:([*(PIECE_ROWS[n,PA['centre']]+parts[n,MOVED])],*parts[n,STRIKES].tolist()) for n in np.flatnonzero(parts[:,LEADS]>0).tolist()}
+        self.picture(parts)
         for q in fell:
             s=SCREWS[q];row=ROWS_OF[q]
             if self.on[s['part']] and not any(map(self.holds,row)) and row not in self.told:self.told.add(row);off.append(row[0])
@@ -230,3 +259,6 @@ class Slack:
     def moving_parts(self):
         slide,_=self.moving(1);return dict(slide=slide or .5,throw=.043,rod=.143,clutch=self.now('clutch')['torque']/.054 if self.on['clutch'] else 0.)
 ROWS_OF={i:tuple(ids) for ids in {**TIGHTNESS,**{(j,k):v for j,c in JOINED.items() for k,v in c.items()}}.values() for i in ids}
+JOINTS_IN_ROW=list(SPOTS);ROW_OF_NAME={n:k for k,n in enumerate(NAMES)};SCREW_STATE=H.STATE_AT.stop-H.STATE_AT.start
+ok(lib.quiet_bolts(json.dumps(dict(columns=SCREW_STATE,knobs=len(KNOBS),parts=N_PARTS,part_of=[ROW[SCREWS[i]['part']] for i in IDS],timing=[ROW['cam_sprocket_'+a[11:]] for a in TIMING],centre=PIECE_ROWS[:,PA['centre']].tolist(),
+    clusters=[[ROW[k[0]],ROW[k[1]],HALF*sum(CLAMP[i] for i in ids),[SPOT[i] for i in ids]] for k,ids in TIGHTNESS.items()],joints=[[int(j in JOINED),int(j.startswith('shaft'))] for j in JOINTS_IN_ROW])).encode()))

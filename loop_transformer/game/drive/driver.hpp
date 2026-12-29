@@ -65,10 +65,17 @@ Plan dry_plan(const Skill&, double effort, double top);
 double tilt(int i, double y, double grip);                             // how much more a bend can take in the banked lane, for a car at y with this grip in g
 std::vector<char> slide_rooms(Skill);                                  // for every station: is there room for a slide that starts here?
 double judgement(int64_t station, int64_t seed);
+double slide_speed(double curve, const Skill&);                        // speed at which a held drift follows a bend of this curvature
+double lean_to(double curve);                                          // body slip wanted for a bend ahead
+struct Body { double see, kick, react, hands, rack, press; };           // s of road seen before a slide, rad of the jerk that starts it, s to feel one, deg/s at the steering wheel, its turns per turn of the front wheels, pedal strokes per second
+Body body();
+double& held_drift();                                                  // body slip of a held drift, rad; only an experiment changes it (loop_benchmark/slides.py)
 
 struct Feet { double wheel = 0., gas = 0., brake = 0.; };
 double steer(const Sensors&, double curve, double ahead, double target, double heading, const Skill&, double feel = 1., const double* extra = nullptr);
 
+Feet hold(const Sensors&, const Sensors& free, double curve, double target, double heading, const Skill&, double want, double change = 0.);      // a slide of `want` rad through a bend
+double swing_to(double& angle, double want, double dt);                // a car cannot swing over at once: moves the angle and says how fast, rad/s
 struct Sight : Sensors { const Sensors* real; };                       // the car as its driver knows it at this moment
 
 struct Driver {                                                        // one driver's plans and state from moment to moment
@@ -98,7 +105,7 @@ struct Driver {                                                        // one dr
     const std::vector<double>& runway(Mode);                           // for every station the metres of road ahead on which two cars fit side by side
     Plan think(Mode, const Film&) const;
     struct Expected { std::optional<Wet> wet; bool tried; double level; Film film; std::array<Plan, 6> plans; };
-    Expected expect(double water, double rain, const Spec&, const Joints&, const Air*, bool wet_tyres) const;      // a plan for the water that stands on the road now: slow, for a thread of its own
+    Expected expect(double water, double rain, const Spec&, const Joints&, const Air*, bool wet_tyres, bool patient = false) const;      // a plan for the water that stands on the road now: slow, for a thread of its own. patient: try the car first, however long it takes
     void take(const Expected&);
     double nerve() const { return .45*std::sin(seed); }                // some gamble on the weather, some do not
     bool notice(const Sensors&, double dt);                            // the water ahead, as far as it can be seen; true when the car has just begun to float
@@ -108,15 +115,17 @@ struct Driver {                                                        // one dr
     bool compare(const Sensors&, double dt);
     void replan();
     std::pair<double, double> pedals(const Sensors&, double goal, int i);
+    bool forgetful = false;                                            // never presses the clutch: a test asks what becomes of the engine then
+    double arms = 0.;                                                  // s of the delay that somebody else takes: arms that are bodies in the engine
     double delay(const Sensors&) const;
+    int hand(const Sensors&, double v) const;                          // the gear for a slide at speed v
+    Sight look(const Sensors&);                                        // what reaches the driver now
     bool restart(const Sensors&);
     Feet drive(const Sensors&, double goal, double target, std::optional<double> heading);
 private:
     double error(const Sensors&, double length, int other = 0) const;
     double believe(const Sensors&) const;
-    int hand(const Sensors&, double v) const;
     std::pair<double, double> foresee(double b, double r, size_t from, double v, double grip) const;
-    Sight look(const Sensors&);
     Feet think_ahead(const Sight&, double goal, double target, std::optional<double> heading);
 };
 }

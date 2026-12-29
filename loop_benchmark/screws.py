@@ -18,7 +18,7 @@ for var in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS'):
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
 from arena import Assembly, Car, Room, Journal, Driver, LENGTH, TICK
 from parts.tables import SCREWS, TOOLS
-import driver
+import native,racing
 
 GROUPS=[
     ('Wheel nuts','rim.fl.s1'), ('Hub bearing bolts','bearing.fl.s1'),
@@ -52,7 +52,7 @@ def set_torque(a,ids,percent):
 def trial(case):
     label,key,percent,long,home=case
     random.seed(917)
-    driver._KEEP=Path(home)/'driver'
+    native.open_(Path(home)/'driver')
     a=Assembly();ids=group(key);joint=SCREWS[key]['joint']
     set_torque(a,ids,percent)
     initial=sum(a.screws[i][1] for i in ids)
@@ -70,7 +70,7 @@ def trial(case):
     room=Room(True,Journal(Path(home)/f'{key}-{percent}-{int(long)}.sqlite'))
     car=Car('Test driver',2,owner='test',external=True,assembly=a)
     # Identical driver, speed plan, weather, fuel and initial pose for every case.
-    std=Car('Reference',2);car.driver=Driver(driver.learn(std.spec,std.joints),1.)
+    std=Car('Reference',2);car.driver=Driver(racing.learn(std.spec,std.joints),1.)
     car.driver.seed=0.;car.luck=0.;car.mode='Push';car.driver.limit('Push')
     room.cars.append(car);room.place(car);room.run='racing'
     start=car.s;target=start+(LENGTH if long else 1000.);limit=900 if long else 70
@@ -173,8 +173,8 @@ def main():
     parser.add_argument('--jobs',type=int,choices=range(1,9),default=7)
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as home:
-        driver._KEEP=Path(home)/'driver'
-        std=Car('Reference',2);driver.learn(std.spec,std.joints)
+        native.open_(Path(home)/'driver')
+        std=Car('Reference',2);racing.learn(std.spec,std.joints)
         cases=[(label,key,p,args.long,home) for label,key in GROUPS for p in LEVELS]
         with multiprocessing.Pool(args.jobs) as pool:
             rows=pool.map(trial,cases,chunksize=1)

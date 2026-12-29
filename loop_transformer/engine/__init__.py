@@ -205,7 +205,7 @@ for _name, _result, _args in [
     ('world_assign',None,[V,V]), ('world_step',None,[V,D]), ('world_air',I,[V,D,D,D]), ('world_ground',D,[V,D,D]),
     ('world_scrapes',I,[V,P,I]), ('world_save',C.c_long,[V,C.c_char_p,C.c_long]), ('world_load',I,[V,C.c_char_p,C.c_long]), ('car_grip',I,[V,I,P]),
     ('car_mount_rates',I,[V,I,P]), ('world_events',I,[V,P,I]), ('world_loose',I,[V,P,I]), ('car_add',I,[V,P,D,D,D]), ('car_remove',None,[V,I]),
-    ('car_refit_installed',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit_joints',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit',I,[V,I,P,C.c_uint,C.c_uint]), ('car_respec',None,[V,I,P]), ('car_adjust',I,[V,I,P]), ('car_respec_parts',I,[V,I,P,C.c_uint]), ('car_input',None,[V,I,P]), ('car_state',I,[V,I,P]),
+    ('car_refit_installed',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit_joints',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit',I,[V,I,P,C.c_uint,C.c_uint]), ('car_respec',None,[V,I,P]), ('car_prepare',V,[V,I]), ('car_prepared_spec',I,[V,P]), ('car_prepared',I,[V,I,V]), ('car_prepared_free',None,[V]), ('car_adjust',I,[V,I,P]), ('car_respec_parts',I,[V,I,P,C.c_uint]), ('car_input',None,[V,I,P]), ('car_state',I,[V,I,P]),
     ('car_ageing',I,[V,I,P]), ('age_filter',D,[D]), ('age_blend',D,[D,D,D]), ('age_boil',D,[D,D,D]),
     ('car_uprights',I,[V,I,P]), ('car_tread_bands',I,[V,I,P]), ('car_tread_marks',I,[V,I,P]),
     ('car_joints',I,[V,I,P]), ('car_joint_loads',I,[V,I,P]), ('car_joint_feedback',I,[V,I,P]), ('car_joint_clamp',I,[V,I,I,D,D]), ('car_joint',None,[V,I,I,P]), ('car_measure',I,[P,P,P]), ('car_measure_installed',I,[P,P,P,P]),
@@ -542,6 +542,14 @@ def _nord_surface(circuit):
 
 
 
+class Prepared:
+    def __init__(self,h):self.h=h
+    def __call__(self,spec):
+        spec=pack(spec)
+        if self.h:_lib.car_prepared_spec(self.h,_ptr(spec))
+        return spec
+    def __del__(self):
+        if self.h:_lib.car_prepared_free(self.h);self.h=None
 class World:
     def __init__(self, track=None, step=.0005, width=None):
         """width: a row per station of half the tarmac, left rail, right rail, or None for a 12 m road with rails at 10 m.
@@ -684,6 +692,11 @@ class World:
         if _lib.car_feel(self._w,i,_ptr(a))<0:raise IndexError(i)
         return a
 
+    def car_prepare(self,i):
+        """Something to call with a spec, on any thread while the world goes on, before car_adjust() gets that spec: it does the long part of it. Hand it to car_prepared() in between."""
+        return Prepared(_lib.car_prepare(self._w,i))
+    def car_prepared(self,i,prepared):
+        if prepared.h:_lib.car_prepared(self._w,i,prepared.h)
     def car_adjust(self,i,spec):
         """Take over what loose screws change while the car drives: engine, clutch, cooling, brakes, seals, rod lengths. The motion goes on."""
         values=pack(spec)

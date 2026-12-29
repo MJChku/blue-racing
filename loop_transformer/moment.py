@@ -22,12 +22,9 @@ def pose(raw):
 def spot(raw,i):
     """Where wheel i stands on the map: the engine gives it from the middle of the car."""
     x,z,h=pose(raw);c,n=math.cos(h),math.sin(h);u,w=raw['wheel_position'][3*i],raw['wheel_position'][3*i+2];return [round(x+u*c+w*n,2),round(z-u*n+w*c,2)]
-def look(a,room,ratio):
-    """One line of the notes, twenty times per second. Reading only; the engine's answer is not changed afterwards, so it is kept as it is."""
-    return (room.t,a.raw,a.gas,a.brake,a.steering*ratio,getattr(a,'depths',None) or (0.,)*4,a.turned,[(b.id,b.name,b.color,b.raw) for b in room.cars if b is not a and not b.gone and abs(math.remainder(b.s-a.s,LENGTH))<120])
 def seconds(looks,t0,spec,skill,limit):
     """The seconds round t0, ten times each: time, place, speed, what it could be, feet, hands, tyres, and the way over the road from above."""
-    rows=[x for x in looks if t0-BEFORE-1e-6<=x[0]<=t0+AFTER][::2];out=dict(t=[],s=[],y=[],v=[],limit=[],gas=[],brake=[],wheel=[],grip=[],slide=[],at=[],marks=[]);others={}
+    rows=looks;out=dict(t=[],s=[],y=[],v=[],limit=[],gas=[],brake=[],wheel=[],grip=[],slide=[],at=[],marks=[]);others={}
     for t,raw,gas,brake,wheel,depths,turned,near in rows:
         v=max(0.,raw['velocity'][2]);use=grip(spec,raw['slip_ratio'],raw['slip_angle'],[skill.left(1000*d,v) for d in depths]);on=[l>200 for l in raw['load']];l=limit(raw['s'],1000*sum(depths)/4)
         for k,x in dict(t=round(t-t0,2),s=round(raw['s'],1),y=round(raw['y'],2),v=round(v*3.6,1),limit=None if l>=94 else round(l*3.6),gas=round(100*gas),brake=round(100*brake),wheel=round(wheel),slide=round(math.degrees(turned),1),

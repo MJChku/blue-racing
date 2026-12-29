@@ -116,7 +116,7 @@ class LookBack(unittest.TestCase):
     def test_sight(self):
         see=learn.sight();self.assertEqual(len(see),len(learn.index.__globals__['bend']));self.assertGreater(see.max(),300);self.assertLess(see.min(),80);self.assertGreater(learn.stopping(Skill(),30.),30+30**2/20-1)
     def test_a_mistake_in_the_story_does_not_stop_a_race(self):
-        r=object.__new__(learn.Recorder);r.rows=r.events=None;r.start=0
+        r=object.__new__(learn.Recorder);r.start=0      # nothing was written down
         with mock.patch('traceback.print_exc'):self.assertIsNone(r.story(mock.Mock()))
     def test_recorded_examples(self):
         e=json.loads((learn.HERE/'examples.json').read_text(encoding='utf-8'));calm,hasty=learn.review(e['calm']),learn.review(e['hasty'])

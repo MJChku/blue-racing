@@ -5,7 +5,7 @@ from multiprocessing import Pool
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'loop_transformer'))
-from driver import _Trial as Trial,_keep,hold,swing,lean_to,ring,learn,clip,slide_speed,Driver,SLIDE
+from driver import BODY,Driver,Trial,clip,hand,hold,keep,learn,ring,slide_speed,swing
 from engine import pack,SPEC
 from assembly import Assembly
 from arena import Room,Journal,secret,spot,index,LINE,ARC,TICK
@@ -27,19 +27,19 @@ def link(radius):
     return np.array(out)
 def pad(case):
     kind,radius,both=case;_,spec,joints,skill=build(kind);k=1/radius;track=link(radius) if both else ring(radius);pace=slide_speed(k,skill)
-    c=Trial(spec,joints,track,pace*.95);gear=Driver(skill).hand(c,pace);arc=lambda s:track[int(s/4)%len(track),3]
+    c=Trial(spec,joints,track,pace*.95);gear=hand(Driver(skill),c,pace);arc=lambda s:track[int(s/4)%len(track),3]
     end=len(track)*4-250 if both else 1e9;angle=0.;start=None;slip=[];wide=0.;good=n=0;how='held';sides=set()
     while c.t<(30 if both else 20) and c.s<end:
-        now=arc(c.s+c.v*.1);want=lean_to(arc(c.s+c.v*SLIDE['see']))
-        if c.t<.5:c.go(_keep(c,k,skill),.4,0,gear);continue
+        now=arc(c.s+c.v*.1);ahead=arc(c.s+c.v*BODY['see']);want=swing(0.,ahead,0.)[2]
+        if c.t<.5:c.go(keep(c,k,skill),.4,0,gear);continue
         if start is None and c.beta>-.13:
-            c.go(_keep(c,k,skill)+SLIDE['kick'],1.,0,gear)
+            c.go(keep(c,k,skill)+BODY['kick'],1.,0,gear)
             if c.t>4:how='no slide started';break
             continue
         if start is None:start=c.t;angle=want
-        angle,change=swing(angle,want,.02)
+        angle,change,_=swing(angle,ahead,.02)
         if gear<len(skill.ratios)-1 and skill.ratios[gear]*c.v*1.08>skill.redline:gear+=1
-        w,g,b=hold(c,now,0.,0.,skill,angle,change);c.go(w,g,b,gear)
+        w,g,b=hold(c,now,skill,angle,change);c.go(w,g,b,gear)
         if c.t>start+1.5:
             n+=1;good+=.17<abs(c.beta)<.87;slip.append(math.degrees(abs(c.beta)));wide=max(wide,abs(c.y))
             if abs(c.beta)>.17:sides.add((c.s//(len(track)*4/4.6 if both else 1e9),c.beta>0))

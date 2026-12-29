@@ -2,9 +2,8 @@
 import json,math,random,shutil,subprocess,tempfile,threading,time,unittest
 from pathlib import Path
 from arena import Arena,Journal,LENGTH,LINE,HEAD,Room,index,secret
-from driver import Driver
 from garage import Garage
-from human import CAREFUL,HOLD,Pilot
+from racing import CAREFUL,HOLD,Driver,Pilot
 from test_garage_agent import Case,OWNER,OTHER
 import garage_agent
 from assembly import Assembly
@@ -24,7 +23,7 @@ class Seat:
             time.sleep(.05)
         self.room.run='racing';self.clock=time.monotonic();self.hands=Driver(self.a.driver.skill,1.);self.hands.seed=1.;self.told=[];self.was=0.
         # The delay of the built-in driver counts the .06 s in which a muscle takes up its force. Here the arms of the engine take that time themselves (arms::muscle in engine/hands.cpp).
-        slow=self.hands.delay;self.hands.delay=lambda car:slow(car)-.06
+        self.hands.arms=.06
     def close(self):self.arena.shutdown() if hasattr(self.arena,'shutdown') else None;self.tmp.cleanup()
     def tick(self,silent=False,**d):
         self.room.wall=self.clock;self.clock+=.025;self.a.last=self.clock
@@ -145,7 +144,7 @@ class Wheel(unittest.TestCase):
         for _ in range(40):s.tick()
         self.assertEqual(rpm(),0.);n=0
         while rpm()<700 and n<80:s.tick(starter=True);n+=1
-        self.assertTrue(12<n<50,n);s.drive(6);self.assertGreater(s.a.v,10)
+        self.assertTrue(12<n<50,(n,rpm(),s.a.ahead,s.a.gear,s.a.pilot.on));s.drive(6);self.assertGreater(s.a.v,10)
         with self.assertRaises(ValueError):s.a.pilot.hear(dict(starter=1),0.)
     def test_bad_messages_change_nothing(self):
         p=Pilot()

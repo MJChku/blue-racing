@@ -16,6 +16,10 @@ def form(kind,at,turn,half,inner=0.,sector=math.pi,hole=0.):
     """The same shape as numbers for engine/hands_work.cpp: 0 box, 1 tube or bar about y, open where it is more than `sector` away from z, 2 bar with round
     ends from `at` along y. A box may have a round `hole` along x."""
     return [float(kind),*map(float,at),*np.asarray(turn,float).T.ravel().tolist(),*map(float,half),float(inner),float(sector),float(hole)]
+def rows(f):
+    """The rows of `form` of one piece. The common pieces work them out only here, for the hands: the start of the game asks for thousands of pieces and no rows."""
+    if callable(f.forms):f.forms=f.forms()
+    return f.forms
 def forms(mesh):
     """All pieces of a drawn shape as rows of `form`, in the frame of the part."""
     out=[]
@@ -26,7 +30,7 @@ def forms(mesh):
         else:
             axis=AXES[m.get('axis','y')]
             for f in shapes(m):
-                for r in f.forms:r=list(r);r[1:4]=(axis@np.array(r[1:4])+at).tolist();r[4:13]=(axis@np.array(r[4:13]).reshape(3,3).T).T.ravel().tolist();out.append(r)
+                for r in rows(f):r=list(r);r[1:4]=(axis@np.array(r[1:4])+at).tolist();r[4:13]=(axis@np.array(r[4:13]).reshape(3,3).T).T.ravel().tolist();out.append(r)
     add(mesh,np.zeros(3));return out
 def join(d):
     """Distance to a shape that is the product of its sides: `d` holds the distance beyond each side."""
@@ -36,13 +40,13 @@ def box(size,at=(0,0,0),turn=None):
     def f(p):
         q=p-at;q=q if turn is None else q@turn
         return join((abs(q)-h).T)
-    f.forms=[form(0,at,np.eye(3) if turn is None else turn,h)]
+    f.forms=lambda:[form(0,at,np.eye(3) if turn is None else turn,h)]
     f.matter=[(0,1.,at,*(np.eye(3) if turn is None else np.array(turn).T)[:2],np.array(size,float))];f.box=(h,at,np.eye(3) if turn is None else np.array(turn));return f
 def cylinder(r,l,inner=0.,at=(0,0,0),along=(0,1,0)):
     at,d=np.array(at,float),np.array(along,float);d/=np.linalg.norm(d)
     def f(p):
         q=p-at;t=q@d;s=np.sqrt(np.maximum((q*q).sum(1)-t*t,0));return join(np.array([abs(t)-l/2,np.maximum(s-r,inner-s) if inner else s-r]))
-    f.cylinder=(at,d,r,l,inner or -9.);f.forms=[form(1,at,facing(d),(r,l/2,r),inner)]
+    f.cylinder=(at,d,r,l,inner or -9.);f.forms=lambda:[form(1,at,facing(d),(r,l/2,r),inner)]
     f.cylinder=(at,d,r,l,inner or -9.);f.matter=[(1,1.,at,(0.,0.,0.),d,(r,inner,l))];return f
 def between(a,b,r,inner=0.):
     a,b=np.array(a,float),np.array(b,float);return cylinder(r,np.linalg.norm(b-a),inner,(a+b)/2,b-a)
@@ -63,7 +67,7 @@ def pipe(points,r):
     def f(p):
         v=p[:,None]-a;t=np.clip((v*d).sum(2)/n,0,1);w=v-t[...,None]*d;return np.sqrt((w*w).sum(2).min(1))-r
     # Every third knee is enough to touch and grip it.
-    k=[*range(0,len(q)-1,3 if len(q)>4 else 1),len(q)-1];f.forms=[form(2,q[i],facing(q[j]-q[i]),(r,np.linalg.norm(q[j]-q[i]),r)) for i,j in zip(k,k[1:])]
+    k=[*range(0,len(q)-1,3 if len(q)>4 else 1),len(q)-1];f.forms=lambda:[form(2,q[i],facing(q[j]-q[i]),(r,np.linalg.norm(q[j]-q[i]),r)) for i,j in zip(k,k[1:])]
     f.matter=[m for p,v,l in zip(a,d,np.sqrt(n)) if l>1e-5 for m in cylinder(r,l,0,p+v/2,v).matter];return f
 def bent(slabs,R,a,at,flat,up,n=8):
     """Slabs (width, depth, height over R, place across) bent round the radius R through the angle a to each side, as n blocks each.
@@ -106,7 +110,7 @@ def shapes(m):
     if s=='upright':
         b=g('bore',.045);hole=cylinder(b,1.,0,(0,0,0),(1,0,0));web=[box((w*.42,h,d*.32)),box((w*.42,h*.78,d*.55)),box((w*.42,h*.4,d*.96))]
         def f(p):return np.maximum(np.min([f(p) for f in web],0),-hole(p))
-        f.forms=[[*r[:-1],b] for x in web for r in x.forms]
+        f.forms=[[*r[:-1],b] for x in web for r in rows(x)]
         # The web without what its three slabs share, less the bore.
         f.matter=[m for x in (web[0],*(box((w*.42,h*k,d*(b-a)/2),(0,0,e*d*(a+b)/4)) for k,a,b in((.78,.32,.55),(.4,.55,.96)) for e in(-1,1))) for m in x.matter]+[(k,-1.,*r) for k,_,*r in cylinder(b,w*.42,0,(0,0,0),(1,0,0)).matter]
         return [f,cylinder(b*1.42,w*.95,b,(0,0,0),(1,0,0))]+[cylinder(w*.22,h*.09,w*.09,(0,e*h*.465,0)) for e in(-1,1)]
@@ -162,7 +166,7 @@ def shapes(m):
         q=np.array(m['profile'],float);a,e=q[:-1],q[1:]-q[:-1];n=(e*e).sum(1)
         def f(p):w=p[:,None,1:]-a;h=np.clip((w*e).sum(2)/n,0,1);return join(np.array([np.sqrt(((w-h[...,None]*e)**2).sum(2).min(1))-m['thickness']/2,abs(p[:,0])-m['width']/2]))
         f.matter,f.forms=[],[]
-        for (y,z),(dy,dz) in zip(a,e):l=math.hypot(dy,dz);b=box((m['width'],m['thickness'],l),(0,y+dy/2,z+dz/2),np.array([[1,0,0],[0,dz/l,dy/l],[0,-dy/l,dz/l]]));f.matter+=b.matter;f.forms+=b.forms
+        for (y,z),(dy,dz) in zip(a,e):l=math.hypot(dy,dz);b=box((m['width'],m['thickness'],l),(0,y+dy/2,z+dz/2),np.array([[1,0,0],[0,dz/l,dy/l],[0,-dy/l,dz/l]]));f.matter+=b.matter;f.forms+=rows(b)
         return [f]
     raise ValueError('No solid for '+s)
 def matter(part):

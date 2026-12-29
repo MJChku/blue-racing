@@ -23,7 +23,7 @@ constexpr double STOP = 55.;                                           // second
 double wet_lap(bool wet_tyres, double water);                          // lap time against the dry lap on dry tyres, for a mean depth in mm
 
 struct Weather {                                                       // the shower, and the mean depth of water on the road in mm
-    Sky kind; double t = 0., watch = 0., peak, wave, begin, end, rain, water;
+    Sky kind; double t = 0., watch = 0., peak, wave, begin, end, rain, water; bool still = false;       // still: a measurement holds the water as it is
     Weather(Sky, uint64_t seed);
     double fall(double t) const;                                       // strength of the rain, 0 to 1
     double flow(double water, double rain, double traffic, double dt) const;

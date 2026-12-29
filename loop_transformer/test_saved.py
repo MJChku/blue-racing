@@ -88,8 +88,8 @@ int main(){for(double m:{0.,.5,.8,1.1,1.2}){double best=0;for(int i=0;i<=200000;
         """On a level circle the loads are weight and downforce, the forces to the left turn the car, and the share comes near one only where the car slides."""
         import driver;spec,joints,_=car(map_tc=0,map_esc=0);skill=driver.learn(spec,joints);R=100.;share=[]
         for part in (.4,.9,1.1):
-            v=math.sqrt(part*skill.lat[0][1]/.985*R);t=driver._Trial(spec,joints,driver.ring(R),v);gear=driver.Driver(skill).hand(t,v)
-            while t.t<5:t.go(driver._keep(t,1/R,skill),driver.clip((v-t.v)*.5+.15,0,1),0,gear)
+            v=math.sqrt(part*skill.lat[0][1]/.985*R);t=driver.Trial(spec,joints,driver.ring(R),v);gear=driver.hand(driver.Driver(skill),t,v)
+            while t.t<5:t.go(driver.keep(t,1/R,skill),driver.clip((v-t.v)*.5+.15,0,1),0,gear)
             g=t.w.car_grip(t.i);share.append(g[:2,4].max());s=t.w.car_state(t.i)
             if part<1:
                 m=engine.car_measure(spec)['mass'];self.assertAlmostEqual(-g[:,1].sum()/(m*t.v**2/R),1,delta=.04)

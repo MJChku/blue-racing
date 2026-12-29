@@ -30,7 +30,7 @@ constexpr double TRIM = .012;                                          // rad of
 constexpr double STRAIGHT = 2.5;                                       // m/s2: only where the road asks for less than this does the car show whether it runs straight
 constexpr double PREVIEW = .12;                                        // s that the hands are ahead of the road
 constexpr double SHARED = .68;                                         // two cars do not fit side by side where a plan uses more than this share of what it uses in its hardest bends
-constexpr double DRIFT = .359;                                         // body slip of a held drift, radians
+double DRIFT = .359;                                                   // body slip of a held drift, radians
 struct { double near, shed, grip, across, along, turn, wheel, ahead, bite, lock, gas, pace, lack, again, spin, foot, out, enter, kick, see, open, lean, swing, settle, lead, fast, dab; } constexpr SLIDE{
     1.2, 3, .605,                                                      // m on the wrong side of the line, m/s2 lost on the way to a tighter bend, share of the cornering grip that a slide uses
     .222, 11.2, 1.32, .121, .0704, .154, .39,                          // path offset, course, body slip, yaw rate, basic front slip, its limits into and out of the bend
@@ -171,14 +171,15 @@ double steer(const Sensors& car, double curve, double ahead, double target, doub
     const double big = clip(std::fabs(slide)/CATCH.from-1, 0, 1);      // a real slide: more countersteer, and more against the turning
     return clip(WHEELBASE*k+(extra ? *extra : skill.extra(v))*want*(1-big)-car.calm*(h.turning+h.turn*big)*(car.rate-v*k)+car.calm*(h.along+h.more*big)*slide, -.7, .7);
 }
-namespace {
+Body body() { return {SLIDE.see, SLIDE.kick, HUMAN_LATE[0].react, HUMAN.hands, HUMAN.rack, std::max(HUMAN.down[0], HUMAN.down[1])}; }
+double& held_drift() { return DRIFT; }
 double slide_speed(double curve, const Skill& skill) {                 // speed at which a held drift follows a bend of this curvature
     const double k = std::max(std::fabs(curve), 1e-3); double v = std::sqrt(8/k);
     for (int i = 0; i < 4; i++) v = std::sqrt(SLIDE.grip*skill.corner(v)/k);
     return v;
 }
 double lean_to(double curve) { return -DRIFT*clip(curve/SLIDE.open, -1, 1); }      // body slip wanted for a bend ahead: the nose points into the bend, and swings through zero between a left and a right
-Feet hold(const Sensors& car, const Sensors& free, double curve, double target, double heading, const Skill& skill, double want, double change = 0.) {
+Feet hold(const Sensors& car, const Sensors& free, double curve, double target, double heading, const Skill& skill, double want, double change) {
     // Hold body slip `want`, which changes by `change` rad/s, through a bend, as a person does it. The front wheels point along the slide and set the yaw rate.
     // The throttle sets how fast the rear wheels spin: more spin gives more slide and less side grip.
     const auto& p = SLIDE; const double v = std::max(car.speed, 4.), turn = -sign(want), far = std::min(1., std::fabs(want)/DRIFT), course = car.yaw+car.beta-heading;
@@ -199,7 +200,7 @@ Feet hold(const Sensors& car, const Sensors& free, double curve, double target, 
     gas *= clip(1-(turn*-(car.beta+.25*(v*curve-car.rate))-std::fabs(want)-.06)/.16, 0, 1);
     return {clip(delta, -.75, .75), clip(gas, 0, 1), skill.press(clip(over*p.dab, 0, .5)*11)*clip(1.4-2*std::fabs(car.beta)/DRIFT, 0, 1)};
 }
-}
+double swing_to(double& angle, double want, double dt) { const double change = clip(SLIDE.settle*(want-angle), -SLIDE.swing, SLIDE.swing); angle += change*dt; return change; }
 std::vector<char> slide_rooms(Skill skill) {        // the bend must be tight and long enough, and the road after it must forgive the speed and the angle a slide ends with
     const Circuit& c = circuit(); const int n = STATIONS; std::vector<char> out(size_t(n), 0); skill.lean = 1.; auto arc = [&](int i) { return c.arc[size_t(i%n)]; };
     for (int i = 0; i < n; i++) {
@@ -243,12 +244,12 @@ Plan Driver::think(Mode m, const Film& wet) const {
     if (!wet) return dry_plan(skill, effort, top);
     Skill s = skill; s.damp = s.lean = 1.; return flood(s, effort*(HUMAN.care+(m == Mode::Push && ordered ? DARING : 0.)), top, wet);
 }
-Driver::Expected Driver::expect(double water, double falls, const Spec& spec, const Joints& joints, const Air* air, bool wet_tyres) const {
+Driver::Expected Driver::expect(double water, double falls, const Spec& spec, const Joints& joints, const Air* air, bool wet_tyres, bool patient) const {
     Expected e{{}, tried, water, {}, {}}; Driver d(skill, talent, rain, seed); d.ordered = ordered; d.level = water;
     if (!tried) {
         const Study old = known(spec, joints, air);
         if (old && !old->wet.empty()) { e.wet = old->wet; e.tried = true; }
-        else if (skill.wet.empty()) e.wet = USUAL[wet_tyres];          // what any driver knows; the trial comes next
+        else if (skill.wet.empty() && !patient) e.wet = USUAL[wet_tyres];          // what any driver knows; the trial comes next
         else { e.wet = soak(spec, joints, air)->wet; e.tried = true; }
         d.skill.wet = *e.wet;
     }
@@ -339,7 +340,7 @@ int Driver::hand(const Sensors& car, double v) const {        // the gear for a 
     const int n = int(skill.ratios.size()); for (int g = 1; g < n; g++) if (skill.ratios[size_t(g)]*v*1.3 < .95*skill.redline) return g;
     return n-1;
 }
-double Driver::delay(const Sensors& car) const { const Late& h = HUMAN_LATE[skill.wetroad]; return std::max(h.least, h.react+h.slow*(.95-talent)*10+h.stress*std::max(0., car.stress-40)/60); }        // seconds until the driver feels a slide and the hands begin to move
+double Driver::delay(const Sensors& car) const { const Late& h = HUMAN_LATE[skill.wetroad]; return std::max(h.least, h.react+h.slow*(.95-talent)*10+h.stress*std::max(0., car.stress-40)/60)-arms; }        // seconds until the driver feels a slide and the hands begin to move
 std::pair<double, double> Driver::foresee(double b, double r, size_t from, double v, double grip) const {
     // How the car turns and slides when the front wheels follow these angles: two axles with the grip and the slip at the limit that this car has shown.
     const double front = 1/skill.peak, rear = 1/skill.rear, a = .58*WHEELBASE, c = WHEELBASE-a, d = step/2, turn = TURNING*grip/WHEELBASE;
@@ -401,7 +402,7 @@ Feet Driver::think_ahead(const Sight& car, double goal, double target, std::opti
     // The car goes round: off the throttle, on the brake and the clutch, so that the wheels cannot stop the engine, and hands still, until it stands or points down the road again.
     const bool round_ = car.speed > 3 && car.real->gear >= 0 && car.ahead < .45*std::fabs(car.side);
     spun = car.speed > 1.5 && (round_ || (spun && !(std::fabs(car.beta) < .2 && std::fabs(car.rate) < .5 && car.ahead > 0)));
-    if (spun) { sliding = easing = false; extra.reset(); clutch = 1.; return {0., 0., 1.}; }
+    if (spun) { sliding = easing = false; extra.reset(); clutch = !forgetful; return {0., 0., 1.}; }
     const int at = index(car.s); const size_t i = size_t(at); skill.lean = 1.; skill.lean = tilt(at, car.y, skill.corner(car.v)/G);
     double ahead = heading ? arc(car.s+car.v*PREVIEW) : c.bend[size_t(index(car.s+car.v*PREVIEW))]; ahead += bow;
     const double way = heading.value_or(0.); auto [power, press] = pedals(car, goal, at);
@@ -445,7 +446,7 @@ Feet Driver::think_ahead(const Sight& car, double goal, double target, std::opti
             if (std::max(slip, coming) < .13 && car.s < since+25 && std::fabs(soon) > .007) {       // power over
                 angle = want; return {steer(car, c.bend[i], ahead, target, way, skill, feel, extra ? &*extra : nullptr)+std::copysign(SLIDE.kick, k), clip(1-((car.slips[2]+car.slips[3])/2-.35)/.3, .3, 1), 0.};
             }
-            const double change = clip(SLIDE.settle*(want-angle), -SLIDE.swing, SLIDE.swing); angle += change*.025;       // a car cannot swing over at once
+            const double change = swing_to(angle, want, .025);       // a car cannot swing over at once
             if (held < int(skill.ratios.size())-1 && skill.ratios[size_t(held)]*car.v*1.08 > skill.redline) held++;
             // Change down when the engine falls out of its power, with room for the wheels to spin afterwards.
             else if (held > 1 && skill.ratios[size_t(held-1)]*car.v*1.3 < .92*skill.redline) held--;

@@ -589,6 +589,10 @@ int car_add(World* w,const double* p,double pos,double off,double speed){
  }catch(...){return -1;}
 }
 void car_respec(World* w,int i,const double* p){if(auto c=get(w,i);c&&valid_spec(p))try{c->respec(build(*w,p));}catch(...){}}
+void* car_prepare(World* w,int i){Car* c=get(w,i);if(!c)return nullptr;auto p=std::make_shared<Prepared>();p->from=c->setup;return new std::shared_ptr<Prepared>(std::move(p));}
+int car_prepared_spec(void* h,const double* p){if(!h || !valid_spec(p))return -1;try{(*static_cast<std::shared_ptr<Prepared>*>(h))->work_out(p);return 0;}catch(...){return -1;}}
+int car_prepared(World* w,int i,void* h){Car* c=get(w,i);if(!c || !h)return -1;c->prepared=*static_cast<std::shared_ptr<Prepared>*>(h);return 0;}
+void car_prepared_free(void* h){delete static_cast<std::shared_ptr<Prepared>*>(h);}
 int car_adjust(World* w,int i,const double* p){
  Car* c=get(w,i);if(!c || !valid_spec(p))return -1;
  try{return c->adjust(p)?0:-2;}catch(...){return -1;}

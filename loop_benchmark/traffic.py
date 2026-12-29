@@ -19,7 +19,7 @@ def case(args):
                 slowed+=a.pace<1
             r.step();n+=1;news+=a.events;a.events.clear()
         return dict(policy=policy,mode=mode,seed=seed,distance=round(a.s),time=round(r.t,2),slowed=slowed,note=a.note,
-                    damage=round(max(*a.zones(),a.engine),2),rivals_out=sum(b.wrecked for b in r.cars if b is not a),
+                    damage=round(max(*a.many('damage'),*a.scars,a.engine),2),rivals_out=sum(b.wrecked for b in r.cars if b is not a),
                     contact=sum(x.startswith('Contact') for x in news),offtrack=sum(x.startswith('Off') for x in news))
 if __name__=='__main__':
     # Each case is an independent race, so run them side by side.

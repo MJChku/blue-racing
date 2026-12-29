@@ -591,8 +591,8 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
 }
 // Something came loose while the car drives. Takes over what a screw can change without touching any motion: the engine map, clutch, cooling, brakes,
 // electronics, seals, rod lengths and air forces. Masses and hard points stay as they are.
-bool Car::adjust(const double* p){
- Spec next=setup->s,given;std::memcpy(&given,p,sizeof given);
+static Spec moved_on(const Spec& now,const Spec& given){
+ Spec next=now;
 #define TAKE(name) std::memcpy(next.name,given.name,sizeof next.name);
  TAKE(torque_nm) TAKE(boost_ref) TAKE(charge_ref) TAKE(fuel_rate) TAKE(turbo) TAKE(turbine_area) TAKE(plug_rise) TAKE(fill) TAKE(torque_low) TAKE(fill_low) TAKE(cooled) TAKE(cooled_low) TAKE(boost_reach) TAKE(core) TAKE(core_heat) TAKE(water_flow) TAKE(water_opens) TAKE(fan_flow) TAKE(boost_max) TAKE(boost_time) TAKE(engine_friction) TAKE(limiter) TAKE(mixture) TAKE(throttle_time) TAKE(cool_area) TAKE(oil_area)
  TAKE(intercooler) TAKE(intercooler_effectiveness) TAKE(engine_health) TAKE(battery) TAKE(lug_n) TAKE(lugs) TAKE(starter) TAKE(compression_ratio) TAKE(clutch_torque) TAKE(shift_up_time) TAKE(shift_down_time) TAKE(drive_efficiency)
@@ -605,10 +605,17 @@ bool Car::adjust(const double* p){
  if(given.tc_on[0]==0)next.tc_on[0]=0;
  if(given.esc_gain[0]==0)next.esc_gain[0]=0;
 #undef TAKE
+ return next;
+}
+/* Working a car out anew takes 10 to 20 ms. This does it beside the race, on any thread: adjust() takes it when the car has not been changed since. */
+void Prepared::work_out(const double* p){std::memcpy(&given,p,sizeof given);to=std::make_shared<const Build>(moved_on(from->s,given));}
+bool Car::adjust(const double* p){
+ Spec given;std::memcpy(&given,p,sizeof given);const auto ready=std::move(prepared);prepared=nullptr;
+ std::shared_ptr<const Build> now=ready && ready->to && ready->from==setup && std::memcmp(&ready->given,&given,sizeof given)==0?ready->to:std::make_shared<const Build>(moved_on(setup->s,given));const Spec& next=now->s;
  if(!std::equal(next.mount_rate,next.mount_rate+4,setup->s.mount_rate))std::copy(next.mount_rate,next.mount_rate+4,mount_k);
  const double before=setup->s.engine_health[0];
  const bool air=std::memcmp(next.air,setup->s.air,sizeof next.air)!=0;
- setup=std::make_shared<const Build>(next);if(air)air_pushes();
+ setup=now;if(air)air_pushes();
  if(next.engine_health[0]<before)health*=before>0?next.engine_health[0]/before:0;
  for(int i=0;i<4;i++){c[i].block.remaining=0;if(given.tyre_mu[i]>0)c[i].supple=given.tyre_mu[i]/next.tyre_mu[i];}      // the friction table stays, all of it is scaled
  aero_age=0;return true;

@@ -5,10 +5,13 @@ life, and a worn part changes the numbers that the engine drives with. Nothing f
 Lives are in hours at the pace of the reference lap, about 150 km each. They are estimates, held against a few published overhaul
 intervals of GT race cars, see engine/NOTES.md. AGEING is the one factor for the pace of the game; 1 is real.
 """
-import math, os, time
+import functools, math, os, time
 from contextlib import contextmanager
 from internals import draw,OIL_HOT
+import json
+import numpy as np
 import engine
+from native import lib,ok
 from parts.tables import *
 from parts import geometry as geo
 AGEING=float(os.environ.get('SLIPSTREAM_AGEING') or 10.)      # each kilometre driven ages the car like this many. Tread, pads, disc thickness and rubber wear in the engine at the real rate
@@ -296,21 +299,43 @@ class Wear:
         else:self.aged.pop('flat',None)
         if passed:self.cache=None
         return passed
+    def lend_ages(self,c,ran,told_at,waiting):
+        """C++ goes on with age() while nobody has to hear of it (game/room/ageing.cpp). `ran`: what the engine had added up when the parts last aged; `waiting`: parts of which it has not heard since told_at."""
+        book=ages();worn,old=self.worn,self.aged.get;key=(self.seed,tuple(self.serial.items()))
+        if getattr(self,'spans',(None,))[0]!=key:self.spans=key,np.array([1+SCATTER*draw(self.seed,i,self.serial.get(i,0),'life') for i in PARTS])
+        by=[self.stress(i,k,0.,0.) if a==0 else 0. for (i,k,_),a in zip(WEARERS,book['around'])]
+        seats=[(self.seat_speed[n][j]/.35)**2 if n in self.seat_speed else -1. for n,j in book['landing']]
+        kept=[self.km,self.hours,*(old(i,0.) for i in FLUIDS),*(old('tyre.'+x,0.) for x in CORNERS),*(old('disc.'+x,0.) for x in CORNERS),old('metal',0.),old('flat',0.)]
+        use,give,hours=self.supply()
+        fixed=[*(self.hurt('disc.'+x) for x in CORNERS),self.dust('l'),self.dust('r'),self.dust(),self.crowding(),self.set['belt_tension'],use,give,hours,float(not any(self.failed(i) for i in ('alternator','drive_belt','crank_pulley'))),self.pace,told_at,float(bool(waiting))]
+        a=[np.array(x,float) for x in ([worn[i] for i in PARTS],self.spans[1],by,seats,np.broadcast_to(ran,engine.size(engine.AGEING)),kept,fixed)]
+        lib.quiet_age(c,*(x.ctypes.data for x in a),bytes(i in self.harm and self.harm[i]['kind']=='broken' for i in PARTS))
+    def take_ages(self,c):
+        """What has aged meanwhile. Returns what the engine had added up by then and when that was, or None."""
+        worn,kept,ran,at=np.empty(len(PARTS)),np.empty(15),np.empty(engine.size(engine.AGEING)),np.empty(1);touched=np.zeros(len(kept),np.int8)
+        if not lib.quiet_aged(c,*(x.ctypes.data for x in (worn,kept,touched,ran,at))):return None
+        self.worn.update(zip(PARTS,worn.tolist()));self.km,self.hours,*rest=kept.tolist()
+        for i,x,new in zip([*FLUIDS,*('tyre.'+x for x in CORNERS),*('disc.'+x for x in CORNERS),'metal','flat'],rest,touched[2:].tolist()):
+            if new:
+                if i=='flat' and not x:self.aged.pop(i,None)
+                else:self.aged[i]=x
+        return ran,float(at[0])
     def burn_oil(self,hours):
         """Oil that goes down the valve guides and past the rings: .06 l an hour for each open guide, half a litre for a missing oil ring (estimates)."""
         w=self.worn;past=sum(1. if not self.on[i] else .5*w[i]**2 for i in GUIDES)+sum(8. if not self.on[i] else 6*w[i]**2 for i in OIL_RINGS)
         if past*hours*.06>5e-4:self.stray('oil_level',round(max(0.,self.set['oil_level']-past*hours*.06),3))
-    def film_work(self,passed):
-        """Solving the 13 oil films again, one bearing each time it is asked, or None if none of `passed` has to do with them."""
-        if self.film_args is None or not any(kind_of(i) in FILM for i in passed):return None
-        def work():
-            litres,at,late=self.film_args;new=[]
-            for T in OIL_HOT:new.append((yield from self.bearing_steps(litres,at,T,late=late)))
-            self.film=new
-        return work()
+    def frozen(self):
+        """A copy as the car is now, to work something out from while the race goes on."""
+        new=object.__new__(type(self))
+        for k,v in self.__dict__.items():new.__dict__[k]={i:list(x) if type(x) is list else dict(x) if type(x) is dict else x for i,x in v.items()} if type(v) is dict else list(v) if type(v) is list else v
+        return new
+    def keep_solved(self,other):
+        """Take over what spec() of that copy has worked out besides the numbers for the engine."""
+        for k in ('film','film_dry','film_args','kept_masses','gallery','seat_speed'):
+            if hasattr(other,k):setattr(self,k,getattr(other,k))
     def spec_aged(self):
         """The spec after parts `passed` a step of their life while driving, with the oil films as they were solved last."""
-        self.same_film=self.film is not None
+        self.same_film=self.film is not None or self.kept_masses is not None
         try:return self.spec()
         finally:self.same_film=False
     def wear_out(self,i,k):
@@ -340,6 +365,9 @@ class Wear:
         self.km,self.hours,self.aged=km,hours,aged
         if bearings:
             for k,b in enumerate(BEARINGS):self.overlay(b,seconds*(spec['bearing_wear'][5*k+2]+spec['bearing_wear'][5*k+3])/2)
+    def ended_of(self,passed):
+        """Whether one of these is at the end of its life."""
+        return any(self.worn.get(i,0)>=1 or i=='battery' for i in passed)
     def ended(self,passed):
         """What has just worn out on the road, as sentences: one for each kind of part."""
         out={}
@@ -572,3 +600,15 @@ def shelved(now,before,tyres):
         if t in before.get('aged',{}):now.setdefault('aged',{})[t]=before['aged'][t]
         now.setdefault('fitted_at',{})[t]=[round(a+b,4) for a,b in zip(before.get('fitted_at',{}).get(t,(0.,0.)),race)]
     return now
+@functools.lru_cache(1)
+def ages():
+    """What never changes of age(), handed to C++ once."""
+    parts=list(PARTS);at={p:n for n,p in enumerate(parts)};names=list(SCREWS);belt=[names.index(i) for i in SYSTEM['belt']];first=lambda k:engine.AGEING[k].start
+    kinds=dict(turbo=3,gear=4,crown_wheel=4,diff_carrier=4,water_pump=5,core_plug=6);around=[kinds.get(k,(2 if k in ('ring_top','ring_second','ring_oil','block','piston') else 1) if k in GRIMY else 0) for _,k,_ in WEARERS]
+    uses=lambda r:[[first(key)+n,share,int(key=='gear_load')] for key,n,share in r if key!='starts'];valves=[f'{n}{v}' for n in range(1,9) for v in ('i1','i2','e1','e2')]
+    charges,tensioner=next(i for i,s in SCREWS.items() if s['name']=='Charge cable nut'),'drive_belt.tensioner'
+    ok(lib.quiet_lives(json.dumps(dict(parts=[[at[i],a,int(i.endswith('.r')),METAL.get(k,0.),uses(r)] for (i,k,r),a in zip(WEARERS,around)],fluids=[uses(r) for _,r in AGERS],guides=[at[i] for i in GUIDES],rings=[at[i] for i in OIL_RINGS],
+        valve=[at['valve.'+v] for v in valves],seat=[at['valve_seat.'+v] for v in valves],belt_screws=belt,belt_clamp=[.3*CLAMP[i] for i in SYSTEM['belt']],tyre=[at['tyre.'+c] for c in CORNERS],disc=[at['disc.'+c] for c in CORNERS],
+        one=[*(at[i] for i in ('engine_oil_type','oil_filter','gear_oil_type','turbo_oil.l','turbo_oil.r','drive_belt','alternator','battery')),names.index(charges),names.index(tensioner),*(first(k) for k in ('distance','run_time','crank_turns','rubber_heat','disc_swings')),engine.size(engine.AGEING)],
+        tension=LOOSE*CLAMP[tensioner],turns_hour=REFERENCE['crank_turns'],rubber_hour=REFERENCE['rubber_heat'],rubber_life=RUBBER['rubber_heat'],swings_hour=REFERENCE['disc_swings'],cracks=CRACKS,seat_life=SEAT_LIFE)).encode()))
+    return dict(around=around,landing=[(n,j) for n in range(1,9) for j in range(4)])

@@ -85,7 +85,7 @@ double Weather::flow(double w, double r, double traffic, double dt) const {     
     const double goal = FLOOD*r, rate = (goal > w ? 1/SOAK : 1/DRAIN)*(goal > w ? 1. : 1+w*.4);
     return std::max(0., w+(goal-w)*rate*dt-(.00035+traffic/LENGTH*.012*std::min(1., w*4))*dt*(r < .02 || goal < w));
 }
-void Weather::step(double dt, double traffic) { t += dt; rain = fall(t); water = flow(water, rain, traffic, dt); }
+void Weather::step(double dt, double traffic) { if (still) return; t += dt; rain = fall(t); water = flow(water, rain, traffic, dt); }
 double Weather::ahead(double seconds, double traffic) const {
     double w = water, total = 0.; const int n = std::max(1, int(seconds/10));
     for (int k = 0; k < n; k++) { w = flow(w, fall(t+10*k), traffic, 10.); total += w; }

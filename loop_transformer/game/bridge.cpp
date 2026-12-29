@@ -84,6 +84,9 @@ Json answer(Driver* d, const Json& q) {
         }
         if (op == "learn" || op == "soak") { const Air a = q.get("air").null() ? Air{} : air(q.at("air")); const Air* p = q.get("air").null() ? nullptr : &a; const Spec s = spec(q.at("spec")); return skill(*(op == "learn" ? learn : soak)(s, joints(q.at("joints")), p)); }
         if (op == "rooms") { Json j = Json::list(); for (const char c : slide_rooms(skill(q.at("skill")))) j.push(bool(c)); return j; }
+        if (op == "drift") { double angle = q.at("angle").number(); const double want = lean_to(q.at("ahead").number()), change = swing_to(angle, want, q.at("dt").number()); return Json::Items{angle, change, want}; }
+        if (op == "body") { const Body b = body(); return Json::object({{"see", b.see}, {"kick", b.kick}, {"react", b.react}, {"hands", b.hands}, {"rack", b.rack}, {"press", b.press}}); }
+        if (op == "slide_speed") return slide_speed(q.at("curve").number(), skill(q.at("skill")));
         throw std::invalid_argument("unknown question");
     }
     if (op == "set") { set(*d, q.at("state")); return {}; }
@@ -95,7 +98,9 @@ Json answer(Driver* d, const Json& q) {
         return Json::object({{"state", get(*d)}, {"film", film_(d->film)}});
     }
     if (op == "replan") { set(*d, q.at("state")); d->replan(); return Json::object({{"state", get(*d)}}); }
-    set(*d, q.at("state")); const Sensors c = sensors(q.at("car")); Json out; const Json& x = q.get("x");
+    if (op == "film") { d->film = std::make_shared<const std::vector<std::array<double, 6>>>(size_t(STATIONS), std::array<double, 6>{1., 1., 1., 1., 1., 1.}); return {}; }      // the road is wet, and holds as if it were dry
+    const bool own = q.get("state").null(); if (!own) set(*d, q.at("state"));
+    const Sensors c = sensors(q.at("car")); Json out; const Json& x = q.get("x");
     if (op == "drive") out = feet(d->drive(c, x[0].number(), x[1].number(), maybe(x[2])));
     else if (op == "goal") out = d->goal(c);
     else if (op == "sense") d->sense(c, x[0].number());
@@ -104,15 +109,24 @@ Json answer(Driver* d, const Json& q) {
     else if (op == "pedals") { const auto [g, b] = d->pedals(c, x[0].number(), int(x[1].integer())); out = Json::Items{g, b}; }
     else if (op == "worth") out = d->worth(c);
     else if (op == "restart") out = d->restart(c);
+    else if (op == "hand") out = d->hand(c, x[0].number());
+    else if (op == "delay") out = d->delay(c);
+    else if (op == "look") { const Sight s = d->look(c); out = Json::Items{s.beta, s.rate}; }
+    else if (op == "steer") out = steer(c, x[0].number(), x[0].number(), x[1].number(), 0., d->skill);
+    else if (op == "hold") out = feet(hold(c, c, x[0].number(), 0., 0., d->skill, x[1].number(), x[2].number()));
     else throw std::invalid_argument("unknown question");
+    if (own) return out;
     return Json::object({{"out", out}, {"state", get(*d)}});
 }
 }
+Json skill_json(const Skill& s) { return skill(s); }
+Skill skill_from(const Json& j) { return skill(j); }
 }
 using namespace game;
 OUT void game_open(const char* home, const char* data) { folders() = {home, data}; }
 OUT int game_table(const char* name, const double* v, int n) {        // only for comparisons: go on with exactly the numbers that Python worked out
-    Circuit& c = circuit_for_tests(); const std::string s = name; const std::vector<double> x(v, v+n);
+    const std::string s = name; if (s == "held_drift" && n == 1) { held_drift() = *v; return 1; }
+    Circuit& c = circuit_for_tests(); const std::vector<double> x(v, v+n);
 #define X(k) if (s == #k) { c.k = x; return 1; }
     X(px) X(py) X(centre_x) X(centre_y) X(bend) X(height) X(slope) X(line) X(drift) X(arc) X(half) X(rail_left) X(rail_right) X(lane) X(crossfall) X(rise) X(crest) X(fly)
 #undef X

@@ -28,6 +28,8 @@ public:
         const double t = f+x;
         c += std::fabs(f) >= std::fabs(x) ? (f-t)+x : (x-t)+f; f = t;
     }
+    void start(double x) { f = x; c = 0.; }
+    void plain(double x) { f += x; }                                   // a whole number among the others
     double value() const { return c != 0. && std::isfinite(c) ? f+c : f; }
 };
 template<class It> double sum(It a, It b) { Sum s; for (; a != b; ++a) s.add(double(*a)); return s.value(); }
