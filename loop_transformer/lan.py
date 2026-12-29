@@ -46,7 +46,7 @@ NOT_HOME = re.compile(r'(lo|utun|tun|tap|ppp|wg|ipsec|gif|stf|awdl|llw|docker|br
 # What a guest may ask for. Whatever is not here does not exist for them, also when the game learns something new.
 ENTER = frozenset(('practice', 'host', 'join'))
 RACE = ENTER | {'state', 'wheel', 'look', 'history', 'start', 'restart', 'rematch', 'finish', 'crew', 'message', 'pit', 'pause', 'leave'}
-GARAGE = frozenset(OPS) | {'hands', 'order', 'leave', 'state', 'since', 'look', 'inspect', 'plan', 'undo', 'keep', 'drop', 'talk', 'write', 'lastdrive', 'drive', 'tunnel', 'flow', 'learn'}
+GARAGE = frozenset(OPS) | {'hands', 'job', 'order', 'leave', 'state', 'since', 'look', 'inspect', 'plan', 'undo', 'keep', 'drop', 'talk', 'write', 'lastdrive', 'drive', 'tunnel', 'flow', 'learn'}
 HEAVY = frozenset(('drive', 'tunnel', 'flow'))     # minutes of simulation: one at a time for each guest
 LEARN = {'words': False, 'part': False, 'why': False, 'drive': False, 'beside': False, 'agree': False, 'replay': True, 'again': True, 'try': True}      # and which of its pages simulate
 OPEN = {'/pair.js': ('pair.js', 'text/javascript'), '/pair.css': ('pair.css', 'text/css')}

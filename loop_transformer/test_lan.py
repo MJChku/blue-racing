@@ -141,6 +141,14 @@ class Rights(Case):
         for op in ('grant','revoke','wait','say','other','__class__',None,5):
             status,d,_=g(op=op);self.assertEqual(status,403,op);self.assertNotIn(str(Path(lan.__file__).parent),json.dumps(d))
         self.assertEqual(g(ops=[dict(op='grant')])[0],403);self.assertEqual(g(ops='x')[0],403)
+    def test_the_mechanic_works_for_a_guest(self):
+        """A guest asks for a job as the host does, on the own car only, and can stop it."""
+        self.on();c,other=self.join(),self.join();g=lambda **d:self.guest(c,'/garage',dict(owner=GUEST,**d))
+        self.assertEqual(g(op='state')[0],200);self.assertEqual(self.guest(other,'/garage',dict(op='job',do='look',owner=GUEST))[0],403);self.assertEqual(g(op='job',do='other')[0],400)
+        status,d,_=g(op='job',do='look');self.assertEqual(status,200,d);self.assertTrue(self.game.garage.bay(GUEST).work);end=time.monotonic()+60
+        while not any('walk round the car' in m['text'] for m in g(op='talk',after=0)[1]['messages']):self.assertLess(time.monotonic(),end);time.sleep(.1)
+        self.assertEqual(self.guest(c,'/garage',dict(op='job',do='look',owner=HOST))[0],403)
+        self.assertEqual(g(op='hands',stop=True)[0],200)
     def test_a_guest_works_with_his_own_hands(self):
         """On the second computer too all work on the car is done by hand: tools, parts from the store, the way out. Lists of steps are for agents, and those stay at home."""
         self.on();c=self.join();g=lambda **d:self.guest(c,'/garage',dict(owner=GUEST,**d))
