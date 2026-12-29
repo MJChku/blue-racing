@@ -1,6 +1,9 @@
 #pragma once
 #include <array>
 #include <functional>
+#include <cstring>
+#include <memory>
+#include <mutex>
 #include <vector>
 #include "fastening.hpp"
 #include "surface.hpp"
@@ -465,7 +468,17 @@ struct Holding {
  bool meets(int k,int o)const{const int a=drawn[shapes[k].piece],b=drawn[shapes[o].piece];if(shapes[k].kind==Bulk::hollow || shapes[o].kind==Bulk::hollow)return shapes[k].kind!=Bulk::drawn && shapes[o].kind!=Bulk::drawn;return (a<0 || a==k) && (b<0 || b==o);}      // drawn metal takes the place of the boxes round it, but in a housing
  // Corners and face centres of the shapes, without those that lie inside another shape of the same piece.
  std::vector<std::vector<V>> points;std::vector<std::vector<int>> of;std::vector<V> middle;std::vector<double> wide;      // the shapes of each piece and a ball round them
+ // All of it follows from the shapes and the bases of the pieces, which seldom change, so the last answer is kept for the next one.
+ struct Surveyed {std::vector<double> of_what;std::vector<std::vector<V>> points,rims;std::vector<std::vector<int>> of,shelter;std::vector<V> middle;std::vector<double> wide;std::vector<int> drawn;std::vector<std::vector<Tuft>> tufts,rim_tufts;};
  void survey(){
+  static std::mutex door;static std::shared_ptr<const Surveyed> last;std::vector<double> what;what.reserve(20*shapes.size()+pieces.size()+2);what.push_back(double(shapes.size()));what.push_back(double(pieces.size()));
+  for(const auto& s:shapes)for(double x:{double(s.piece),double(s.kind),s.at.x,s.at.y,s.at.z,s.half.x,s.half.y,s.half.z,s.turn.x.x,s.turn.x.y,s.turn.x.z,s.turn.y.x,s.turn.y.y,s.turn.y.z,s.turn.z.x,s.turn.z.y,s.turn.z.z,double(s.metal)})what.push_back(x);
+  for(const auto& p:pieces)what.push_back(p.base);
+  std::shared_ptr<const Surveyed> old;{std::lock_guard<std::mutex> l(door);old=last;}
+  if(old && old->of_what.size()==what.size() && std::memcmp(old->of_what.data(),what.data(),what.size()*sizeof(double))==0){points=old->points;rims=old->rims;of=old->of;shelter=old->shelter;middle=old->middle;wide=old->wide;drawn=old->drawn;tufts=old->tufts;rim_tufts=old->rim_tufts;metals.of.clear();return;}
+  look_over();auto now=std::make_shared<Surveyed>(Surveyed{std::move(what),points,rims,of,shelter,middle,wide,drawn,tufts,rim_tufts});std::lock_guard<std::mutex> l(door);last=std::move(now);
+ }
+ void look_over(){
   points.assign(shapes.size(),{});of.assign(pieces.size(),{});for(int k=0;k<int(shapes.size());k++)of[shapes[k].piece].push_back(k);
   middle.assign(pieces.size(),{});wide.assign(pieces.size(),0);drawn.assign(pieces.size(),-1);rims.assign(shapes.size(),{});metals.of.clear();for(int k=0;k<int(shapes.size());k++)if(shapes[k].kind==Bulk::drawn)drawn[shapes[k].piece]=k;
   for(std::size_t p=0;p<pieces.size();p++){for(int k:of[p])middle[p]+=shapes[k].at/double(of[p].size());for(int k:of[p])wide[p]=std::max(wide[p],norm(shapes[k].at-middle[p])+norm(shapes[k].half));}

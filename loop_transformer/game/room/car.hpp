@@ -3,7 +3,7 @@
 #include "../base/json.hpp"
 #include "../drive/driver.hpp"
 #include "wire.hpp"
-#include "quiet.hpp"
+#include "parts.hpp"
 #include <atomic>
 #include <deque>
 #include <mutex>
@@ -82,12 +82,16 @@ struct Car : Sensors {
     struct Seen { int build = -1; std::vector<int> lost; int burst = 0, revision = 0, harmed = 0, dents = 0; } seen; double checked = -9.; bool looked = false;
     std::vector<char> fitted; std::string moved = "{}";                // which parts are on the car, and those out of their place, for the picture
 
-    Quiet quiet;                                                       // its screws and joints while nothing happens to them
+    Parts parts; std::array<double, 4> pads_before{}, discs_before{}; std::array<double, 13> bearings_before{};       // its parts and screws; like worn_before, for the other parts that wear
 
     std::shared_ptr<Car> twin() const;                                 // the same car with a driver of its own, to look ahead with
     void refresh(const Wire&);
     void work_out();                                                   // what follows from `raw`
     void sense(Wire&);
+    void fit_out(std::unique_ptr<car::Assembly>);                      // the car consists of these parts now
+    void make(), shoes();                                              // reads the assembled car: its specification, its joints and what the driver learns from it; only the tyres
+    Json settle(bool fuel, const Wire*);                               // tells the parts what the drive did to them. Answers with the damage in words
+    Json seen_parts();                                                 // for the picture: the parts as somebody beside the car sees them
     void fit(const std::array<double, 4>& used);                       // after work on the car
     void renew(bool wait);                                             // a driver who knows this car, or one who still has to try it
     bool study();                                                      // try the car, unless its driver knows it already. Slow; false when the car was changed meanwhile

@@ -31,7 +31,7 @@ def alone(s=2600.,v=0.,mode='Push'):
     room=Room(True,None);room.log=lambda *_:None;c=Car('alone',2,owner='local');c.study();c.driver.seed=0.;room.cars.append(c);room.place(c);c.mode=mode;room.run='racing';room.t=20.
     room.world.car_remove(c.car);c.car=room.world.car_add(c.spec,s,arena.LINE[index(s)],v)
     for j,x in c.joints.items():room.world.car_joint(c.car,j,x)
-    c.assembly.board(room.world,c.car);c.refresh(room.world);return room,c
+    room.board(c);c.refresh(room.world);return room,c
 
 class Spins(unittest.TestCase):
     def test_physics_spins_the_car(self):

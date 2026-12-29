@@ -17,7 +17,7 @@ def chase(case):
         if MIXED:mechanic.mix(room)
         field=sorted(room.cars,key=lambda c:c.driver.worth(c));s=start
         for c in field:                                     # the slowest in front
-            w.car_remove(c.car);c.car=w.car_add(c.spec,s,LINE[index(s)],.75*c.driver.limit(c.mode)[index(s)]);c.assembly.board(w,c.car)
+            w.car_remove(c.car);c.car=w.car_add(c.spec,s,LINE[index(s)],.75*c.driver.limit(c.mode)[index(s)]);room.board(c)
             for j,x in c.joints.items():w.car_joint(c.car,j,x)
             c.refresh(w);c.slope=0.;c.swing=0.;s-=random.uniform(13,24)
         n=0;moves=[];news=[];order=[c.name for c in sorted(room.cars,key=lambda c:-c.s)]

@@ -128,36 +128,40 @@ OilOut Assembly::oil_supply(double temperature, double litres, const std::array<
     int open = 0; for (const char* i : {"oil_plug.1", "oil_plug.2", "oil_plug.3"}) open += !has(i);
     x.holes[0] = HEAD_OIL*(1+.5*cap_wear())+60e-6*open; x.jets[0] = jets.value(); x.radius[0] = .030; x.air[0] = clip(litres/2, 0., 1.); x.oil_temperature[0] = temperature; const auto v = oil_type(); x.viscosity40[0] = v[0]; x.viscosity100[0] = v[1]; return solve(x);
 }
-Assembly::Films Assembly::bearings(double litres, std::array<double, 5> charge, double temperature, bool dry, std::array<double, 5> late) const {
-    const double warm = .5*MAIN.diameter*(now("block")["growth"]-11e-6)*80;          // the block outgrows a steel journal
-    std::array<double, 13> gaps; for (int b = 0; b < 13; b++) gaps[size_t(b)] = std::max(2e-6, clearance(b)*.5e-3+(b < 5 ? warm : 0.));
-    std::array<double, 8> fires{}; if (has("crankshaft")) { const auto& f = now("crankshaft").at("fires").x; std::copy_n(f.begin(), 8, fires.begin()); }
-    for (double& p : charge) p = std::max(.5e5, 4e3*round(p/4e3));
-    for (double& w : late) w = round(w, 2);
-    std::array<std::array<double, 2>, 8> rods; for (int n = 1; n <= 8; n++) if (has("con_rod."+to_s(n)) && has("piston."+to_s(n))) { const auto [a, b] = moving(n); rods[size_t(n-1)] = {round(a, 5), round(b, 5)}; } else rods[size_t(n-1)] = {-1., -1.};
-    double ratio = -HUGE_VAL; for (int n = 1; n <= 8; n++) ratio = std::max(ratio, compression(n));
-    Films out; out.supply = oil_supply(temperature, litres, gaps, dry); const auto oil = oil_type(); const double additives = double(!dry)*(1-.6*age_of("engine_oil_type")), cap = .124+.036;
-    const auto film = [&](int b, double gap) {
-        const bool main = b < 5; const Journal& j = main ? MAIN : PIN; BearingIn x{}; int ns[4] = {0, 0, 0, 0}, count = 0; if (main) { const int q = b+1; for (int n = 2*q-3; n <= 2*q; n++) if (n >= 1 && n <= 8) ns[count++] = n; } else ns[count++] = b-4;
-        for (int i = 0; i < 4; i++) {
-            const size_t k = size_t(i); const int n = ns[i]; const auto r = n ? rods[size_t(n-1)] : std::array{-1., -1.}; x.slide_mass[k] = r[0]; x.pin_mass[k] = r[0] >= 0 ? r[1]+cap : -1.;
-            if (n && main) { x.fires[k] = fires[size_t(n-1)]*PI/2; x.bank[k] = n%2 ? -PI/4 : PI/4; }          // the load of a rod bearing does not depend on where the cylinder stands
-        }
-        for (size_t i = 0; i < 5; i++) { x.rpm[i] = BEARING_RPM[i]; x.charge[i] = charge[i]; x.late[i] = late[i]; x.pressure[i] = out.supply.pressure[i]; x.supply[i] = main ? out.supply.supply_main[i] : out.supply.supply_rod[i]; }
-        x.bore[0] = BORE; x.crank_radius[0] = THROW; x.rod_length[0] = ROD; x.compression[0] = ratio; x.main[0] = main; x.balance[0] = BOBWEIGHT+cap; x.radius[0] = j.diameter/2; x.length[0] = j.width; x.clearance[0] = gap; x.feed[0] = j.feed;
-        x.oil_temperature[0] = temperature; x.viscosity40[0] = oil[0]; x.viscosity100[0] = oil[1]; x.additives[0] = additives; return solve(x);
-    };
-    // A cap is pressed on by two bolts from below and held by two from the sides. What the load has over them opens the bearing.
-    // Below three tenths of its preload the cap can leave its seat, by up to .3 mm under the bolt heads (estimate). Oily faces hold .12.
-    // The loads do not depend on the gaps. An open bearing lets the oil out that the others need.
-    std::array<double, 13> wider = gaps;
-    for (int b = 0; b < 5; b++) {
-        const BearingOut r = film(b, gaps[size_t(b)]); const auto& ids = part(id("main_cap."+to_s(b+1))).fasteners; Sum down_, side_, want; for (size_t k = 0; k < ids.size(); k++) { const double c = holds(ids[k]) ? screws[size_t(ids[k])][1] : 0.; (k < 2 ? down_ : side_).add(c); if (k < 2) want.add(screw(ids[k]).clamp); }
+// The 13 bearings of the crankshaft at one oil temperature, one after the other, so that a race can go on in between.
+bool FilmRun::step(const Assembly& a) {
+    const auto open = [&](int b) {
+        // A cap is pressed on by two bolts from below and held by two from the sides. What the load has over them opens the bearing.
+        // Below three tenths of its preload the cap can leave its seat, by up to .3 mm under the bolt heads (estimate). Oily faces hold .12.
+        const BearingOut r = film(a, b); const auto& ids = a.part(a.id("main_cap."+to_s(b+1))).fasteners; Sum down_, side_, want; for (size_t k = 0; k < ids.size(); k++) { const double c = a.holds(ids[k]) ? a.screws[size_t(ids[k])][1] : 0.; (k < 2 ? down_ : side_).add(c); if (k < 2) want.add(a.screw(ids[k]).clamp); }
         const double down = down_.value(), wide = 3e-4*std::max(0., 1-down/(.3*want.value()))+std::max(0., r.peak_down[0]-down/.8)/CAP_DOWN+std::max(0., r.peak_side[0]-.12*down-side_.value()/.8)/CAP_SIDE; if (wide > 5e-7) wider[size_t(b)] = gaps[size_t(b)]+round(wide/2, 7);
+    };
+    if (at == 0) {
+        const double warm = .5*MAIN.diameter*(a.now("block")["growth"]-11e-6)*80;          // the block outgrows a steel journal
+        for (int b = 0; b < 13; b++) gaps[size_t(b)] = std::max(2e-6, a.clearance(b)*.5e-3+(b < 5 ? warm : 0.));
+        if (a.has("crankshaft")) { const auto& f = a.now("crankshaft").at("fires").x; std::copy_n(f.begin(), 8, fires.begin()); }
+        for (double& p : charge) p = std::max(.5e5, 4e3*round(p/4e3));
+        for (double& w : late) w = round(w, 2);
+        for (int n = 1; n <= 8; n++) if (a.has("con_rod."+to_s(n)) && a.has("piston."+to_s(n))) { const auto [x, y] = a.moving(n); rods[size_t(n-1)] = {round(x, 5), round(y, 5)}; } else rods[size_t(n-1)] = {-1., -1.};
+        ratio = -HUGE_VAL; for (int n = 1; n <= 8; n++) ratio = std::max(ratio, a.compression(n));
+        out.supply = a.oil_supply(temperature, litres, gaps, dry); wider = gaps;
     }
-    if (wider != gaps) { gaps = wider; out.supply = oil_supply(temperature, litres, gaps, dry); }
-    for (int b = 0; b < 13; b++) out.each[size_t(b)] = film(b, gaps[size_t(b)]);
-    return out;
+    if (at < 5) { open(at++); return true; }          // the loads do not depend on the gaps. An open bearing lets the oil out that the others need
+    if (at == 5 && wider != gaps) { gaps = wider; out.supply = a.oil_supply(temperature, litres, gaps, dry); }
+    const int b = at++-5; out.each[size_t(b)] = film(a, b); return at < STEPS;
+}
+BearingOut FilmRun::film(const Assembly& a, int b) const {
+    constexpr double cap = .124+.036; const auto oil = a.oil_type(); const bool main = b < 5; const Journal& j = main ? MAIN : PIN; BearingIn x{}; int ns[4] = {0, 0, 0, 0}, count = 0; if (main) { const int q = b+1; for (int n = 2*q-3; n <= 2*q; n++) if (n >= 1 && n <= 8) ns[count++] = n; } else ns[count++] = b-4;
+    for (int i = 0; i < 4; i++) {
+        const size_t k = size_t(i); const int n = ns[i]; const auto r = n ? rods[size_t(n-1)] : std::array{-1., -1.}; x.slide_mass[k] = r[0]; x.pin_mass[k] = r[0] >= 0 ? r[1]+cap : -1.;
+        if (n && main) { x.fires[k] = fires[size_t(n-1)]*PI/2; x.bank[k] = n%2 ? -PI/4 : PI/4; }          // the load of a rod bearing does not depend on where the cylinder stands
+    }
+    for (size_t i = 0; i < 5; i++) { x.rpm[i] = BEARING_RPM[i]; x.charge[i] = charge[i]; x.late[i] = late[i]; x.pressure[i] = out.supply.pressure[i]; x.supply[i] = main ? out.supply.supply_main[i] : out.supply.supply_rod[i]; }
+    x.bore[0] = BORE; x.crank_radius[0] = THROW; x.rod_length[0] = ROD; x.compression[0] = ratio; x.main[0] = main; x.balance[0] = BOBWEIGHT+cap; x.radius[0] = j.diameter/2; x.length[0] = j.width; x.clearance[0] = gaps[size_t(b)]; x.feed[0] = j.feed;
+    x.oil_temperature[0] = temperature; x.viscosity40[0] = oil[0]; x.viscosity100[0] = oil[1]; x.additives[0] = double(!dry)*(1-.6*a.age_of("engine_oil_type")); return solve(x);
+}
+Films Assembly::bearings(double litres, std::array<double, 5> charge, double temperature, bool dry, std::array<double, 5> late) const {
+    FilmRun r; r.litres = litres; r.charge = charge; r.late = late; r.temperature = temperature; r.dry = dry; while (r.step(*this)) {} return r.out;
 }
 double Assembly::oil_litres() const { return has("sump") && has("engine_oil_type") ? knob("oil_level")*tight("oil")*sealed("oil")*std::max(0., 1-3*hurt("oil_cooler")) : 0.; }          // oil that stays in: a loose joint, a missing crank seal or an open jet lets it out
 // ---------- measuring ----------

@@ -14,7 +14,6 @@
 
 namespace game::car {
 // What is kept from one spec to the next while the car drives.
-struct Crankfilm { Assembly::Films warm[2]; std::array<double, 5> dry; };  // the bearings at OIL_HOT, and the wear of any of them without oil
 namespace {
 constexpr double LOAD_SENS = .16;                                      // how fast the friction of a tyre falls with its load, as a power. Published: .16 for a fitted 205/60 R 15 (pDy1 1.028, pDy2 -.168), .18 for the example in Milliken, Race Car Vehicle Dynamics (1.10 at 4 kN, .97 at 8 kN)
 constexpr double HELD = .02;                                           // share of its clamp with which a seal holds the weight of the fluid over it
@@ -27,7 +26,6 @@ constexpr double FAN = .45;                                            // m^3/s 
 // Cores: W/K of the air side at 10 kg/(m^2 s), face in m^2, W/K of the inner side at 1 kg/s. Louvred fins of 1300 m^2 in a m^3 with a fin efficiency of .9 and 230 W/(m^2 K), which
 // Chang and Wang's correlation (Int. J. Heat Mass Transfer 40, 1997) gives for 1.4 mm louvres at this flow. Both intercoolers together, half of each for the air outside and half for the charge.
 constexpr double CORE_RADIATOR[3] = {2930., .198, 5800.}, CORE_SIDE[3] = {1680., .125, 3300.}, CORE_OIL[3] = {710., .044, 1300.}, CORE_CHARGE[3] = {2100., .156, 5500.}, CORE_HEAT = 9400.;
-constexpr double OIL_HOT[2] = {383.15, 423.15};                        // K, where the wear of the bearings is worked out
 constexpr double DAMPER_V[8] = {0., .025, .05, .10, .20, .40, .80, 1.60}, PAD_TEMP[5] = {20., 200., 400., 600., 800.};
 constexpr double SPRING_FREE[2] = {.200, .205};                        // free length, m
 constexpr double PERCH[2] = {.026890, .026763};                        // spring compression at design height with the perch at zero; set by calibrate()
@@ -253,6 +251,7 @@ class Builder {
     std::array<double, 5> bearings(const std::array<double, 16>& charge, const std::array<double, 16>& late) {
         if (!on("crankshaft")) { a.gallery.reset(); return {}; }
         std::array<double, 5> at, wait, out; for (size_t j = 0; j < 5; j++) { at[j] = interp(BEARING_RPM[j], BASE_RPM, charge.data(), 16); wait[j] = interp(BEARING_RPM[j], BASE_RPM, late.data(), 16); }
+        a.film_for = {oil/.87, at, wait};
         if (!a.same_film || !a.film) {
             auto f = std::make_shared<Crankfilm>(); for (size_t i = 0; i < 2; i++) f->warm[i] = a.bearings(oil/.87, at, OIL_HOT[i], false, wait);
             const auto dry = a.bearings(oil/.87, at, OIL_HOT[0], true, wait); for (size_t j = 0; j < 5; j++) { f->dry[j] = -HUGE_VAL; for (const BearingOut& b : dry.each) f->dry[j] = std::max(f->dry[j], b.wear[j]); } a.film = f;
@@ -339,6 +338,11 @@ public:
 }
 std::shared_ptr<const Spec> Assembly::spec() { return std::make_shared<const Spec>(Builder(*this).build()); }
 std::shared_ptr<const Spec> Assembly::spec_aged() { same_film = film || kept_masses; try { auto s = spec(); same_film = false; return s; } catch (...) { same_film = false; throw; } }          // after parts have passed a step of their life while driving, with the oil films as they were solved last
+bool Refilm::step(Assembly& a) {
+    if (n == 2*FilmRun::STEPS) { auto f = std::make_shared<Crankfilm>(*a.film); for (int i = 0; i < 2; i++) f->warm[i] = run[i].out; a.film = f; return false; }
+    if (!n) for (int i = 0; i < 2; i++) { FilmRun& r = run[i]; r.litres = a.film_for.litres; r.charge = a.film_for.charge; r.late = a.film_for.late; r.temperature = OIL_HOT[i]; }
+    run[n++/FilmRun::STEPS].step(a); return true;
+}
 double Assembly::engine_health() { const Without dead(*this); return Builder(*this).health(); }          // the same number as in spec(), without solving the engine
 // ---------- the battery ----------
 std::array<double, 3> Assembly::supply() const {                       // as long as nothing wears or works loose. Consumer currents are estimates

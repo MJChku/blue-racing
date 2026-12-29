@@ -243,10 +243,10 @@ class Links(unittest.TestCase):
         self.assertFalse(car.on['upper_front.fl']);self.assertEqual(car.joint('link_in.2'),[0.,0.,0.,0.]);self.assertEqual(car.joint('link_out.2'),[0.,0.,0.,0.]);self.assertTrue(car.crept and was<6)
 class Garage(unittest.TestCase):
     def test_what_ran_out_is_missing(self):
-        from arena import Car
-        a=Car('T',2,'x',False,car_with(lambda s:s['part']=='oil_filter',.05));r=Rig(a.assembly);w=r.world;a.car=r.i
-        r.drive(20.,.9);a.refresh(w);lost=a.raw['oil_lost'];self.assertGreater(lost,.5);a.settle(world=w);self.assertAlmostEqual(a.assembly.set['oil_level'],8-lost,places=2)
-        a.settle(world=w);self.assertAlmostEqual(a.assembly.set['oil_level'],8-lost,places=2)
+        from arena import Car,Room
+        a=Car('T',2,'x',False,car_with(lambda s:s['part']=='oil_filter',.05));r=Rig(a.assembly);w=r.world;a.car=r.i;room=Room(True,None);room.world=w
+        r.drive(20.,.9);a.refresh(w);lost=a.raw['oil_lost'];self.assertGreater(lost,.5);a.settle(room=room);self.assertAlmostEqual(a.assembly.set['oil_level'],8-lost,places=2)
+        a.settle(room=room);self.assertAlmostEqual(a.assembly.set['oil_level'],8-lost,places=2)
         car=A.Assembly(a.assembly.save());car.act(dict(op='service',scope='all'));self.assertEqual(car.set['oil_level'],8);self.assertEqual(car.strayed,{});self.assertEqual(car.inspect()['problems'],[])
     def test_intake(self):
         """An open pipe costs the boost, not the engine."""

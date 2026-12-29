@@ -8,6 +8,13 @@ void Build::add_fuel(MassProperties& to,double kg,double sign)const{
  if(size.x>0 && kg>0){size.y=filled_height(kg/745,size.x*size.z);at.y+=.5*size.y;Spread fill;block(fill,1,at,{},size);own=scaled(fill.inertia(),kg/fill.amount);}
  to.add(sign*kg,at,scaled(own,sign));
 }
+// The table of a compound is the same for every car that runs it.
+static std::shared_ptr<const FrictionGrid> rubber_table(const RubberCurve& c){
+ static std::mutex door;static std::map<std::array<double,11>,std::shared_ptr<const FrictionGrid>> known;
+ static_assert(sizeof(RubberCurve)==11*sizeof(double));std::array<double,11> key;std::memcpy(key.data(),&c,sizeof c);
+ {std::lock_guard<std::mutex> l(door);const auto k=known.find(key);if(k!=known.end())return k->second;}
+ auto grid=std::make_shared<FrictionGrid>();grid->build(c);std::lock_guard<std::mutex> l(door);if(known.size()>=64)known.clear();return known[key]=std::move(grid);
+}
 Build::Build(const Spec& spec):s(spec){
  const double tightest=*std::max_element(s.compression_ratio,s.compression_ratio+8);
  const double compression=tightest>1?tightest:9.8;
@@ -75,8 +82,8 @@ Build::Build(const Spec& spec):s(spec){
   for(int j=0;j<i;j++)if(s.tyre_mu[i]==s.tyre_mu[j] && s.tyre_temp_best[i]==s.tyre_temp_best[j]
     && s.tyre_temp_width[i]==s.tyre_temp_width[j] && s.tyre_pressure[i]==s.tyre_pressure[j]
     && s.tyre_load_sens[i]==s.tyre_load_sens[j]){a.rubber=c[j].rubber;break;}
-  if(!a.rubber.grid){auto grid=std::make_shared<FrictionGrid>();grid->build({{s.tyre_mu[i]*.22,.32,.93},{s.tyre_mu[i]*.78,1.4,5.6},s.tyre_temp_best[i]+273.15,
-            1.6,2*std::max(10.,s.tyre_temp_width[i]),s.tyre_pressure[i],s.tyre_load_sens[i]});a.rubber.grid=std::move(grid);}
+  if(!a.rubber.grid)a.rubber.grid=rubber_table({{s.tyre_mu[i]*.22,.32,.93},{s.tyre_mu[i]*.78,1.4,5.6},s.tyre_temp_best[i]+273.15,
+            1.6,2*std::max(10.,s.tyre_temp_width[i]),s.tyre_pressure[i],s.tyre_load_sens[i]});
  }
  for(int i=0;i<16;i++){int j=panel_joint[i]=int(clip(s.aero_joint[i],0,15));
   if(i<s.aero_n[0] && s.aero_mass[i]>0 && (j==13 || j==14))door_slot[j-13]=i;}
@@ -607,11 +614,8 @@ static Spec moved_on(const Spec& now,const Spec& given){
 #undef TAKE
  return next;
 }
-/* Working a car out anew takes 10 to 20 ms. This does it beside the race, on any thread: adjust() takes it when the car has not been changed since. */
-void Prepared::work_out(const double* p){std::memcpy(&given,p,sizeof given);to=std::make_shared<const Build>(moved_on(from->s,given));}
 bool Car::adjust(const double* p){
- Spec given;std::memcpy(&given,p,sizeof given);const auto ready=std::move(prepared);prepared=nullptr;
- std::shared_ptr<const Build> now=ready && ready->to && ready->from==setup && std::memcmp(&ready->given,&given,sizeof given)==0?ready->to:std::make_shared<const Build>(moved_on(setup->s,given));const Spec& next=now->s;
+ Spec given;std::memcpy(&given,p,sizeof given);const auto now=std::make_shared<const Build>(moved_on(setup->s,given));const Spec& next=now->s;
  if(!std::equal(next.mount_rate,next.mount_rate+4,setup->s.mount_rate))std::copy(next.mount_rate,next.mount_rate+4,mount_k);
  const double before=setup->s.engine_health[0];
  const bool air=std::memcmp(next.air,setup->s.air,sizeof next.air)!=0;

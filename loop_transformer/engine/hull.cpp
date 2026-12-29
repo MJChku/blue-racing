@@ -69,37 +69,57 @@ extern "C" __attribute__((visibility("default"))) int engine_skin(double id,cons
 extern "C" __attribute__((visibility("default"))) int engine_stream(double id,const double* place,double* out){
  try{const auto s=skin_of(id);if(!s || !place || !out)return -1;const M m=s->hull.stream(vec(place));const V c[]={m.x,m.y,m.z};for(int i=0;i<3;i++){out[3*i]=c[i].x;out[3*i+1]=c[i].y;out[3*i+2]=c[i].z;}return 0;}catch(...){return -1;}
 }
+// What the shape makes of one piece follows from nothing but the shape and the place, direction and size of the piece. A car that has lost a part, or the same car once more, asks for
+// nearly the same pieces again, and one answer takes thousands of cells, so the answers are kept. They are the numbers that would come out again.
+namespace {
+struct Met {M stream{};int near=-1;double off=0;bool whole=false;std::vector<Nudge> push;};      // whole: `push` is known too: force and moment of what the piece, a wing, changes on each region of the skin
+using About=std::array<double,13>;std::map<About,std::shared_ptr<const Met>> met;std::mutex met_door;
+About about(double id,const Piece& p){const Panel& a=p.panel;return {id,p.region>=0?100.+p.region:double(p.kind),a.at.x,a.at.y,a.at.z,a.out.x,a.out.y,a.out.z,a.ahead.x,a.ahead.y,a.ahead.z,a.span,a.chord};}
+Met meet(const Skin& skin,const Piece& p){
+ const Hull& hull=skin.hull;const int n=int(hull.cells.size());const V ahead{0,0,-1};Met o;o.stream=p.stream;
+ if(p.region>=0){M m{{0,0,0},{0,0,0},{0,0,0}};double area=0;            // the mean over the region
+  for(int i=0;i<n;i++)for(int s=0;s<Cell::parts;s++)if(hull.cells[i].region[s]==p.region){const double a=hull.cells[i].area*hull.cells[i].share[s];m.x+=hull.flow[i].x*a;m.y+=hull.flow[i].y*a;m.z+=hull.flow[i].z*a;area+=a;}
+  o.stream={m.x/area,m.y/area,m.z/area};return o;}
+ o.near=hull.nearest(p.panel.at);const Cell& c=hull.cells[o.near];o.off=dot(p.panel.at-c.at,c.out);
+ if(p.kind==Piece::cover){o.stream=hull.flow[o.near];return o;}
+ if(p.kind!=Piece::skin && (p.kind==Piece::duct || o.off>-.1)){
+  // The mean over the piece, not closer than 5 cm to the skin, where the cells would show. What stands below the floor meets the stream as it comes.
+  const int n=p.kind==Piece::free && p.panel.span>.5?10:1,m=n>1?3:1;const V side=cross(p.panel.out,p.panel.ahead),lift=c.out*std::max(0.,.05-o.off);M sum{{0,0,0},{0,0,0},{0,0,0}};
+  for(int a=0;a<n;a++)for(int b=0;b<m;b++){const M f=hull.stream(p.panel.at+lift+side*(p.panel.span*((a+.5)/n-.5))+p.panel.ahead*(p.panel.chord*((b+.5)/m-.5)));sum.x+=f.x/(n*m);sum.y+=f.y/(n*m);sum.z+=f.z/(n*m);}
+  o.stream=sum;}
+ if(p.kind!=Piece::free || p.panel.area()<.03)return o;
+ // What a wing changes on the skin.
+ o.push.resize(skin.regions.size());o.whole=true;const double size=std::max(p.panel.span,p.panel.chord);
+ for(int k=0;k<n;k++){const Cell& c=hull.cells[k];if(c.region[0]<0 || c.out.z<-.35)continue;      // behind a blunt end lies the wake
+  const V run=hull.flow[k]*ahead,flow=run-c.out*dot(run,c.out);const V away=c.at-p.panel.at;const int m=dot(away,away)<4*size*size?3:1;double change=0;
+  for(int a=0;a<m;a++)for(int b=0;b<m;b++)change-=4*dot(flow,vortex(p.panel,c.point((a+.5)/m,(b+.5)/m)))/(m*m);
+  for(int s=0;s<Cell::parts;s++)if(c.share[s]>0 && c.region[s]>=0){const V f=c.out*(-change*c.area*c.share[s]);auto& to=o.push[c.region[s]];to.force+=f;to.moment+=cross(c.at-skin.regions[c.region[s]].at,f);}}
+ return o;
+}
+std::shared_ptr<const Met> met_by(const Skin& skin,double id,const Piece& p){
+ const About key=about(id,p);{std::lock_guard<std::mutex> l(met_door);const auto k=met.find(key);if(k!=met.end())return k->second;}
+ auto o=std::make_shared<const Met>(meet(skin,p));std::lock_guard<std::mutex> l(met_door);if(met.size()>=4000)met.clear();return met[key]=std::move(o);
+}
+}
 // The stream that the body makes at every piece of the car, and what the wings change on the skin near them.
 void Build::meet_shape(){
  if(!skin)return;
- const Hull& hull=skin->hull;const int n=int(hull.cells.size());const V ahead{0,0,-1};
+ std::vector<std::shared_ptr<const Met>> all;all.reserve(pieces.size());
  for(auto& p:pieces){
-  if(p.region>=0){M m{{0,0,0},{0,0,0},{0,0,0}};double area=0;            // the mean over the region
-   for(int i=0;i<n;i++)for(int s=0;s<Cell::parts;s++)if(hull.cells[i].region[s]==p.region){const double a=hull.cells[i].area*hull.cells[i].share[s];m.x+=hull.flow[i].x*a;m.y+=hull.flow[i].y*a;m.z+=hull.flow[i].z*a;area+=a;}
-   p.stream={m.x/area,m.y/area,m.z/area};continue;}
-  const int k=hull.nearest(p.panel.at);const Cell& c=hull.cells[k];const double off=dot(p.panel.at-c.at,c.out);
-  if(p.kind==Piece::cover){p.near=k;p.stream=hull.flow[k];continue;}
+  all.push_back(met_by(*skin,s.air_hull[0],p));const Met& o=*all.back();p.stream=o.stream;if(p.region>=0)continue;
+  if(p.kind==Piece::cover){p.near=o.near;continue;}
   if(p.kind==Piece::skin)p.side=skin->foot;
-  else if(p.kind==Piece::duct || off>-.1){
-   // The mean over the piece, not closer than 5 cm to the skin, where the cells would show. What stands below the floor meets the stream as it comes.
-   const int n=p.kind==Piece::free && p.panel.span>.5?10:1,m=n>1?3:1;const V side=cross(p.panel.out,p.panel.ahead),lift=c.out*std::max(0.,.05-off);M sum{{0,0,0},{0,0,0},{0,0,0}};
-   for(int a=0;a<n;a++)for(int b=0;b<m;b++){const M f=hull.stream(p.panel.at+lift+side*(p.panel.span*((a+.5)/n-.5))+p.panel.ahead*(p.panel.chord*((b+.5)/m-.5)));sum.x+=f.x/(n*m);sum.y+=f.y/(n*m);sum.z+=f.z/(n*m);}
-   p.stream=sum;}
   if(p.kind==Piece::ground)for(int k=0;k<=Channel::parts;k++){const double z=p.panel.at.z+p.panel.chord*(.5-double(k)/Channel::parts);p.along[k]=skin->below(skin->under,z);p.aside[k]=skin->below(skin->aside,z);
    const double place=std::clamp((z-skin->back)/(skin->front-skin->back),0.,1.);const int m=std::min(Skin::marks-2,int(place*(Skin::marks-1)));const double w=place*(Skin::marks-1)-m;
    for(int f=0;f<Skin::steps;f++)for(int r=0;r<Skin::steps;r++)for(int b=0;b<2;b++)p.lean[f][r][b][k]=float(skin->lean[f][r][b][m]*(1-w)+skin->lean[f][r][b][m+1]*w);}
  }
  std::vector<int> held(skin->regions.size(),-1);for(int i=0;i<int(pieces.size());i++)if(pieces[i].region>=0)held[pieces[i].region]=i;
  const Piece* outlet=nullptr;for(const auto& p:pieces)if(p.kind==Piece::ground && (!outlet || p.panel.at.z<outlet->panel.at.z))outlet=&p;
- for(int i=0;i<int(pieces.size());i++){const auto& p=pieces[i];if(p.kind!=Piece::free || p.panel.area()<.03)continue;
+ for(int i=0;i<int(pieces.size());i++){const auto& p=pieces[i];if(!all[i]->whole)continue;
   // What a wing changes at the outlet of the gap: with its image in the ground, for the stream that runs there. It draws air through the gap or holds it back.
   if(outlet){const double y=.5*(outlet->panel.at.y-.5*outlet->panel.chord*outlet->panel.ahead.y),z=outlet->panel.at.z-.5*outlet->panel.chord*outlet->panel.ahead.z;
    pieces[i].draw=2*(vortex(p.panel,{0,y,z}).z+vortex(p.panel,{0,-y,z}).z);}
-  std::vector<Nudge> sum(pieces.size());const double size=std::max(p.panel.span,p.panel.chord);
-  for(int k=0;k<n;k++){const Cell& c=hull.cells[k];if(c.region[0]<0 || c.out.z<-.35)continue;      // behind a blunt end lies the wake
-   const V run=hull.flow[k]*ahead,flow=run-c.out*dot(run,c.out);const V away=c.at-p.panel.at;const int m=dot(away,away)<4*size*size?3:1;double change=0;
-   for(int a=0;a<m;a++)for(int b=0;b<m;b++)change-=4*dot(flow,vortex(p.panel,c.point((a+.5)/m,(b+.5)/m)))/(m*m);
-   for(int s=0;s<Cell::parts;s++)if(c.share[s]>0 && held[c.region[s]]>=0){const V f=c.out*(-change*c.area*c.share[s]);auto& to=sum[held[c.region[s]]];to.force+=f;to.moment+=cross(c.at-skin->regions[c.region[s]].at,f);}}
+  std::vector<Nudge> sum(pieces.size());for(std::size_t r=0;r<held.size();r++)if(held[r]>=0)sum[held[r]]=all[i]->push[r];
   for(int j=0;j<int(pieces.size());j++)if(norm(sum[j].force)>1e-3)reach.push_back({i,j,sum[j].force,sum[j].moment});}
 }
 // For tests: mean pressure coefficient under each piece of a gap once its flow has settled. Rows as in phys::Gap: heights in front and behind, length, width, open side,

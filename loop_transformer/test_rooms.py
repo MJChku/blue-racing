@@ -123,7 +123,7 @@ def loosen(api,car,share):
         if screw['joint'] != 'wheel.0': continue
         car.assembly.act(dict(op='turn', id=nut, tool=wrench(screw), turns=-30))
         car.assembly.act(dict(op='torque', id=nut, tool=wrench(screw), target=share*screw['torque']))
-    car.joints[api.spot('wheel.0')] = car.assembly.installed_joint('wheel.0')
+    car.hand_over();car.joints = {**car.joints, api.spot('wheel.0'): car.assembly.installed_joint('wheel.0')}
 
 
 def place(api,room,car,station,offset,speed):
@@ -131,7 +131,7 @@ def place(api,room,car,station,offset,speed):
     car.car = room.world.car_add(car.spec, station, offset, speed)
     for joint, state in car.joints.items():
         room.world.car_joint(car.car, joint, state)
-    car.assembly.board(room.world, car.car)
+    room.board(car)
     car.refresh(room.world)
     car.swing = car.y-api.LINE[api.index(station)]
 
@@ -143,17 +143,13 @@ def one_wheel(root,api,dice,torque,speed=None,seconds=65.):
     api=sys.modules[api] if isinstance(api,str) else api;random.seed(dice);r=random.Random(dice);app=app_at(root/f'{dice} {torque} {speed}',api);room,players=enter_grid(app,1);car=room.cars[0];loosen(api,car,torque)
     holds={j:car.assembly.installed_joint(j)[3] for j in ('wheel.0','hub.0')};steer=r.uniform(-.02,.02)
     place(api,room,car,CRASH[0] if speed else 3200.,r.uniform(-.3,.3),(speed or 24.)*r.uniform(.97,1.03))
-    clock=types.SimpleNamespace(monotonic=lambda b=room.last:b+room.t);free=0;gone=blow=None;from_=car.s;most={};read=room.world.car_joint_feedback
-    def seen(i):
-        a=read(i)
-        for j in holds:most[j]=max(most.get(j,0.),a[SPOTS[j],0])
-        return a
-    room.world.car_joint_feedback=seen
+    clock=types.SimpleNamespace(monotonic=lambda b=room.last:b+room.t);free=0;gone=blow=None;from_=car.s;most=dict.fromkeys(holds,0.)
     with mock.patch.object(api,'time',clock):
         for tick in range(round(seconds/api.TICK)):
             room.last=room.wall=clock.monotonic()
             if tick%40==0:app.request(dict(op='action',key=players[0]['agent'],**(dict(controls=dict(steer=steer,throttle=0.,brake=0.)) if speed else dict(mode='Push',pace=.95))))
-            room.step()
+            room.step();bore=car.assembly.loads
+            for j in holds:most[j]=max(most[j],bore.get(j,(0.,))[0])
             if car.gone:break                    # towed away
             off=bool(room.world.car_uprights(car.car)[:,7].any());free+=off
             if off and gone is None:gone=(car.s-from_)/1000;blow=car.impact
@@ -217,7 +213,7 @@ def endurance(root, api, crash_only=False):
             part = 'tyre.'+corner
             if car.assembly.on[part]:
                 old = car.assembly.worn[part]
-                start = car.wear_base.get('wear',(0.,)*4)[i]
+                start = car.worn_before[i]
                 remaining=(1-car.raw['wear'][i])/max(1.e-12,1-start)
                 targets[part] = 1-(1-old)*max(0.,min(1.,remaining))
         wear_expected[car.id] = targets
@@ -269,7 +265,7 @@ def endurance(root, api, crash_only=False):
                     max_records[j] = max(max_records[j],size)
                 any_crash |= car.impact > 1.2
             if first_stop is None and pitcar.stops:
-                first_stop = (round(room.t,2), pitcar.compound())
+                first_stop = (round(room.t,2), pitcar.tyres)
             app.keep(room)
             if tick % 12000 == 11999:
                 learned = Path(api.racing.home())
@@ -368,7 +364,7 @@ def workload(root,api,nrooms,warm=True,seconds=2):
     app=app_at(root,api)
     grids=[enter_grid(app,8) for _ in range(nrooms)]
     app.garage.parts  # exclude the one-time workshop drawing build from steady racing
-    sqlite_reads=[];cpu=[];attrition=[]
+    sqlite_reads=[];cpu=[]
     def timer(target,method,values):
         original=getattr(target,method)
         def call(*args,**kwargs):
@@ -383,7 +379,6 @@ def workload(root,api,nrooms,warm=True,seconds=2):
             car.mode='Balanced';car.last=time.monotonic()
             if warm:car.driver.limit(car.mode)
         room.lock=TimedLock(room.lock)
-        timer(room,'attrition',attrition)
     barrier=threading.Barrier(8*nrooms+1)
     start=[0.]
     def client(i,player):
@@ -432,7 +427,6 @@ def workload(root,api,nrooms,warm=True,seconds=2):
           f'p50/p99 ms: answer {quantiles(lat)}, from due {quantiles(late)}, '
           f'tick mean {1000*sum(r.cost[1] for r,_ in grids)/ticks:.2f} ms, engine {1000*sum(r.cost[0] for r,_ in grids)/ticks:.2f} ms, longest {1000*max(r.cost[2] for r,_ in grids):.1f} ms, room lock wait {quantiles(waits)}, '
           f'held {quantiles(holds)}, journal read {quantiles(sqlite_reads)}, '
-          f'attrition {quantiles(attrition) if attrition else None}, '
           f'mean handler thread CPU {1000*statistics.mean(cpu):.3f} ms, outside physics {overhead:.3f} cores/room',flush=True)
 
 
@@ -706,7 +700,7 @@ def contracts(root,api):
     # Compare the published appearance with the physical assembly after routine wear damage.
     import look
     car=app.rooms[again['room']].cars[0]
-    car.appearance();car.assembly.mark('wing','bent',.4);car.clock+=.51
+    car.appearance();car.assembly.mark('wing','bent',.4);car.hand_over();car.clock+=.51
     expected=look.look(car.assembly)[0]
     check('look after in-place damage',car.appearance()[0]==expected,
           f'cached {car.appearance()[0]}, fresh {expected}')

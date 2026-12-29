@@ -32,7 +32,7 @@ class Left(Case):
     def drive(self,a,room,keep):
         """Until the race runs; then the tyre is spoilt, as an accident would do it."""
         self.until(lambda:room.run=='racing' and room.t>.2,keep=[keep])
-        with room.lock:a.assembly.worn[TYRE]=.6
+        with room.lock:a.assembly.worn[TYRE]=.6;a.hand_over()
     def alone(self,**d):
         key,a=self.start(**d);room=self.arena.session(dict(key=key))[0];self.drive(a,room,lambda:self.race('state',key));return key,a,room
     def expire(self,room):
@@ -97,7 +97,7 @@ class Two(Left):
     def test_the_other_way_round(self):
         """The guest leaves and repairs; the host drives on."""
         key,a,room=self.alone()
-        with room.lock:self.other.assembly.worn[TYRE]=.6
+        with room.lock:self.other.assembly.worn[TYRE]=.6;self.other.hand_over()
         def guest(op,**d):
             status,out,_=self.guest(self.cookie,'/garage',dict(op=op,owner=GUEST,**d));self.assertEqual(status,200,out);return out
         guest('state');self.assertGreaterEqual(self.worn(GUEST),.6)

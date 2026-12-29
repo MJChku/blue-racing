@@ -1,4 +1,4 @@
-// The door through which the comparisons with Python reach the car as an assembly of parts (car/assembly.hpp), and through which the garage uses it until the garage is C++ too.
+// The door through which the comparisons with Python reach the car as an assembly of parts (car/assembly.hpp), and through which the pit crew uses it until the garage is C++ too.
 #include "car/assembly.hpp"
 #include "car/book/book.hpp"
 #include <cstring>
@@ -60,6 +60,7 @@ char* text(const std::string& s) { char* p = static_cast<char*>(std::malloc(s.si
 }
 using game::car::Assembly;
 OUT void* assembly_new(const char* saved, long long seed) { try { return *saved ? new Assembly(game::Json::parse(saved), seed) : new Assembly(seed); } catch (const std::exception&) { return nullptr; } }
+OUT void* assembly_whole(const char* text) { try { const game::Json d = game::Json::parse(text), &l = d.at("live"); auto* a = new Assembly(d.at("save"), l.at("seed").integer()); a->relive(l); return a; } catch (const std::exception&) { return nullptr; } }       // with what a save leaves out
 OUT void* assembly_copy(const void* a) { return new Assembly(*static_cast<const Assembly*>(a)); }
 OUT void assembly_free(void* a) { delete static_cast<Assembly*>(a); }
 OUT char* assembly_ask(void* a, const char* q) {

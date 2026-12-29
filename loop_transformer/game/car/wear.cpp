@@ -210,6 +210,10 @@ void Assembly::run_for(double seconds, bool bearings) {
     if (bearings) for (int b = 0; b < 13; b++) overlay(b, seconds*(s->bearing_wear[5*b+2]+s->bearing_wear[5*b+3])/2);
 }
 bool Assembly::ended_of(const std::vector<std::string>& passed) const { for (const std::string& i : passed) if (i == "battery" || (t.part.find(i) >= 0 && age_of(i) >= 1)) return true; return false; }
+bool Assembly::oily(const std::vector<std::string>& passed) const {          // whether the oil film of the crankshaft depends on one of these. Solving it again takes most of the time of a new specification
+    for (const std::string& i : passed) for (const char* k : {"engine_oil_type", "oil_filter", "oil_pump", "main_shell", "rod_shell", "crankshaft", "thrust_washer", "cam_cap_intake", "cam_cap_exhaust"}) if (kind_of(i) == k) return true;
+    return false;
+}
 std::vector<std::string> Assembly::ended(const std::vector<std::string>& passed) const {          // what has just worn out on the road, as sentences: one for each kind of part
     std::vector<std::pair<std::string, std::vector<int>>> out; std::vector<std::string> said;
     for (const std::string& i : passed) {

@@ -121,7 +121,7 @@ class Seams(unittest.TestCase):
         room.call(a,arena.pit.check(dict(tyres=True,compound='Wet',fuel=5,repair=False)))
         a.stop['state']='in';room.service(a,arena.TICK)
         a.still=1.;a.fuel=0.;a.before=a.s;a.raw['fuel']=0.;a.wrecked=True
-        a.assembly.mark('wing','bent',.33)
+        a.assembly.mark('wing','bent',.33);a.hand_over()
         room.follow(a,arena.TICK)
         self.assertIsNone(a.finish)
         room.service(a,a.stop['left'])
@@ -151,7 +151,7 @@ class Seams(unittest.TestCase):
         self.assertNotIn('engine_health',visible())
         self.assertNotIn(head,visible()['lost'])
         def open_body(stamp):
-            a.assembly.on['rear_clam']=False;a.look_revision+=1;a.clock+=1
+            a.assembly.on['rear_clam']=False;a.hand_over();a.look_revision+=1;a.clock+=1
         room.live.submit(open_body)
         rival=visible()
         self.assertIn(head,rival['lost'])
@@ -182,7 +182,7 @@ class Seams(unittest.TestCase):
                 room.world.car_remove(a.car)
                 a.car=room.world.car_add(a.spec,a.box_s,arena.pit.SIDE,0.)
                 for j,x in a.joints.items():room.world.car_joint(a.car,j,x)
-                a.assembly.board(room.world,a.car);a.refresh(room.world)
+                room.board(a);a.refresh(room.world)
                 room.call(a,arena.pit.check(dict(tyres=False,repair=False,fuel=1)))
                 a.stop['state']='in';room.service(a,arena.TICK)
                 self.assertEqual(a.stop['state'],'work')

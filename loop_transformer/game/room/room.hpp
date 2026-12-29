@@ -11,14 +11,13 @@ constexpr double FORMATION = 430., ROLLING = 26.;                      // metres
 struct Way { double goal, target, heading; };                          // speed, place across the road, course
 struct Host {                                                          // what the race still leaves to the Python assembly and the journal
     virtual ~Host() = default;
-    virtual void attrition(Car&) = 0;                                  // feed the loads to the parts, which wear and come loose
     virtual void look(Car&) = 0;                                       // what the damaged car looks like
     virtual void log(Car&, const char* kind, const std::string& text) = 0;
     virtual void crew(Car&, bool begin) = 0;                           // work out the stop, or do the work
     virtual void close(Car&) = 0;                                      // the drive is over: what it did to the parts
     virtual void moment(Car&, bool open) = 0;                          // something happened to a person's car, or the seconds after it are over
 };
-struct Names {                                                         // of what can break off, until the parts are C++ too
+struct Names {                                                         // of what can break off, until the garage is C++ too
     std::vector<std::string> joints, pieces; std::vector<Json> fallen; std::vector<Place> at; Place ear{}; int parts = 0;       // fallen: for each number that the engine gives; ear: the head over the driver's seat
 };
 Names& names();
@@ -29,7 +28,6 @@ struct Room {
     std::string loose = "[]"; bool littered = false;                   // what lies on the road, as the page gets it
     struct Fresh { Car* car; Hit hit; std::string what; double least; }; std::vector<Fresh> fresh;       // hits still under way
     Host* host = nullptr; std::shared_ptr<Tape> tape;                  // tape: only while a person drives
-    void wear(Car& c) { if (!c.quiet.pass(wire, c, t) && host) host->attrition(c); }
     struct Cost { double engine = 0., all = 0., longest = 0.; } cost;  // CPU seconds of this thread since the start: in the engine, in whole ticks, and of the longest tick
 
     void step(double dt = TICK);                                       // one control step of the whole room
@@ -44,6 +42,8 @@ struct Room {
     void contacts(const double* rows, int n);
     void follow(Car&, double dt);                                      // bookkeeping for one car after the step
     void service(Car&, double dt);
+    void wear(Car&);                                                   // the parts of a car hear what the engine has done to them (parts.cpp)
+    void board(Car&);                                                  // and the engine gets them
     void slide(Car&);
     void incident(Car&, const std::string& what, double closing = 0.);
     void close(Car&);
@@ -60,6 +60,7 @@ struct Room {
     void take_over();                                                  // the plans that other threads have finished
     void aside(std::function<std::function<void()>()> work);           // now, or in a race against the clock in another thread; what it returns is done between two ticks
 private:
+    void lose(Car&, std::vector<int> off, const std::function<void(std::string)>& tell), grow(Car&, const std::function<void(std::string)>& tell);
     struct Desk { std::mutex m; std::vector<std::function<void()>> done; }; std::shared_ptr<Desk> desk = std::make_shared<Desk>();
 };
 void look_ahead(Car&, double clock, double dt);                        // keep the learned camera correction tied to the road it described

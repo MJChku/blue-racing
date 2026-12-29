@@ -1,6 +1,7 @@
 // The door for the race, as long as server, garage and parts are still Python. Python sees the very numbers of the C++ cars: a table says where each one lies in memory. Lists and texts go as JSON.
 #include "room/stage.hpp"
 #include "room/diary.hpp"
+#include "car/assembly.hpp"
 #include <cstring>
 #define OUT extern "C" __attribute__((visibility("default")))
 
@@ -87,7 +88,7 @@ Json fields(const std::string& of) {
         F(s) F(y) F(yaw) F(v) F(side) F(ahead) F(speed) F(rate) F(ax) F(ay) F(steering) F(rpm) F(gear) F(slips) F(angles) F(loads) F(temps) F(beta) F(calm) F(depths) F(brake) F(stress) F(life)
         F(name) F(id) F(color) F(slot) F(owned) F(external) F(talent) F(luck) F(chased) F(last) F(held) F(giving) F(floated) F(advised) F(crooked) F(car) F(gas) F(clutch) F(foot) F(turn) F(line) F(starter) F(button) F(forecast_time) F(visual_turn) F(pace)
         F(finish) F(best) F(exit_station) F(crossed) F(lapstart) F(aligned) F(askew) F(incidents) F(strayed) F(turned) F(slid) F(spins) F(whole) F(shaken) F(cool) F(worst) F(what) F(note) F(end) F(pause) F(wrecked) F(gone) F(settled) F(box_s) F(last_wear) F(still)
-        F(impact) F(knock) F(clock) F(stops) F(use) F(jam) F(switched) F(easy) F(coast) F(sway) F(pull) F(swing) F(free) F(bare) F(blows_w) F(blows_hz) F(action_seq) F(radio_ack) F(image_clock) F(scars) F(used) F(worn_before) F(tyre_life) F(temp) F(fuel) F(engine) F(slope)
+        F(impact) F(knock) F(clock) F(stops) F(use) F(jam) F(switched) F(easy) F(coast) F(sway) F(pull) F(swing) F(free) F(bare) F(blows_w) F(blows_hz) F(action_seq) F(radio_ack) F(image_clock) F(scars) F(used) F(worn_before) F(pads_before) F(discs_before) F(bearings_before) F(tyre_life) F(temp) F(fuel) F(engine) F(slope)
         F(before) F(offroad) F(locked) F(spinning) F(roofed) F(installed_fuel) F(dry_mass) F(redline) F(tyres) F(tank) F(wet_share) F(ready) F(look_revision) F(harmed) F(dents) F(look) F(visible_engine) F(shed) F(leaving) F(present) F(withdrawn) F(checked) F(looked) F(build)
         t("loss", x.loss); t("advice", x.pit_advice); t("kerb", x.kerb); t("bump", x.bump); static_assert(sizeof(Work) == 4*sizeof(double)); t.add("workload", "d", &x.workload, 4); t.add("raw", "d", &x.raw, STATE_SIZE); return t.list;
     }
@@ -107,7 +108,6 @@ struct Python : Host {                                                 // everyt
     static void (*call)(int what, void* race, void* car, const char* a, const char* b, double x);
     Race* race = nullptr;
     void say(int what, Car& c, const char* a = "", const char* b = "", double x = 0.) { if (call) call(what, race, &c, a, b, x); }
-    void attrition(Car& c) override { say(0, c); }
     void look(Car& c) override { say(1, c); }
     void log(Car& c, const char* kind, const std::string& text) override { say(2, c, kind, text.c_str()); }
     void crew(Car& c, bool begin) override { say(3, c, "", "", begin); }
@@ -121,9 +121,9 @@ thread_local std::string fault;
 char* give(const std::string& s) { char* p = static_cast<char*>(std::malloc(s.size()+1)); std::memcpy(p, s.c_str(), s.size()+1); return p; }
 template<class F> char* answer(F f) { std::string s; try { s = f(); } catch (const std::exception& e) { s = "!"+std::string(e.what()); } return give(s); }       // a "!" in front of what went wrong
 template<class F> int attempt(F f) { try { f(); return 0; } catch (const std::exception& e) { fault = e.what(); return -1; } }
-Car& car(void* c) { return **static_cast<CarHold*>(c); }
+Car& racer(void* c) { return **static_cast<CarHold*>(c); }
 Driver& driver(void* d) { return **static_cast<DriverHold*>(d); }
-CarHold held(Race& r, void* c) { for (const auto& x : r.cars) if (x.get() == &car(c)) return x; return *static_cast<CarHold*>(c); }
+CarHold held(Race& r, void* c) { for (const auto& x : r.cars) if (x.get() == &racer(c)) return x; return *static_cast<CarHold*>(c); }
 }
 }
 using namespace game;
@@ -138,14 +138,14 @@ OUT int game_names(const char* q) {
 }
 // ---------- a car ----------
 OUT void* car_new() { auto c = std::make_shared<Car>(); c->driver = std::make_shared<Driver>(Skill{}); return new CarHold(std::move(c)); }
-OUT void* car_twin(void* c) { return new CarHold(car(c).twin()); }
+OUT void* car_twin(void* c) { return new CarHold(racer(c).twin()); }
 OUT void car_free(void* c) { delete static_cast<CarHold*>(c); }
-OUT void* car_at(void* c) { return &car(c); }
-OUT char* car_get(void* c, const char* n) { return answer([&] { return get(car(c), n).dump(); }); }
-OUT int car_set(void* c, const char* n, const char* v) { return attempt([&] { set(car(c), n, Json::parse(v)); }); }
-OUT void car_spec(void* c, double* out) { std::memcpy(out, &car(c).spec, sizeof(Spec)); }
-OUT void car_spec_set(void* c, const double* v) { std::memcpy(&car(c).spec, v, sizeof(Spec)); car(c).version++; }
-OUT void car_fitted(void* c, const char* on, int n) { car(c).fitted.assign(on, on+n); }
+OUT void* car_at(void* c) { return &racer(c); }
+OUT char* car_get(void* c, const char* n) { return answer([&] { return get(racer(c), n).dump(); }); }
+OUT int car_set(void* c, const char* n, const char* v) { return attempt([&] { set(racer(c), n, Json::parse(v)); }); }
+OUT void car_spec(void* c, double* out) { std::memcpy(out, &racer(c).spec, sizeof(Spec)); }
+OUT void car_spec_get(void* c, double* out) { std::memcpy(out, &racer(c).spec, sizeof(Spec)); }
+OUT void car_spec_set(void* c, const double* v) { std::memcpy(&racer(c).spec, v, sizeof(Spec)); racer(c).version++; }
 // The tape and the diary (room/tape.hpp, room/diary.hpp)
 using TapeHold = std::shared_ptr<Tape>; using DiaryHold = std::shared_ptr<Diary>;
 Diary& diary(void* d) { return **static_cast<DiaryHold*>(d); }
@@ -167,7 +167,7 @@ OUT void* kept_driver(void* k) { return new DriverHold(std::make_shared<Driver>(
 OUT void* diary_new(double start, double s0, double ratio, double length, int newest) { auto d = std::make_shared<Diary>(); d->start = start; d->s0 = s0; d->ratio = ratio; d->length = length; d->newest = newest; return new DiaryHold(std::move(d)); }
 OUT void diary_free(void* d) { delete static_cast<DiaryHold*>(d); }
 OUT void pilot_diary(void* p, void* d) { (*static_cast<PilotHold*>(p))->diary = d ? *static_cast<DiaryHold*>(d) : nullptr; }
-OUT void diary_step(void* d, void* c, double t) { diary(d).step(car(c), t); }
+OUT void diary_step(void* d, void* c, double t) { diary(d).step(racer(c), t); }
 OUT char* diary_heard(void* d) { return answer([&] { return Json(diary(d).ears.words()).dump(); }); }
 OUT void* ears_new() { return new Ears; }
 OUT void ears_free(void* e) { delete static_cast<Ears*>(e); }
@@ -198,73 +198,42 @@ OUT char* diary_looks(void* d, double from, double to, double* states) { return 
         all.push(Json::Items{l.t, l.gas, l.brake, l.wheel, Json::Items{l.depths[0], l.depths[1], l.depths[2], l.depths[3]}, l.turned, std::move(near)});
     }
     return all.dump(); }); }
-// The quiet passes (room/quiet.hpp)
-OUT int quiet_bolts(const char* text) { return attempt([&] {
-    Json d = Json::parse(text); Bolts b; const auto whole = [](const Json& l) { std::vector<int> v; for (const Json& x : l.list_()) v.push_back(int(x.number())); return v; };
-    b.columns = int(d["columns"].number()); b.knobs = int(d["knobs"].number()); b.parts = int(d["parts"].number()); b.part_of = whole(d["part_of"]); b.screws = int(b.part_of.size()); b.timing = whole(d["timing"]);
-    for (const Json& x : d["centre"].list_()) b.centre.push_back({x[0].number(), x[1].number(), x[2].number()});
-    for (const Json& x : d["clusters"].list_()) b.clusters.push_back({int(x[0].number()), int(x[1].number()), x[2].number(), whole(x[3])});
-    for (const Json& x : d["joints"].list_()) { b.joined.push_back(x[0].number() != 0); b.shaft.push_back(x[1].number() != 0); }
-    b.pieces = int(b.centre.size()); bolts() = std::move(b);
-}); }
-OUT void quiet_lend(void* c, const double* given, const double* screws, const char* on, const double* drifted, const double* late, const double* joints, const double* before, double ran, double aged_at) {
-    Quiet& q = car(c).quiet; const std::lock_guard<std::mutex> hold(q.door); const Bolts& b = bolts(); const size_t n = size_t(b.screws), w = size_t(b.columns), m = b.joined.size();
-    q.given.assign(given, given+n*w); q.screws.assign(screws, screws+4*n); q.adopted.resize(n*w); q.fresh.assign(n, 0); q.on.assign(on, on+b.parts); q.drifted.assign(drifted, drifted+b.knobs); q.late.assign(late, late+b.timing.size());
-    q.loads.resize(m*Quiet::LOAD); q.joints.resize(m); q.open.resize(m); for (size_t j = 0; j < m; j++) { const double* x = joints+5*j; q.joints[j] = {x[0], x[1], x[2], x[3] != 0}; q.open[j] = x[4] != 0; }
-    q.before.resize(size_t(b.pieces)); for (size_t i = 0; i < q.before.size(); i++) q.before[i] = {before[3*i], before[3*i+1], before[3*i+2] != 0};
-    q.order.clear(); q.knocks.clear(); q.ran = ran; q.aged_at = aged_at; std::fill(q.hot, q.hot+6, 0.); q.passed = q.changed = q.read = q.ageing.ready = false; q.asleep = true;
-}
-OUT int quiet_lives(const char* text) { return attempt([&] {
-    Json d = Json::parse(text); Lives l; const auto whole = [&](const char* k) { std::vector<int> v; for (const Json& x : d[k].list_()) v.push_back(int(x.number())); return v; }; const auto uses = [](const Json& r) { std::vector<Lives::Use> v; for (const Json& u : r.list_()) v.push_back({int(u[0].number()), u[1].number(), u[2].number() != 0}); return v; };
-    for (const Json& x : d["parts"].list_()) l.parts.push_back({int(x[0].number()), Lives::Around(int(x[1].number())), int(x[2].number()), x[3].number(), uses(x[4])});
-    for (const Json& x : d["fluids"].list_()) l.fluids.push_back(uses(x));
-    l.guides = whole("guides"); l.rings = whole("rings"); l.valve = whole("valve"); l.seat = whole("seat"); l.belt_screws = whole("belt_screws"); for (const Json& x : d["belt_clamp"].list_()) l.belt_clamp.push_back(x.number());
-    const std::vector<int> one = whole("one"); int* const to[] = {&l.oil, &l.filter, &l.gear_oil, &l.turbo_oil[0], &l.turbo_oil[1], &l.belt, &l.alternator, &l.battery, &l.charges, &l.tensioner, &l.distance, &l.run_time, &l.turns, &l.rubber, &l.swings, &l.columns}; for (size_t i = 0; i < std::size(to); i++) *to[i] = one.at(i);
-    for (size_t i = 0; i < 4; i++) { l.tyre[i] = whole("tyre").at(i); l.disc[i] = whole("disc").at(i); l.swings_hour[i] = d["swings_hour"][i].number(); }
-    l.tension = d["tension"].number(); l.turns_hour = d["turns_hour"].number(); l.rubber_hour = d["rubber_hour"].number(); l.rubber_life = d["rubber_life"].number(); l.cracks = d["cracks"].number(); l.seat_life = d["seat_life"].number(); lives() = std::move(l);
-}); }
-OUT void quiet_age(void* c, const double* worn, const double* life, const double* by, const double* seats, const double* sum, const double* kept, const double* fixed, const char* broken) {       // after quiet_lend
-    Quiet& q = car(c).quiet; const std::lock_guard<std::mutex> hold(q.door); Ages& a = q.ageing; const Lives& l = lives(); const size_t n = size_t(bolts().parts);
-    a.worn.assign(worn, worn+n); a.life.assign(life, life+n); a.broken.assign(broken, broken+n); a.by.assign(by, by+l.parts.size()); a.seats.assign(seats, seats+l.valve.size()); a.sum.assign(sum, sum+l.columns);
-    std::copy_n(kept, int(Ages::KEPT), a.kept); std::copy_n(fixed, int(Ages::FIXED), a.fixed); std::fill_n(a.touched, int(Ages::KEPT), false); a.passed = false; a.ready = true;
-}
-OUT int quiet_aged(void* c, double* worn, double* kept, char* touched, double* sum, double* at) {       // 0: nothing has aged since quiet_age
-    const Quiet& q = car(c).quiet; const Ages& a = q.ageing; if (!a.ready || !a.passed) return 0;
-    std::copy(a.worn.begin(), a.worn.end(), worn); std::copy_n(a.kept, int(Ages::KEPT), kept); std::copy_n(a.touched, int(Ages::KEPT), touched); std::copy(a.sum.begin(), a.sum.end(), sum); *at = q.aged_at; return 1;
-}
-OUT int quiet_asleep(void* c) { Quiet& q = car(c).quiet; const std::lock_guard<std::mutex> hold(q.door); return q.asleep; }
-OUT int quiet_wake(void* c) { Quiet& q = car(c).quiet; const std::lock_guard<std::mutex> hold(q.door); const bool was = q.asleep; q.asleep = false; return was && q.passed; }       // 1: there is something to take over
-OUT int quiet_loads(void* c, double* out) { Quiet& q = car(c).quiet; const std::lock_guard<std::mutex> hold(q.door); if (!q.read) return 0; q.read = false; std::copy(q.loads.begin(), q.loads.end(), out); return 1; }
-OUT int quiet_take(void* c, double* given, double* adopted, char* fresh, double* parts, double* drifted, double* joints, double* hot) {       // answers whether any screw has changed
-    const Quiet& q = car(c).quiet; std::copy(q.given.begin(), q.given.end(), given); std::copy(q.adopted.begin(), q.adopted.end(), adopted); std::copy(q.fresh.begin(), q.fresh.end(), fresh); std::copy(q.parts.begin(), q.parts.end(), parts);
-    std::copy(q.drifted.begin(), q.drifted.begin()+bolts().knobs, drifted); for (const Quiet::Joint& j : q.joints) { *joints++ = j.peak; *joints++ = j.slip; *joints++ = j.gone; *joints++ = j.heard; } std::copy(q.hot, q.hot+6, hot); return q.changed;
-}
-OUT char* quiet_heard(void* c) { return answer([&] { const Quiet& q = car(c).quiet; Json l = Json::list(); for (int j : q.order) l.push(j); Json k = Json::list(); for (const auto& x : q.knocks) { Json r = Json::list(); r.push(x.piece); r.push(x.w); r.push(x.hz); k.push(std::move(r)); } return Json::object({{"order", l}, {"knocks", k}, {"ran", q.ran}}).dump(); }); }
-OUT int car_renew(void* c, int wait) { return attempt([&] { car(c).renew(wait); }); }
-OUT void car_fit(void* c, const double* used) { car(c).fit({used[0], used[1], used[2], used[3]}); }
-OUT int car_study(void* c) { bool ok = false; const int r = attempt([&] { ok = car(c).study(); }); return r ? r : ok; }
-OUT int car_refresh(void* c, void* world) { return attempt([&] { car(c).refresh(Wire(std::shared_ptr<World>(static_cast<World*>(world), [](World*) {}))); }); }
-OUT void car_work_out(void* c) { car(c).work_out(); }
-OUT int car_flip(void* r, void* c) { return attempt([&] { car(c).flip(static_cast<Race*>(r)->wire); }); }
-OUT void car_marks(void* c, int other, const double* p, double* out) { const auto [on, way] = car(c).mark(other, {p[0], p[1], p[2]}); std::copy(on.begin(), on.end(), out); std::copy(way.begin(), way.end(), out+3); }
-OUT void* car_driver(void* c) { return new DriverHold(car(c).driver); }
-OUT void car_driver_set(void* c, void* d) { car(c).driver = *static_cast<DriverHold*>(d); }
-OUT int car_loose(void* c) { return car(c).loose(); }
-OUT int car_look(void* c) { return attempt([&] { look_again(&nobody, car(c)); }); }
-OUT char* car_telemetry(void* c) { return answer([&] { return telemetry(&nobody, car(c))+"}"; }); }
-OUT char* car_trackside(void* c) { return answer([&] { return "{"+trackside(car(c))+"}"; }); }
-OUT char* car_cockpit(void* c) { return answer([&] { return "{"+cockpit(car(c))+"}"; }); }
+// Its parts. The race works on them; the garage hands them over as a save and what a save leaves out, and gets them back the same way.
+OUT int car_parts_set(void* c, const char* text) { return attempt([&] { const Json d = Json::parse(text), &l = d.at("live"); auto a = std::make_unique<car::Assembly>(d.at("save"), l.at("seed").integer()); a->relive(l); racer(c).fit_out(std::move(a)); }); }
+OUT int car_parts_put(void* c, void* assembly) { return attempt([&] { racer(c).fit_out(std::make_unique<car::Assembly>(*static_cast<car::Assembly*>(assembly))); }); }       // one that has been worked out already
+OUT char* car_parts_get(void* c) { return answer([&]() -> std::string {        // what the race has changed since the last time, or null
+    Parts& p = racer(c).parts; const std::lock_guard<std::mutex> hold(p.door); if (!p.car || !p.newer) return "null";
+    p.newer = false; return Json::object({{"save", p.car->save()}, {"live", p.car->live()}}).dump(true); }); }
+OUT int car_make(void* c) { return attempt([&] { racer(c).make(); }); }
+OUT int car_shoes(void* c) { return attempt([&] { racer(c).shoes(); }); }
+OUT char* car_settle(void* c, void* room, int fuel) { return answer([&] { return racer(c).settle(fuel, room ? &static_cast<Race*>(room)->wire : nullptr).dump(); }); }
+OUT char* car_seen(void* c) { return answer([&] { return racer(c).seen_parts().dump(); }); }
+OUT int room_board(void* r, void* c) { return attempt([&] { static_cast<Race*>(r)->board(racer(c)); }); }
+OUT int car_renew(void* c, int wait) { return attempt([&] { racer(c).renew(wait); }); }
+OUT void car_fit(void* c, const double* used) { racer(c).fit({used[0], used[1], used[2], used[3]}); }
+OUT int car_study(void* c) { bool ok = false; const int r = attempt([&] { ok = racer(c).study(); }); return r ? r : ok; }
+OUT int car_refresh(void* c, void* world) { return attempt([&] { racer(c).refresh(Wire(std::shared_ptr<World>(static_cast<World*>(world), [](World*) {}))); }); }
+OUT void car_work_out(void* c) { racer(c).work_out(); }
+OUT int car_flip(void* r, void* c) { return attempt([&] { racer(c).flip(static_cast<Race*>(r)->wire); }); }
+OUT void car_marks(void* c, int other, const double* p, double* out) { const auto [on, way] = racer(c).mark(other, {p[0], p[1], p[2]}); std::copy(on.begin(), on.end(), out); std::copy(way.begin(), way.end(), out+3); }
+OUT void* car_driver(void* c) { return new DriverHold(racer(c).driver); }
+OUT void car_driver_set(void* c, void* d) { racer(c).driver = *static_cast<DriverHold*>(d); }
+OUT int car_loose(void* c) { return racer(c).loose(); }
+OUT int car_look(void* c) { return attempt([&] { look_again(&nobody, racer(c)); }); }
+OUT char* car_telemetry(void* c) { return answer([&] { return telemetry(&nobody, racer(c))+"}"; }); }
+OUT char* car_trackside(void* c) { return answer([&] { return "{"+trackside(racer(c))+"}"; }); }
+OUT char* car_cockpit(void* c) { return answer([&] { return "{"+cockpit(racer(c))+"}"; }); }
 // ---------- a person ----------
 OUT void* pilot_new() { return new PilotHold(std::make_shared<Pilot>()); }
 OUT void* pilot_copy(void* p) { return new PilotHold(std::make_shared<Pilot>(**static_cast<PilotHold*>(p))); }
 OUT void pilot_free(void* p) { delete static_cast<PilotHold*>(p); }
 OUT void* pilot_at(void* p) { return static_cast<PilotHold*>(p)->get(); }
-OUT void* car_pilot(void* c) { return car(c).pilot ? new PilotHold(car(c).pilot) : nullptr; }
-OUT void car_pilot_set(void* c, void* p) { if (p) car(c).pilot = *static_cast<PilotHold*>(p); else car(c).pilot.reset(); }
+OUT void* car_pilot(void* c) { return racer(c).pilot ? new PilotHold(racer(c).pilot) : nullptr; }
+OUT void car_pilot_set(void* c, void* p) { if (p) racer(c).pilot = *static_cast<PilotHold*>(p); else racer(c).pilot.reset(); }
 OUT int pilot_hear(void* p, const char* d, double now) { return attempt([&] { (*static_cast<PilotHold*>(p))->hear(Json::parse(d), now); }); }
-OUT int pilot_give(void* p, void* c, const char* why) { return attempt([&] { (*static_cast<PilotHold*>(p))->give(car(c), why); }); }
-OUT int pilot_take(void* p, void* c) { return attempt([&] { (*static_cast<PilotHold*>(p))->take(car(c)); }); }
-OUT char* pilot_data(void* p, void* c) { return answer([&] { return (*static_cast<PilotHold*>(p))->data(c && car(c).felt ? &*car(c).felt : nullptr).dump(); }); }
+OUT int pilot_give(void* p, void* c, const char* why) { return attempt([&] { (*static_cast<PilotHold*>(p))->give(racer(c), why); }); }
+OUT int pilot_take(void* p, void* c) { return attempt([&] { (*static_cast<PilotHold*>(p))->take(racer(c)); }); }
+OUT char* pilot_data(void* p, void* c) { return answer([&] { return (*static_cast<PilotHold*>(p))->data(c && racer(c).felt ? &*racer(c).felt : nullptr).dump(); }); }
 // ---------- what a driver knows, and does ----------
 OUT void* skill_new(const char* q) { try { return new Skill(q ? skill_from(Json::parse(q)) : Skill{}); } catch (const std::exception& e) { fault = e.what(); return nullptr; } }
 OUT void skill_free(void* s) { delete static_cast<Skill*>(s); }
@@ -288,10 +257,10 @@ OUT void mind_forget(void* d) { Driver& x = driver(d); x.plans = {}; x.ways = {}
 OUT void mind_blank(void* d) { Driver& x = driver(d); x.past.clear(); x.hands.clear(); }
 OUT int mind_plan(void* d, const char* mode, double* out) { return attempt([&] { const auto m = mode_of(mode); if (!m) throw std::invalid_argument("no such mode"); const Plan p = driver(d).limit(*m); std::copy(p->begin(), p->end(), out); }); }
 OUT double mind_speed(void* d, const char* mode, int station) { const auto m = mode_of(mode); return m ? driver(d).limit(*m)->at(size_t(station)) : 0.; }
-OUT int mind_drive(void* d, void* c, double goal, double target, double heading, double* out) { return attempt([&] { const Feet f = driver(d).drive(car(c), goal, target, std::isnan(heading) ? std::optional<double>() : heading); out[0] = f.wheel; out[1] = f.gas; out[2] = f.brake; }); }
-OUT double mind_goal(void* d, void* c) { return driver(d).goal(car(c)); }
-OUT double mind_worth(void* d, void* c) { return driver(d).worth(car(c)); }
-OUT void mind_sense(void* d, void* c, double dt) { driver(d).sense(car(c), dt); }
+OUT int mind_drive(void* d, void* c, double goal, double target, double heading, double* out) { return attempt([&] { const Feet f = driver(d).drive(racer(c), goal, target, std::isnan(heading) ? std::optional<double>() : heading); out[0] = f.wheel; out[1] = f.gas; out[2] = f.brake; }); }
+OUT double mind_goal(void* d, void* c) { return driver(d).goal(racer(c)); }
+OUT double mind_worth(void* d, void* c) { return driver(d).worth(racer(c)); }
+OUT void mind_sense(void* d, void* c, double dt) { driver(d).sense(racer(c), dt); }
 // ---------- a race ----------
 OUT void game_host(void (*call)(int, void*, void*, const char*, const char*, double)) { Python::call = call; }
 OUT void* room_new() { auto* r = new Race; r->python.race = r; r->host = &r->python; return r; }
@@ -311,7 +280,7 @@ OUT void weather_free(void* w) { delete static_cast<Weather*>(w); }
 OUT char* weather_words(void* w, const char* tyres) { return give(static_cast<Weather*>(w)->words(tyres)); }
 OUT void weather_wheels(void* w, double s, double y, double yaw, double* out) { const Depths d = static_cast<Weather*>(w)->wheels(s, y, yaw); std::copy(d.begin(), d.end(), out); }
 OUT void* room_weather_at(void* r) { auto& w = static_cast<Race*>(r)->weather; return w ? &*w : nullptr; }
-OUT char* room_sky(void* r, void* c) { return answer([&] { const Weather& w = static_cast<Race*>(r)->weather.value(); std::string t = car(c).tyres; for (char& x : t) x = char(std::tolower(static_cast<unsigned char>(x))); return Json::object({{"rain", round(w.rain, 3)}, {"water", round(w.water, 3)}, {"kind", SKIES[int(w.kind)]}, {"text", w.words(t)}}).dump(); }); }
+OUT char* room_sky(void* r, void* c) { return answer([&] { const Weather& w = static_cast<Race*>(r)->weather.value(); std::string t = racer(c).tyres; for (char& x : t) x = char(std::tolower(static_cast<unsigned char>(x))); return Json::object({{"rain", round(w.rain, 3)}, {"water", round(w.water, 3)}, {"kind", SKIES[int(w.kind)]}, {"text", w.words(t)}}).dump(); }); }
 OUT double weather_at(void* w, double s, double y) { return static_cast<Weather*>(w)->at(s, y); }
 OUT double weather_ahead(void* w, double seconds) { return static_cast<Weather*>(w)->ahead(seconds); }
 OUT void weather_step(void* w, double dt, double traffic) { static_cast<Weather*>(w)->step(dt, traffic); }
@@ -324,19 +293,19 @@ OUT int room_part(void* r, int what, void* c, double dt, double* out) {        /
         if (what == 9) { std::vector<Car*> on; for (const auto& p : x.cars) if (!p->gone) on.push_back(p.get()); x.rain(on, dt); return; }
         if (!c) throw std::invalid_argument("no car");
         Car& a = *held(x, c); if (what == 11) { look_ahead(a, x.t, dt); return; } if (what == 12) { out[0] = seen_speed(a, out[0], out[1]); return; }
-        if (what == 1) x.follow(a, dt); else if (what == 2) x.service(a, dt); else if (what == 3) x.attend(a, dt); else if (what == 4) x.slide(a); else if (what == 5) x.close(a); else if (what == 6) x.study_again(a);
+        if (what == 1) x.follow(a, dt); else if (what == 2) x.service(a, dt); else if (what == 3) x.attend(a, dt); else if (what == 4) x.slide(a); else if (what == 5) x.close(a); else if (what == 6) x.study_again(a); else if (what == 13) x.wear(a);
         else if (what == 7) { const Feet f = x.decide(a); out[0] = f.wheel; out[1] = f.gas; out[2] = f.brake; }
         else if (what == 8) { const auto f = x.back_out(a, dt); out[3] = bool(f); if (f) { out[0] = f->wheel; out[1] = f->gas; out[2] = f->brake; } }
     });
 }
 OUT int room_met(void* r, const double* rows, int n) { return attempt([&] { static_cast<Race*>(r)->contacts(rows, n); }); }
-OUT int room_incident(void* r, void* c, const char* what, double closing) { return attempt([&] { static_cast<Race*>(r)->incident(car(c), what, closing); }); }
-OUT char* room_call(void* r, void* c, const char* order) { return answer([&] { return static_cast<Race*>(r)->call(car(c), Json::parse(order)); }); }
+OUT int room_incident(void* r, void* c, const char* what, double closing) { return attempt([&] { static_cast<Race*>(r)->incident(racer(c), what, closing); }); }
+OUT char* room_call(void* r, void* c, const char* order) { return answer([&] { return static_cast<Race*>(r)->call(racer(c), Json::parse(order)); }); }
 OUT int room_done(void* r) { return static_cast<Race*>(r)->finish_if_done(); }
 OUT char* room_loose(void* r) { return answer([&] { Race& x = *static_cast<Race*>(r); x.debris(); return x.loose; }); }
 OUT char* room_order(void* r) { return answer([&] { Race& x = *static_cast<Race*>(r); Json l = Json::list(); for (const Car* c : x.order()) for (size_t i = 0; i < x.cars.size(); i++) if (x.cars[i].get() == c) l.push(int(i)); return l.dump(); }); }
-OUT char* room_page(void* r, void* c) { return answer([&] { return Scene(*static_cast<Race*>(r)).page(car(c))+"}"; }); }
-OUT void* room_pace(void* r, void* c) { return new std::function<double()>(static_cast<Race*>(r)->pace(car(c))); }       // with the room locked: copies what it needs
+OUT char* room_page(void* r, void* c) { return answer([&] { return Scene(*static_cast<Race*>(r)).page(racer(c))+"}"; }); }
+OUT void* room_pace(void* r, void* c) { return new std::function<double()>(static_cast<Race*>(r)->pace(racer(c))); }       // with the room locked: copies what it needs
 OUT double room_pace_find(void* p) { auto* f = static_cast<std::function<double()>*>(p); double v = 1.; if (attempt([&] { v = (*f)(); })) v = 1.; delete f; return v; }
 // ---------- what the pages read ----------
 OUT void* stage_new() { return new Stage; }

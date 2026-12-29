@@ -18,7 +18,7 @@ def drive(car,mode='Balanced',weather='Dry',laps=1,counts=False):
         log=Log(a);fuel=log.fuel
         while log.laps<laps and not a.wrecked and a.finish is None and room.t<1500:room.step();log.step(a,room.t)
         used=fuel-float(a.fuel);times=log.data().times;ok=len(times)==laps
-        a.settle(world=room.world)
+        a.settle(room=room)
     out=dict(finished=ok,laps=times,**log.result(a,room.t,used,mode=mode,weather=weather));off=log.off;km=(a.s-log.start)/1000
     out['service_due']=[d['name'] for d in a.assembly.due()][:12];best=min(times) if times else None
     out['summary']=(f'Lap {clock(best)}, {mode}, {weather.lower()}, {off and str(len(off))+" incident"+("s" if len(off)>1 else "") or "clean"}' if ok else f'Did not finish: stopped after {km:.1f} km. '+(off[-1] if off else ''))

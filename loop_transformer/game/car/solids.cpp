@@ -163,7 +163,7 @@ std::vector<Piece> pieces(const V& mesh) {
         if (const V& shell = m.get("shell")) return add(shell, at);        // one closed cover for what it meets on the road
         at = at+vec(m.get("at", L(0, 0, 0)));
         if (m["shape"].s() == "group") { for (const V& x : m["parts"].r()) if (!x.get("arm")) add(x, at); return; }
-        const Mat& axis = axes(m.get("axis", "y").s()); for (Solid& f : shapes(m)) out.push_back({std::move(f), axis, at});
+        const Mat axis = axes(m.get("axis", "y").s()); for (Solid& f : shapes(m)) out.push_back({std::move(f), axis, at});
     };
     add(mesh, {}); return out;
 }

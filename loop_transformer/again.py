@@ -13,7 +13,7 @@ import numpy as np
 from assembly import Assembly,CORNERS
 from circuit import LENGTH,index
 from driver import HALF,HEAD,LINE,clip
-from engine import SPEC,World,pack
+from engine import HELD,HOLD,SPEC,World,pack,size
 from native import Handle,fault,lib,load,ok
 import racing
 TICK=.025
@@ -61,7 +61,7 @@ class Kept:
             def said(c):
                 if type(c) is int:return self.calls[c]
                 name,car,v=c
-                return (name,(v[0],) if name=='world_step' else (car,) if name in('car_remove','car_feel','car_joint_feedback') else (car,np.array(v)) if name=='car_respec' else (car,v[0]) if name in('car_clutch','car_starter') else (car,tuple(v) or None),{})
+                return (name,(v[0],) if name=='world_step' else (car,) if name in('car_remove','car_feel','car_joint_feedback') else (car,np.array(v)) if name in('car_respec','car_adjust') else (car,int(v[0]),v[1:]) if name=='car_seat' else (car,_tables(v)) if name=='car_hold' else (car,v[0]) if name in('car_clutch','car_starter') else (car,tuple(v) or None),{})
             self.said=[[said(c) for c in l] for l in load(lib.kept_told(self._k,1))['steps']]
         return self.said
     def run(self,change=None):
@@ -147,6 +147,11 @@ class Kept:
         for c in dict.fromkeys(('was','hands',change)):
             if c not in self.done:rows,hit=self.run(None if c=='was' else c);self.mark=next(r[1] for r in rows if r[0]>=0) if c=='was' else self.mark;self.done[c]=outcome(rows,hit,self.mark,self.wide)
         return self.done['was'],self.done['hands'],self.done[change]
+def _tables(v):
+    """The ten tables of World.car_hold(), which the tape keeps in one row behind their lengths."""
+    out=[];at=10
+    for n,name in zip(v[:10],HOLD):wide=size(HELD[name]);out.append(np.reshape(v[at:at+int(n)*wide],(-1,wide)));at+=int(n)*wide
+    return out
 def outcome(rows,hit,mark,body):
     there=min(rows,key=lambda r:abs(r[1]-mark));edge=min(HALF[index(r[1])]-abs(r[2]) for r in rows)-body;wide=max(r[4] for r in rows)
     return dict(result='behind' if hit and hit.get('ahead') is False else 'contact' if hit else 'off' if wide>=2 else 'slide' if max(r[5] for r in rows)>12 else 'held',kmh=round(there[3]*3.6),closing=round(hit['closing']*3.6) if hit else 0,hit_t=round(hit['t'],1) if hit else None,edge=round(max(0.,edge),1),slide=round(max(r[5] for r in rows)),

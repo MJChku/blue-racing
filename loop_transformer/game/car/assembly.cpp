@@ -131,6 +131,37 @@ Json Assembly::since(const Shot& old) {
     for (size_t i = 0; i < set.size(); i++) if (set[i].v != old.set[i].v) moved.push_back(int(i));
     return changed(parts, turned, moved);
 }
+// What a save leaves out or rounds. With it a car goes from one language to the other in the middle of a race, and nothing about it changes.
+Json Assembly::live() const {
+    const auto row = [](const auto& v) { Json l = Json::list(); for (const double x : v) l.push(x); return l; }; Json tired_ = Json::object(), marks_ = Json::object(), beds = Json::object(), hurt_ = Json::list(), all = Json::list(), said = Json::list(), late_ = Json::object(), poses_ = Json::object(), seats = Json::object();
+    for (size_t i = 0; i < screws.size(); i++) { const std::string& n = t.screws[i].id; if (tired[i]) tired_.fields_().emplace_back(n, *tired[i]); if (marks[i]) marks_.fields_().emplace_back(n, row(*marks[i])); if (bedded[i]) beds.fields_().emplace_back(n, row(*bedded[i])); }
+    std::vector<std::pair<long, size_t>> order; for (size_t i = 0; i < harm.size(); i++) if (harm[i]) order.emplace_back(harm[i]->nth, i); std::sort(order.begin(), order.end()); for (const auto& [n, i] : order) hurt_.push(t.parts[i].id);
+    for (const auto& [j, x] : loads) all.push(Json::Items{t.joints[size_t(j)], x.peak, x.slip, x.gone});
+    for (const int i : told) said.push(t.screws[size_t(i)].id);
+    for (size_t k = 0; k < late.size(); k++) if (late[k] != 0.) late_[t.knobs[size_t(h.timing[k])].id] = late[k];
+    for (const auto& [n, x] : poses) poses_[h.names[size_t(n)]] = row(x);
+    for (size_t n = 0; n < 8; n++) if (seat_speed[n]) seats[to_s(int(n)+1)] = row(*seat_speed[n]);
+    const auto knocked = [&](const std::map<int, Knocked>& m) { Json j = Json::object(); for (const auto& [n, x] : m) j[h.names[size_t(n)]] = Json::Items{row(x.at), x.lost, x.count, x.mass}; return j; };
+    Json before = Json::object(); for (const auto& [n, x] : struck_before) before[h.names[size_t(n)]] = row(x);
+    return Json::object({{"seed", seed}, {"pace", pace}, {"who", who}, {"km", km}, {"hours", hours}, {"ran", ran_for}, {"tired", tired_}, {"marks", marks_}, {"bedded", beds}, {"harm", hurt_}, {"loads", all}, {"told", said}, {"late", late_}, {"drifted", row(drifted)}, {"poses", poses_}, {"struck", knocked(struck)}, {"struck_before", before}, {"knocks", knocked(knocks)},
+        {"crept", crept}, {"shed", shed}, {"running", running}, {"seats", seats}});
+}
+void Assembly::relive(const Json& d) {
+    seed = d.at("seed").integer(); pace = d.at("pace").number(); who = d.at("who").str(); km = d.at("km").number(); hours = d.at("hours").number(); ran_for = d.at("ran").number(); crept = d.at("crept").truth(); shed = d.at("shed").truth(); running = d.at("running").truth();
+    std::fill(tired.begin(), tired.end(), std::nullopt); std::fill(marks.begin(), marks.end(), std::nullopt); std::fill(bedded.begin(), bedded.end(), std::nullopt); const auto fill = [](auto& to, const Json& x) { for (size_t k = 0; k < to.size(); k++) to[k] = x[k].number(); };
+    for (const auto& [n, x] : d.at("tired").fields_()) tired[size_t(t.screw.at(n))] = x.number();
+    for (const auto& [n, x] : d.at("marks").fields_()) fill(marks[size_t(t.screw.at(n))].emplace(), x);
+    for (const auto& [n, x] : d.at("bedded").fields_()) fill(bedded[size_t(t.screw.at(n))].emplace(), x);
+    long nth = 0; for (const Json& n : d.at("harm").list_()) if (auto& x = harm[size_t(id(n.str()))]) x->nth = nth++;
+    loads.clear(); for (const Json& x : d.at("loads").list_()) loads.push_back({t.joint.at(x[0].str()), {x[1].number(), x[2].number(), x[3].number()}});
+    told.clear(); for (const Json& n : d.at("told").list_()) told.insert(t.screw.at(n.str()));
+    std::fill(late.begin(), late.end(), 0.); for (size_t k = 0; k < late.size(); k++) if (const Json* x = d.at("late").find(t.knobs[size_t(h.timing[k])].id)) late[k] = x->number();
+    drifted = d.at("drifted").numbers(); if (drifted.empty()) drifted.assign(h.knobs.size(), 0.);
+    const auto each = [&](const char* k, const auto& put) { for (const auto& [n, x] : d.at(k).fields_()) put(h.row.at(n), x); }; const auto knocked = [&](const Json& x) { Knocked o; fill(o.at, x[0]); o.lost = x[1].number(); o.count = x[2].number(); o.mass = x[3].number(); return o; };
+    poses.clear(); struck.clear(); struck_before.clear(); knocks.clear(); each("poses", [&](int n, const Json& x) { fill(poses[n], x); }); each("struck", [&](int n, const Json& x) { struck[n] = knocked(x); }); each("struck_before", [&](int n, const Json& x) { fill(struck_before[n], x); }); each("knocks", [&](int n, const Json& x) { knocks[n] = knocked(x); });
+    for (size_t n = 0; n < 8; n++) if (const Json* x = d.at("seats").find(to_s(int(n)+1))) fill(seat_speed[n].emplace(), *x); else seat_speed[n].reset();
+    watched.reset();
+}
 Json Assembly::coat() const { Json j = Json::object(); for (const char* k : paint::KEYS) j[k] = paint.get(k); return j; }
 Json Assembly::state() const {
     Json parts = Json::object(), all = Json::object(), knobs = Json::object(), tiring = Json::object();

@@ -203,7 +203,7 @@ def boxes(root):
         room.world.car_remove(car.car)
         car.car=room.world.car_add(car.spec,arena.LENGTH-520-14*i,(-1)**i*.8,23.)
         for joint,setting in car.joints.items():room.world.car_joint(car.car,joint,setting)
-        car.assembly.board(room.world,car.car);car.refresh(room.world);car.swing=car.y-arena.LINE[arena.index(car.s)]
+        room.board(car);car.refresh(room.world);car.swing=car.y-arena.LINE[arena.index(car.s)]
         room.call(car,pit.check(dict(fuel=0,repair=False,tyres=True)))
     served={};max_parallel=0;contacts=set()
     while room.t<240 and any(c.stops!=1 or c.s<arena.LENGTH+310 for c in room.cars):

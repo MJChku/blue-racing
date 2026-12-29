@@ -31,17 +31,17 @@ def ask(handle,**question):
     return r['answer']
 
 # ---------- the C++ things of a race, as Python sees them until the server is C++ too ----------
-# name: answer, arguments. p: a thing, s: a text, d i u: numbers, D: an array of numbers, t: a text that is ours to free
+# name: answer, arguments. p: a thing, s: a text, d i l u: numbers, D: an array of numbers, t: a text that is ours to free
 _CALLS='''game_fault:s game_fields:ts game_text:tp game_text_set:vps game_names:is game_host:vp
-car_new:p car_twin:pp car_free:vp car_at:pp car_get:tps car_set:ipss car_spec_set:vpD car_fitted:vpsi car_renew:ipi car_fit:vpD car_study:ip car_refresh:ipp car_flip:ipp tape_new:p tape_free:vp tape_at:ip tape_oldest:ip tape_made:vpii tape_keep:ippp tape_cut:ppi kept_free:vp kept_told:tpi kept_world:pp kept_driver:pp diary_new:pddddi diary_free:vp pilot_diary:vpp diary_step:vppd diary_laps:ip diary_data:tp diary_notes:ipD diary_recent:tp diary_looks:tpddD
-quiet_bolts:is quiet_lend:vpDDsDDDDdd quiet_lives:is quiet_age:vpDDDDDDDs quiet_aged:ipDDDDD quiet_asleep:ip quiet_wake:ip quiet_loads:ipD quiet_take:ipDDDDDDD quiet_heard:tp car_work_out:vp car_driver:pp car_driver_set:vpp
+car_new:p car_twin:pp car_free:vp car_at:pp car_get:tps car_set:ipss car_spec_set:vpD car_renew:ipi car_fit:vpD car_study:ip car_refresh:ipp car_flip:ipp tape_new:p tape_free:vp tape_at:ip tape_oldest:ip tape_made:vpii tape_keep:ippp tape_cut:ppi kept_free:vp kept_told:tpi kept_world:pp kept_driver:pp diary_new:pddddi diary_free:vp pilot_diary:vpp diary_step:vppd diary_laps:ip diary_data:tp diary_notes:ipD diary_recent:tp diary_looks:tpddD
+car_parts_set:ips car_parts_put:ipp car_parts_get:tp car_make:ip car_shoes:ip car_settle:tppi car_seen:tp room_board:ipp car_spec_get:vpD assembly_new:psl assembly_whole:ps assembly_copy:pp assembly_free:vp assembly_ask:tps car_work_out:vp car_driver:pp car_driver_set:vpp
 car_loose:ip car_look:ip car_telemetry:tp car_trackside:tp car_cockpit:tp car_pilot:pp car_pilot_set:vpp pilot_new:p pilot_free:vp pilot_copy:pp pilot_at:pp pilot_hear:ipsd pilot_give:ipps pilot_take:ipp pilot_data:tpp
 skill_new:ps skill_free:vp skill_get:tp skill_ask:dpiD skill_learn:pDsDi mind_new:ppdd mind_copy:pp mind_free:vp mind_at:pp mind_skill:pp mind_forget:vp mind_blank:vp mind_plan:ipsD mind_speed:dpsi mind_drive:ippdddD
 mind_goal:dpp mind_worth:dpp mind_sense:vppd
 room_new:p room_free:vp room_at:pp room_world_set:vpp room_tape:vpp room_cars:vppi room_weather_at:pp room_weather_set:ipp room_sky:tpp room_air:vpD room_step:ipd room_part:ipipdD room_met:ipDi room_incident:ippsd room_call:tpps
 room_loose:tp room_page:tpp room_pace:ppp room_pace_find:dp diary_heard:tp ears_new:p ears_free:vp ears_step:vpDDi ears_words:tp ears_place:tD weather_new:pss weather_free:vp weather_words:tps weather_wheels:vpdddD weather_at:dpdd weather_ahead:dpd weather_step:vpdd
 stage_new:p stage_free:vp stage_run:ippdD stage_show:ippdi stage_read:tpsid stage_mail:tps stage_enter:vps stage_leave:vps stage_clear:vps stage_inform:vpss stage_look:tps stage_next:upu stage_newest:up'''
-_TYPE=dict(p=C.c_void_p,s=C.c_char_p,d=C.c_double,i=C.c_int,u=C.c_ulonglong,D=C.c_void_p,t=C.c_void_p,v=None)
+_TYPE=dict(p=C.c_void_p,s=C.c_char_p,d=C.c_double,i=C.c_int,u=C.c_ulonglong,l=C.c_longlong,D=C.c_void_p,t=C.c_void_p,v=None)
 for _c in _CALLS.split():
     _n,_a=_c.split(':');_f=getattr(lib,_n);_f.restype=_TYPE[_a[0]];_f.argtypes=[_TYPE[x] for x in _a[1:]]
 broken=[]                                    # what went wrong in Python while C++ was at work
@@ -127,12 +127,21 @@ class Raw(Mapping):
     def __iter__(self):return iter(self.spans)
     def __len__(self):return len(self.spans)
 CARS,ROOMS=weakref.WeakValueDictionary(),weakref.WeakValueDictionary()      # by address
-WORK=[]                                      # what Python does during a tick, by number: attrition, look, log, crew, close, written, lap
+WORK=[]                                      # what Python does during a tick, by number: nothing, look, log, crew, close, written, lap
 @C.CFUNCTYPE(None,C.c_int,C.c_void_p,C.c_void_p,C.c_char_p,C.c_char_p,C.c_double)
 def _asked(what,race,car,a,b,x):
     try:WORK[what](ROOMS[race] if race else None,CARS[car],a.decode(),b.decode(),x)
     except BaseException as e:broken.append(e)
 lib.game_host(_asked)
-def car():
-    """The car as an assembly of parts in C++, for the tests: the garage still uses Python."""
-    l=_load('car.so');l.game_open(str(HERE).encode(),folder.encode());return l
+class Parts:
+    """An assembly in C++ (game/car). `like`: one of Python, which it copies with everything that a save leaves out."""
+    def __init__(self,like):
+        self.p=lib.assembly_whole(json.dumps(like.whole()).encode())
+        if not self.p:raise fault()
+    def __del__(self):lib.assembly_free(self.p)
+    def ask(self,ask,x=None):
+        r=json.loads(text(lib.assembly_ask(self.p,json.dumps(dict(ask=ask,x=x)).encode())))
+        if 'answer' not in r:raise ValueError(r.get('error') or r.get('fault'))
+        return r['answer']
+    def spec(self):import numpy as np;return np.array(self.ask('spec'))
+    def joints(self):return self.ask('joints')

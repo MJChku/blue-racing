@@ -514,7 +514,7 @@ A floating disc first transmits friction at its hat. Beyond breakaway, its inert
 
 #### When the engine hears of a loss
 
-What breaks gives way at once. The engine itself drops joints and loose parts, and a part that wears out changes the play and hold of its joints in the tick in which the game finds it (`car_seat`). What the car is like without the part (power, brakes, cooling, seals: everything `car_adjust` takes over) follows 0.4 s later, or up to 0.8 s when another specification is already on its way. The game works it out beside the race from a copy (`Room.work_out` in arena.py) and takes it in at a fixed tick, so a race can be repeated. The delay is there because the specification takes 40 to 240 ms while it is still worked out in Python. It is to be measured again when that part is C++: the aim is the same tick.
+In the tick in which the game finds it. The engine itself drops joints and loose parts at once. The game (`Room::wear` in game/room/parts.cpp) reads the parts of a car in the tick in which one falls off, and otherwise once in eight ticks (0.2 s). It finds what was shaken loose, worn or torn, works out what the car is like without it (power, brakes, cooling, seals) and hands that to `car_adjust`. Only the oil films of parts that have aged are solved in steps, one bearing a tick, and are taken in when all are done.
 
 #### Game integration and numerical cost
 

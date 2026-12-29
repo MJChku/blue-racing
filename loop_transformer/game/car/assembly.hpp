@@ -41,7 +41,21 @@ template<class T> struct Ordered {                                     // a smal
     void erase(std::string_view k) { for (size_t i = 0; i < l.size(); i++) if (l[i].first == k) { l.erase(l.begin()+long(i)); return; } }
 };
 struct Breathing { double heat = 1.; const double* inlet = nullptr; double hot = 310.; const double* outlet = nullptr; double octane = 0., spark = 0.; };          // what a cylinder gets: see Assembly::cylinder()
-struct Crankfilm;
+struct Films { std::array<BearingOut, 13> each; OilOut supply; };
+struct Crankfilm { Films warm[2]; std::array<double, 5> dry; };          // the bearings at OIL_HOT, and the wear of any of them without oil
+inline constexpr double OIL_HOT[2] = {383.15, 423.15};                 // K, where the wear of the bearings is worked out
+class Assembly;
+struct FilmRun {                                                       // the films of the 13 bearings at one oil temperature, one at a time: first how far each main bearing opens, then all of them
+    static constexpr int STEPS = 18; double litres = 0.; std::array<double, 5> charge{}, late{}; double temperature = 0.; bool dry = false; int at = 0;
+    std::array<double, 13> gaps{}, wider{}; std::array<double, 8> fires{}; std::array<std::array<double, 2>, 8> rods{}; double ratio = 0.; Films out;
+    bool step(const Assembly&);                                        // false when it was the last
+private:
+    BearingOut film(const Assembly&, int bearing) const;
+};
+struct Refilm {                                                        // the two warm films of a car solved again while it drives: a step each time the race asks
+    FilmRun run[2]; int n = 0;
+    bool step(Assembly&);                                              // false when the car has its new films
+};
 struct Books {                                                         // the same for every car, so a copy keeps its own
     const Tables& t = tables(); const Holding& h = holding();
     Books() = default; Books(const Books&) {} Books& operator=(const Books&) { return *this; }
@@ -142,7 +156,7 @@ public:
     static double ageing();                                            // each kilometre driven ages the car like this many. 1 is real
     std::vector<std::string> age(std::vector<double> use, double pace);          // lets a drive age the car. `use`: what the engine added up since the last call, as engine/ageing.def names it, then the starts. Returns what the engine should hear of
     void run_for(double seconds, bool bearings = true);                // the wear of so many seconds at the pace of the reference lap, for a drive that did not say more
-    bool ended_of(const std::vector<std::string>& passed) const; std::vector<std::string> ended(const std::vector<std::string>& passed) const; std::vector<int> joints_of(const std::vector<std::string>& passed) const;
+    bool ended_of(const std::vector<std::string>& passed) const, oily(const std::vector<std::string>& passed) const; std::vector<std::string> ended(const std::vector<std::string>& passed) const; std::vector<int> joints_of(const std::vector<std::string>& passed) const;
     std::array<double, 2> ran(std::string_view i) const; void born(const std::string& i), put_aside(const std::string& i), taken_back(int i);
     bool broken(int i) const { const auto& x = harm[size_t(i)]; return x && x->kind == Harm::Broken; }
     bool broken(std::string_view p) const { return broken(id(p)); }
@@ -167,12 +181,12 @@ public:
     double ring_gap(const std::string& ring, int n) const, ring_want(const std::string& ring) const, grams(bool rod, int n) const, leak_down(int n) const, clearance(int bearing) const, end_float() const, oil_litres() const;
     std::pair<double, double> rod_bolts(int n) const; std::array<double, 2> oil_type() const;
     OilOut oil_supply(double temperature, double litres, const std::array<double, 13>& gaps, bool dry) const;
-    struct Films { std::array<BearingOut, 13> each; OilOut supply; };
     Films bearings(double litres, std::array<double, 5> charge, double temperature, bool dry, std::array<double, 5> late) const;       // charge in Pa at the inlet valves and the wait of the spark in rad, at BEARING_RPM
     std::vector<std::pair<int, Num>> matched(int part) const; double best_shim(const std::string& valve) const;          // settings that suit the parts next to this one
     // ---------- spec.cpp ----------
+    Json live() const; void relive(const Json&);                       // all that a save leaves out or rounds, for a car that goes from one language to the other in the middle of a race
     std::shared_ptr<const Spec> spec(), spec_aged(); double engine_health();
-    std::shared_ptr<const Crankfilm> film; std::shared_ptr<const Spec> kept_masses; std::optional<OilOut> gallery; bool same_film = false;          // of the last spec(): the oil films of the crankshaft, the masses, and the oil supply at 110 C
+    std::shared_ptr<const Crankfilm> film; std::shared_ptr<const Spec> kept_masses; std::optional<OilOut> gallery; bool same_film = false; struct { double litres = -1.; std::array<double, 5> charge, late; } film_for;          // of the last spec(): the oil films of the crankshaft, the masses, the oil supply at 110 C, and what the films were asked for
     std::array<double, 3> supply() const, current() const;             // A the car uses, A the alternator gives, minutes the battery lasts alone
     std::pair<double, double> moving(int n) const;                     // kg that go up and down with piston n, and kg of its rod that turn with the crank pin, without the cap
 private:

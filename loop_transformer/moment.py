@@ -119,7 +119,7 @@ def parts(a,raw,begin,mode):
     if temp[j]>best+1.2*width:add('hot','tyre.'+CORNERS[j],where=SIDES[j],temp=round(temp[j]),best=round(best))
     i=min(range(4),key=lambda i:gas[i]-f('tyre_pressure',i))
     if raw['burst'][i]>.5 or gas[i]<.75*f('tyre_pressure',i):add('flat','tyre.'+CORNERS[i],where=SIDES[i],pressure=round(gas[i]/1e5,2),cold=round(f('tyre_pressure',i)/1e5,2))
-    used=[1-(1-u)*(1-w) for u,w in zip(a.used,a.stint_wear('wear'))];i=max(range(4),key=lambda i:used[i])
+    used=[1-(1-u)*(1-w) for u,w in zip(a.used,a.stint_wear())];i=max(range(4),key=lambda i:used[i])
     if used[i]>.35:add('worn','tyre.'+CORNERS[i],where=SIDES[i],worn=round(100*used[i]))
     if max(raw['flat_depth'])>.0004:i=max(range(4),key=lambda i:raw['flat_depth'][i]);add('flatspot','tyre.'+CORNERS[i],where=SIDES[i])
     t,mu=([float(x) for x in spec[SPEC[k]]] for k in ('pad_temp','pad_mu'));mu=mu[:len(t)];i=max(range(4),key=lambda i:disc[i]);now=float(np.interp(disc[i],t,mu))

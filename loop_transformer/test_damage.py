@@ -184,8 +184,8 @@ class Dented(unittest.TestCase):
         import pit,tempfile,pathlib
         with tempfile.TemporaryDirectory() as tmp:
             room=Room(True,Journal(pathlib.Path(tmp)/'race.db'));a=Car('Test',2,owner='test',external=True,assembly=A.Assembly());room.cars.append(a);room.place(a)
-            a.raw=dict(a.raw,rim_crush_m=[.0031,0.,0.,0.]);told=a.settle(world=room.world)
-            self.assertEqual(told,[dict(part='rim.fl',text='Rim, front left: dented, 3.1 mm')]);self.assertEqual(a.settle(world=room.world),[])       # told once
+            a.raw=dict(a.raw,rim_crush_m=[.0031,0.,0.,0.]);told=a.settle(room=room)
+            self.assertEqual(told,[dict(part='rim.fl',text='Rim, front left: dented, 3.1 mm')]);self.assertEqual(a.settle(room=room),[])       # told once
         car=A.Assembly(json.loads(json.dumps(a.assembly.save())));self.assertEqual(car.harm,{'rim.fl':dict(kind='bent',amount=.155,dent=.0031)})
         x=car.inspect();self.assertTrue(x['ready']);self.assertIn('Rim, front left: dented, 3.1 mm',texts(car));self.assertEqual(car.spec()['tyre_gas_mass'],A.Assembly().spec()['tyre_gas_mass'])   # it still seals
         car.damage(dict(rim_crush=[.001]*4));self.assertEqual([car.harm['rim.'+c]['dent'] for c in A.CORNERS],[.0031,.001,.001,.001])                 # the deepest counts

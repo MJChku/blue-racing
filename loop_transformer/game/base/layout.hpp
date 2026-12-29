@@ -16,6 +16,30 @@ struct Feel {
 };
 #undef X
 namespace game {
+#define X(name, count) +count
+inline constexpr int HELD_ROWS[10] = {                                 // numbers in a row of each table of car_hold()
+    0
+#include "../../engine/hold_piece.def"
+    , 0
+#include "../../engine/hold_screw.def"
+    , 0
+#include "../../engine/hold_tie.def"
+    , 0
+#include "../../engine/hold_shape.def"
+    , 0
+#include "../../engine/hold_push.def"
+    , 0
+#include "../../engine/hold_row.def"
+    , 0
+#include "../../engine/hold_seat.def"
+    , 0
+#include "../../engine/hold_knob.def"
+    , 0
+#include "../../engine/hold_machine.def"
+    , 0
+#include "../../engine/hold_stack.def"
+};
+#undef X
 namespace joint {                                                    // where the joints of each name begin
 #define X(name, count) name, name##_end = name+(count)-1,
 enum At : int {

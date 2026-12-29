@@ -4,6 +4,7 @@ A look is a small dictionary named by a hash of its content. Cars carry only the
 know, so nothing is sent twice. race/look.js draws it.
 """
 import hashlib,json
+from types import SimpleNamespace
 import native
 from assembly import ADJUST,Assembly,CORNERS,JOINTS,JOINED,PARTS
 from engine import PART_ROW
@@ -92,8 +93,7 @@ class Look:
     shown=('',{})
     def view(self):
         """The C++ car asks for its look after damage (game/room/tell.cpp)."""
-        burst=[float(x>.5) for x in self.raw['burst']]
-        viewed=after(self.assembly,self.impacts,[NAMES[j] for j in self.lost],burst,self.bumps.values()) if self.lost or self.impacts or self.bumps or any(burst) else self.assembly
+        d=native.load(native.lib.car_seen(self._c));viewed=SimpleNamespace(on=dict(zip(PARTS,d['on'])),variant=dict(zip(PARTS,d['variant'])),set=dict(zip(ADJUST,d['set'])),**{k:d[k] for k in ('harm','paint','dents','mended')})
         self.shown=look(viewed,public=True)
         joints=[j for j in self.lost if any(visible(viewed,part.replace('head_bolts','head'))        # a torn head shows, its bolts do not
                                                             for part,_ in JOINED.get(NAMES[j],{}))]

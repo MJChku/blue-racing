@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as tmp:
     room=Room(True,Journal(Path(tmp)/'check.db'));a=room.join('test',secret(),False);room.start()
     # Start near the end of the lap to keep the check short.
     for i,c in enumerate(room.cars):
-        room.world.car_remove(c.car);c.car=room.world.car_add(c.spec,LENGTH-1500.-12*i,(-1)**i*1.6,45.);c.assembly.board(room.world,c.car);c.refresh(room.world)
+        room.world.car_remove(c.car);c.car=room.world.car_add(c.spec,LENGTH-1500.-12*i,(-1)**i*1.6,45.);room.board(c);c.refresh(room.world)
     room.call(a,pit.parse('Box this lap, fresh tyres and 10 litres'));fuel=a.fuel;log=[];stopped=None
     while room.t<330 and not (a.stops and a.s>LENGTH+1500) and a.finish is None:
         room.step()

@@ -77,7 +77,7 @@ def trial(case):
     while car.s<target and car.finish is None and room.t<limit:
         previous=car.s
         room.step()
-    room.attrition([car])
+    room.wear(car);a=car.assembly
     end=room.t
     if car.s>=target:end-=TICK*(car.s-target)/(car.s-previous)
     load,slip,_=a.loads.get(joint,(0.,0.,False))

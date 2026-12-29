@@ -23,6 +23,15 @@ struct Wire {
     void remove(int car) { car_remove(world.get(), car); tell("car_remove", car, nullptr, 0); }
     Feel feel(int car) { Feel f; if (car_feel(world.get(), car, reinterpret_cast<double*>(&f)) < 0) throw std::out_of_range("no such car"); tell("car_feel", car, nullptr, 0); return f; }
     void loads(int car, double* out) { if (car_joint_feedback(world.get(), car, out) < 0) throw std::out_of_range("no such car"); tell("car_joint_feedback", car, nullptr, 0); }       // the largest loads of its joints since the last time
+    void adjust(int car, const Spec& s) { if (car_adjust(world.get(), car, row(s))) throw std::invalid_argument("the engine cannot take this setup over"); tell("car_adjust", car, row(s), SPEC_SIZE); }          // what slack, lost and worn parts change while the car drives
+    void seat(int car, int joint, const std::array<double, 4>& v) { if (car_seat(world.get(), car, joint, v.data())) throw std::invalid_argument("no such joint"); const double all[5] = {double(joint), v[0], v[1], v[2], v[3]}; tell("car_seat", car, all, 5); }
+    void hold(int car, const std::array<std::pair<const double*, int>, 10>& rows) {       // the parts and screws of a car, one table for each layout of engine/hold_*.def
+        const double* at[10]; int n[10]; for (size_t i = 0; i < 10; i++) { at[i] = rows[i].first; n[i] = rows[i].second; }
+        if (car_hold(world.get(), car, at, n)) throw std::invalid_argument("the engine cannot take these parts and screws");
+        if (!told) return;
+        std::vector<double> all(n, n+10); for (size_t i = 0; i < 10; i++) all.insert(all.end(), at[i], at[i]+size_t(n[i])*size_t(HELD_ROWS[i])); tell("car_hold", car, all.data(), int(all.size()));
+    }
+    Ageing ageing(int car) const { Ageing a; if (car_ageing(world.get(), car, reinterpret_cast<double*>(&a)) < 0) throw std::out_of_range("no such car"); return a; }
     State state(int car) const { State s; if (car_state(world.get(), car, reinterpret_cast<double*>(&s)) < 0) throw std::out_of_range("no such car"); return s; }
 private:
     void tell(const char* name, int car, const double* v, int n) const { if (told) told(name, car, v, n); }

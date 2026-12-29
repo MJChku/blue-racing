@@ -6,7 +6,7 @@ from assembly import Assembly
 from parts.tables import *
 import internals,slack,ctypes as C
 from slack import SPOTS
-P,S,L,D=C.c_void_p,C.c_char_p,C.c_longlong,C.c_void_p;lib=native.car()
+P,S,L,D=C.c_void_p,C.c_char_p,C.c_longlong,C.c_void_p;lib=native.lib
 for name,answer,given in (('new',P,[S,L]),('copy',P,[P]),('free',None,[P]),('ask',P,[P,S]),('take',P,[P,D,D,D]),('board',None,[P])):f=getattr(lib,'assembly_'+name);f.restype,f.argtypes=answer,given
 class Fault(Exception):pass
 class Twin:

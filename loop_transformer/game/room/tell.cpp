@@ -23,6 +23,7 @@ struct Text {                                                          // writes
 }
 void look_again(Host* h, Car& c) {        // sliding along a rail adds a hit at every step, so look at most twice a second unless something came off
     int burst = 0; for (int i = 0; i < 4; i++) burst |= (c.raw.burst[i] > .5)<<i;
+    if (!c.parts.car) return;                                          // a copy keeps the look that it was made with
     const Car::Seen& o = c.seen; const bool torn = !c.looked || o.build != c.build || o.lost != c.lost || o.burst != burst, other = o.revision != c.look_revision || o.harmed != c.harmed || o.dents != c.dents || c.harmed; const double since = c.clock-c.checked;
     if (!torn && !(other && !(0 <= since && since < .5))) return;
     c.seen = {c.build, c.lost, burst, c.look_revision, c.harmed, c.dents}; c.checked = c.clock; c.looked = true; if (h) h->look(c);
