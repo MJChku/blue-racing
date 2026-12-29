@@ -81,7 +81,7 @@ def standard():
 
 # ---------- words ----------
 NOTES='none done far blocked held sits heavy full empty nothing wrong stalls spins clicks out broke stretched fell shut stays loose lost under home seated ends off beyond slips stiff low bears'.split()
-SURFACES=('mat','mat2','floor','cart','bench')      # to put things on
+SURFACES=('mat','mat2','floor','back','cart','bench')      # to put things on
 SCREW_WHERE='in the car,in the tray,in the hand,in the socket,on the floor,in the bag'.split(',')
 OPS=dict(go=0,take=1,release=2,put=3,stow=4,fetch=5,pull=6,fit=7,set_on=8,turn=9,socket=10,scale=11,lift=12,shake=13,hold=14,off=15,wait=16,rub=17,load=18)
 TOOL,PART,SCREW,CONTROL=1,2,3,4
@@ -98,7 +98,7 @@ class Shop:
     def __init__(self,car,kept=None):
         self.trying,self.no_room=None,set();d=drawings();self.w=_lib.work_new(_p(row(*[PARTS['hub.'+c]['pos'] for c in CORNERS])));self.owner_of={}
         for b in PLACES['room']:_lib.work_box(self.w,_p(row(b)))
-        for n in ('box','mat','mat2','floor'):_lib.work_yard(self.w,_p(row(PLACES[n])))
+        for n in ('box','mat','mat2','floor','back'):_lib.work_yard(self.w,_p(row(PLACES[n])))
         for i in IDS:r,f,c=d[i];_lib.work_part(self.w,_p(r),_p(f),len(f),_p(c),len(c))
         for i,p in PARTS.items():
             for n in p['needs']:_lib.work_need(self.w,AT[i],AT[n])
@@ -137,7 +137,7 @@ class Shop:
         """True on the car, the part it still sits on when that is off, or False."""
         return True if car.on[i] else car.kit.get(i,False)
     def lay(self,k,where):
-        for n in (where,'mat','mat2','floor'):
+        for n in (where,'mat','mat2','floor','back'):
             at=row(np.zeros(7))
             if _lib.work_spot(self.w,k,_p(row(PLACES[n])),_p(at)):_lib.work_set_part(self.w,k,1,_p(at));return
         _lib.work_set_part(self.w,k,3,None)
@@ -194,10 +194,22 @@ class Shop:
     def busy(self):return bool(_lib.work_busy(self.w))
     def stop(self):_lib.work_stop(self.w)
     def id(self,kind,k):return TOOL_IDS[k] if kind==TOOL else self.part_of(k) if kind==PART else SCREW_IDS[k] if kind==SCREW else 'control'
+    def here(self,i):return any(r[0]==PART and r[1]==AT[i] and r[2]!=3 for r in self.changed(0)[1])      # in the workshop, on the car or off it
+    def lying(self):
+        """What lies in the workshop by itself: (part, True for a new one, 'old' for an exchanged one, None for the car's own; where it is, x and z)."""
+        out=[]
+        for r in self.changed(0)[1]:
+            if r[0]!=PART or r[2]!=1:continue
+            k=int(r[1]);i=self.part_of(k);b=self.boxes.get(k)
+            out.append((i,(True if b['new'] else 'old') if b else None,(float(r[3]),float(r[5]))))
+        return out
     def part_of(self,k):return IDS[k] if k<len(IDS) else self.boxes[k]['part']
     def named(self,f):
         """What the last note is about: (kind, id)."""
         k,i=f['who'];return (k,self.id(k,i) if k and i>=0 else '')
+    def touched(self):
+        """Whether write() has anything to write."""
+        return bool(self.extra) or any(r[0]==SCREW or r[0]==PART for r in self.changed(self.seen)[1])
     def write(self,car):
         """Write into the car what the hands did since the last time. Returns what changed on it."""
         self.seen,rows=self.changed(self.seen);out={}

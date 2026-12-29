@@ -13,7 +13,7 @@ from sight import SKIN
 from mechanic import TOOLS,TOOL,PART,SCREW
 from parts.handtools import TOOLS as KITS
 FILE=Path(__file__).resolve().parent/'parts/experience.json'
-HEIGHTS=(.8,.4,1.2,0.)                    # m of lift that are tried when the arms do not get there
+HEIGHTS=(.8,.4,1.2,.2,0.)                    # m of lift that are tried when the arms do not get there
 LITTLE,LIMITS=280.,(900.,500.,300.,200.,0.)                  # s of work: what is taken off without much thought to make room, and what is still worth it for a part, for a part in the way of that, and so on
 HANDY='ratchet_14 ratchet_38 ratchet_12 hex_keys torx_keys screwdriver_ph2 spanners torque_small breaker_12 torque_mid impact_gun breaker_34 ratchet_34 torque_large'.split()      # what one reaches for first
 LEVER={t['id']:t['row'][0]*(9 if t['id']=='impact_gun' else 1) for t in TOOLS}
@@ -22,7 +22,8 @@ def experience():
     """What earlier work has shown: jobs that ran to the end, what had to come off first for a part, and the tool that got to a screw."""
     try:return json.loads(FILE.read_text(encoding='utf-8'))
     except (OSError,ValueError):return dict(jobs=[],first={},tools={})
-def bench(i):return 'bench '+i.split('.')[0]           # what was learned at one corner holds at the others
+def kind(i):return i.split('.')[0]
+def bench(i):return 'bench '+kind(i)           # what was learned at one corner holds at the others
 def name(i):return PARTS[i]['name'].lower()
 def bit(f,e=None):
     """Socket or bit for a screw, as a step names it."""
@@ -47,10 +48,15 @@ def riders(i):
     for n in out:out+=[u for u in USERS.get(n,()) if u not in out]
     return out
 
+def unit(i):
+    """What the car rolls on comes and goes with the part that it is mounted on: nobody draws a tyre off at the car."""
+    n=PARTS[i]['needs'];s,c=BOOK.box[i];return n[0] if len(n)==1 and c[1]-s[1]/2<.03 else i
+
 class Planner:
     def __init__(self,shop,car,do,say,known=None):
-        self.shop,self.car_,self.step,self.say=shop,car,do,say;k=known or {};self.first={i:list(v) for i,v in k.get('first',{}).items()};self.tools=dict(k.get('tools',{}))
-        self.said='';self.note='';self.who=(0,'');self.gone=[];self.todo=[];self.late=[];self.short=[];self.last={};self.blame={};self.weak=0.;self.cracked=set();self.moved=set();self.slack=0;self.hangs=set()
+        self.shop,self.car_,self.step,self.say=shop,car,do,say;k=known or {};self.first={i:list(dict.fromkeys(u for u in map(unit,v) if u!=i)) for i,v in k.get('first',{}).items()};self.tools=dict(k.get('tools',{}))
+        self.said='';self.note='';self.who=(0,'');self.gone=[];self.todo=[];self.late=[];self.short=[];self.last={};self.blame={};self.weak=0.;self.cracked=set();self.moved={};self.used=set();self.sure=set();self.slack=0;self.why={};self.stopped=[];self.whole=False;self.seen_ever=set();self.hangs=set()
+        self.offs={};self.moves=0;self.fitting=False;self.asked=set();self.vain={};self.tried_on=set();self.trouble='';self.waited=0.;self.shifted=set()
     @property
     def car(self):return self.car_()
     # ---------- single steps ----------
@@ -61,12 +67,16 @@ class Planner:
                 if s['do']=='take' and self.same(s):self.kept=False;continue
                 if not(s['do']=='put' and s.get('where')=='bag'):self.free()
             if s['do']=='set' and self.scale==s['torque']:continue
+            if s['do']=='fit' and s['part'] in self.tried_on:self.say(f"Once more: the {name(s['part'])}. {self.trouble}.")
             r=self.step(s)
             if s['do']=='fit':(self.hangs.add if r.get('note')=='stays' else self.hangs.discard)(s['part'])
             if s['do']=='take' and s.get('what') in LEVER:self.grip={k:s.get(k) for k in ('what','size','extension')};self.scale=0.
             if s['do']=='set':self.scale=s['torque']
             self.said,self.note,self.who=r.get('said') or '',r.get('note') or '',r.get('who') or (0,'')
-            if not r['ok']:return False
+            if s['do']=='fit' and r['ok']:self.tried_on.add(s['part']);self.moves+=1
+            if not r['ok']:
+                if self.note in ('blocked','far','stiff','spins','stalls','low','heavy','bears','under') and self.said:self.trouble=self.said.rstrip('.')
+                return False
         return True
     kept=False;grip=None;scale=0.
     def same(self,s):h=self.shop.frame()['hands'][int(s.get('hand')=='left')];return h['kind']==TOOL and self.grip=={k:s.get(k) for k in ('what','size','extension')}
@@ -94,7 +104,9 @@ class Planner:
     def falls(self,i):
         """Fitted, but neither a screw nor its own seat holds it; the hands felt that when it went on."""
         return i not in self.hangs and bool(PARTS[i]['fasteners']) and all(self.out(f) for f in PARTS[i]['fasteners'])
-    def lay(self,i):return any(self.do(dict(do='put',what=i,where=p)) for p in ('mat','mat2','box','floor'))
+    def lay(self,i,places=()):
+        """Down with it, big panels where nobody works."""
+        big=max(BOOK.box[i][0])>1.2;return any(self.do(dict(do='put',what=i,where=p)) for p in (*places,*(('floor','back') if big and i in self.scrap else ('back',) if big else ()),'mat','mat2','back','box','floor'))      # what is scrap keeps clear of what is still needed
     def let_go(self):
         for n,h in enumerate(self.shop.frame()['hands']):
             if h['kind']==SCREW:self.drop(n)
@@ -118,7 +130,12 @@ class Planner:
     def lift(self):return self.shop.frame()['lift']
     def height(self,h):
         if abs(self.lift-h)<.02:return True
-        self.free();ok=self.do(dict(do='take',what='control'),dict(do='lift',height=h));self.free();return ok and abs(self.lift-h)<.02
+        for _ in range(8):
+            self.free();ok=self.do(dict(do='take',what='control'),dict(do='lift',height=h));note,who=self.note,self.who;self.free()
+            if ok or note!='under' or who[0]!=PART:break
+            i=self.root(who[1])                                  # it lies under the car: out of there first
+            if self.car.on[i] or not(self.do(dict(do='take',what=i)) and self.lay(i)):break
+        return ok and abs(self.lift-h)<.02
     def stands(self,i):
         """Whether the car stands on this part, or on something that sits on it."""
         return any(self.shop.low(n)<.03 for n in riders(i) if self.shop.known.get(n) is True)
@@ -135,7 +152,7 @@ class Planner:
             none=none+1 if self.note=='blocked' and not self.blocker else 0      # room, floor or cart are in the way
     def loosens(self,w,i):
         """Whether something in the way of part i could be taken off for it."""
-        return w!=i and self.car.on[w] and w not in PARTS[i]['needs'] and bool(PARTS[w]['fasteners'])
+        return w!=i and self.car.on[w] and w not in PARTS[i]['needs'] and bool(PARTS[w]['fasteners']) and len(riders(w))<=len(PARTS)/4
     def got(self,sign,f,t):self.tools[sign+f]=self.last[sign+SCREWS[f]['part']]=list(t);return True
     def undo(self,f,out=True):
         """Loosen a screw with a tool. Returns whether it turned, and notes what was in the way."""
@@ -180,10 +197,12 @@ class Planner:
                 if not self.out(f) and not self.do(dict(do='turn',until='out')):self.do(dict(do='on',screw=f,fingers=True),dict(do='turn',until='out'))
             self.free()
         held=self.there(i) and any(not self.out(x) for x in PARTS[i]['fasteners'])
-        for alone in (False,True):                               # alone: nothing holds the part yet and it takes a hand, so the screw goes into the tool first and then both to the place
+        for alone in (False,True) if PARTS[i]['mass']<ONE_HAND else (False,):                               # alone: nothing holds the part yet and it takes a hand, so the screw goes into the tool first and then both to the place
             if alone and held or not alone and not self.there(i):continue
+            tries=0
             for t in self.choices('+',f,l):
-                if not alone and not self.there(i):break
+                if not alone and not self.there(i) or tries>2:break
+                tries+=alone
                 load=[dict(do='take',what=t[0],hand='right',**bit(f,t[1])),*([dict(do='take',what=f,hand='left'),dict(do='put',what=f,where='tool')] if self.out(f) else [])]
                 if self.do(*load) and (not alone or self.do(dict(do='take',hand='left',**self.new_one(i)),dict(do='fit',part=i))) and self.do(dict(do='on',screw=f)):
                     if self.thread(f):self.rest();return self.got('+',f,t)
@@ -194,7 +213,7 @@ class Planner:
         return False
     def tighten(self,f):
         """To the torque of the book, with a torque wrench until it clicks; by feel where no such wrench gets to it."""
-        M=SCREWS[f]['torque'];w=[t for t in fitting(f) if t[0] in READS and READS[t[0]]['least']<=M and .92*M<=READS[t[0]]['most']];click=dict(until='click');felt=self.tools.get('=' +f)=='feel'
+        self.sure.add(f);M=SCREWS[f]['torque'];w=[t for t in fitting(f) if t[0] in READS and READS[t[0]]['least']<=M and .92*M<=READS[t[0]]['most']];click=dict(until='click');felt=self.tools.get('=' +f)=='feel'
         for t in self.choices('=',f,w) if not felt else ():
             set_=dict(do='set',torque=min(M,READS[t[0]]['most']))
             if len(t)>2:
@@ -225,17 +244,21 @@ class Planner:
         if not self.car.on[i] and self.loose(i) and not l:
             # It sits on something that lies here: that goes where there is more room around it.
             h=self.root(i)
-            if h in self.moved:return False
-            self.moved.add(h);self.free();ok=self.do(dict(do='take',what=h)) and any(self.do(dict(do='put',what=h,where=p)) for p in ('bench','mat2','box','mat'));self.free();return ok
+            return self.elsewhere(h)
         for l in ([x for x in l if self.shop.effort(x)<=LITTLE],None,l):
             if l is None:
                 if self.reach():return True
                 continue
             for w in l:
                 if self.there(w) and self.off(w,path+(i,),i):
-                    if w not in self.first.setdefault(i,[]):self.first[i].append(w)
+                    if unit(w) not in self.first.setdefault(i,[]):self.first[i].append(unit(w))
                     return True
         return False
+    def elsewhere(self,h):
+        """What lies here goes where there may be more room around it."""
+        n=self.moved.get(h,0);self.moved[h]=n+1
+        if n>2:return False
+        l=('bench','mat2','mat','back');l=l[self.wheel(h):];self.free();ok=self.do(dict(do='take',what=h)) and self.lay(h,l[n%len(l):]);self.free();return ok
     def crack(self,i):
         """Its screws broken loose, no more, while the car stands on it."""
         for f in crosswise(PARTS[i]['fasteners']):
@@ -257,9 +280,21 @@ class Planner:
     def off(self,i,path=(),why=None):
         """Take a part off, with whatever turns out to be in the way."""
         if not self.there(i):return True
-        if i in path or len(path)>6:return False
+        h=unit(i)
+        if h!=i and self.car.on[i] and h not in path:
+            if not self.off(h,path,why):return False
+            if why:return True                                    # it was only in the way
+        if i in path or len(path)>6 or len(riders(i))>len(PARTS)/4:return False      # what carries the car stays where it is
+        if self.fitting and self.car.on[i]:                      # the way back has an end: a wheel comes off once in a job, anything else once for what is behind it
+            if i in self.asked or self.wheel(i) and self.offs.get(i):return False
+            self.asked.add(i)
+        now=(self.moves,round(self.lift,1),bool(path))           # nothing has changed since it did not work
+        if self.vain.get(i)==now:return False
+        if self.off_(i,path,why):self.offs[i]=self.offs.get(i,0)+1;self.moves+=1;self.tried_on.discard(i);return True
+        self.vain[i]=(self.moves,round(self.lift,1),bool(path));return False
+    def off_(self,i,path,why):
         for n in list(self.first.get(i,())):
-            if n not in path and self.there(n):self.off(n,path+(i,),i)
+            if n not in path and self.car.on[i] and self.car.on[n]:self.off(n,path+(i,),i)      # what lies here has nothing in its way
         if not self.there(i):return True
         if self.car.on[i] and self.lift<.05 and self.stands(i):
             self.ground([i])
@@ -293,7 +328,7 @@ class Planner:
                     if self.off(u,path+(i,),i):continue
             if why_ in ('low','bears','under','far') and self.reach():continue
             if not w or w==i or w not in PARTS or not self.off(w,path+(i,),i):return False
-            if w not in self.first.setdefault(i,[]):self.first[i].append(w)
+            if unit(w) not in self.first.setdefault(i,[]):self.first[i].append(unit(w))
         return False
     tried_=()
     def reach(self):
@@ -301,7 +336,7 @@ class Planner:
         t=(len(self.gone),len(self.todo));k,n=self.tried_ or (t,0);n=n if k==t else 0
         while n<len(HEIGHTS):
             h=HEIGHTS[n];n+=1;self.tried_=(t,n)
-            if h<.12 and any(self.wheel(i) for i in self.gone+self.todo):continue
+            if h<.12 and any(self.wheel(i) for i in self.gone+self.todo+(self.wheels or [])):continue
             if h<.12 and self.late:
                 if self.down():return True
                 continue
@@ -313,30 +348,52 @@ class Planner:
         p=PARTS[i];new='new' in self.new_one(i)
         if self.there(i) and not self.loose(i) and all(not self.out(f) for f in p['fasteners']):return True
         for n in p['needs']:                                     # what it sits on goes first
+            if n in self.stopped and not self.there(n):self.said=f'{PARTS[n]["name"]} is not on yet';return False
             if not self.there(n) and n in self.todo:
                 self.todo.remove(n)
-                if not self.on(n,path+(i,)):self.free();self.todo.append(n);return False
+                if not self.on(n,path+(i,)):self.free();self.stopped.append(n);self.why[n]=self.said;return False
+        if not self.there(i) and all(self.car.on[n] for n in p['needs']):
+            for n in list(self.first.get(i,())):
+                if self.car.on[n] and n not in path and n not in p['needs']:k=len(self.gone);self.off(n,path+(i,),i);self.later(k)
         self.say(f'I fit the new {name(i)}.' if new else f'The {name(i)} goes back on.')
-        own=crosswise(f for f in p['fasteners'] if SCREWS[f]['onto']!=i and (self.out(f) or not self.there(i)));its=[f for f in p['fasteners'] if SCREWS[f]['onto']==i] if new else []
-        if its and self.do(dict(do='take',**self.new_one(i)),dict(do='put',what=i,where='bench')):
+        own=crosswise(f for f in p['fasteners'] if SCREWS[f]['onto']!=i and (self.out(f) or not self.there(i)));its=[f for f in p['fasteners'] if SCREWS[f]['onto']==i and not self.out(f)] if new or self.whole else []      # a crash shakes nuts loose, and nobody sees that
+        if its and not(self.do(dict(do='take',**self.new_one(i))) and self.lay(i,('bench',))):its=its if new else []
+        elif its:
             # What is screwed together within the part gets its torque here, where there is room.
-            self.free();its=[f for f in its if not(self.tighten(f) or self.free())];self.free()
+            self.free();its=[f for f in its if not(self.tighten(f) or self.free())] if new else [f for f in its if self.tighten(f) and self.rest()];self.free()      # at an old part this is only a check
         if not p['fasteners']:
             # No screw of its own: it hangs on others. The first of them goes into the other hand, and both to the place together.
-            for u in [u for u in self.todo if u in PARTS and i in PARTS[u]['needs'] and all(self.there(n) for n in PARTS[u]['needs'] if n!=i) and PARTS[u]['mass']<3]:
+            for u in sorted((u for u in self.todo if u in PARTS and i in PARTS[u]['needs'] and all(self.there(n) for n in PARTS[u]['needs'] if n!=i) and PARTS[u]['mass']<3),key=lambda u:(self.tools.get('with '+kind(i))!=kind(u),len(PARTS[u]['needs'])<2)):      # best what is held at its other end
                 ok=self.do(dict(do='take',hand='right',**self.new_one(u)),dict(do='take',hand='left',**self.new_one(i)),dict(do='fit',part=i),dict(do='fit',part=u),dict(do='drop',hand='right'));self.free()
-                if ok:self.todo.remove(u);self.todo.insert(0,u);return True
+                if ok:self.tools['with '+kind(i)]=kind(u);self.todo.remove(u);self.todo.insert(0,u);return True
+        h=self.tools.get('^'+i,HEIGHTS[0])                      # as high as it went well before
+        if self.lift>.02 and not self.there(i) and all(self.car.on[n] for n in p['needs']):self.height(h)
         heavy=0
         for _ in range(10):
             if self.there(i) and (own or self.car.on[i]):break
-            if self.do(dict(do='take',**self.new_one(i)),dict(do='fit',part=i)):break
+            if own and '+'+own[0] in self.tools and not heavy and self.out(own[0]):      # who knows that a tool is needed puts the first screw into it before both go to the place
+                heavy=-1
+                if new and not self.there(i):self.do(dict(do='take',**self.new_one(i))) and self.lay(i);self.free()       # out of its box: its screws come with it
+                ok=self.start(own[0]);self.free()
+                if ok:break
+                continue
+            got=self.do(dict(do='take',**self.new_one(i)))
+            if got and self.do(dict(do='fit',part=i)):break
             why,w=self.note,self.blocker;self.free()
-            if why=='heavy' and not heavy:heavy=1;continue
+            if not got and why=='far' and not self.car.on[i]:    # it is not the car that is in the way
+                if self.around(i):continue
+                return False
+            if why=='heavy' and heavy<1:heavy=1;continue
+            low=[h for h in p['needs'] if not self.car.on[h]]        # it goes onto something that lies here: that is moved, not the car
+            if why in ('far','blocked') and low:
+                if self.elsewhere(self.root(low[0])):continue
+                return False
             if why in ('far','low','under') and self.reach():continue
             n=len(self.gone)
             if not w or w in p['needs'] or w in path or self.shop.effort(w)>self.cap or not self.off(w,path+(i,),i):return False
             self.later(n)
         else:return False
+        if self.lift>.02 and not self.loose(i):self.tools['^'+i]=round(self.lift,1)
         first=True;bad=[]
         for f in own+own:
             if not self.out(f) and self.sits(f):continue
@@ -378,7 +435,11 @@ class Planner:
             if not moved:return
     def later(self,n):
         """What was taken off on the way goes back on next."""
-        while len(self.gone)>n:self.todo.insert(0,self.gone.pop(n))
+        while len(self.gone)>n:
+            i=self.gone.pop(n)
+            if self.wheels is not None and self.wheel(i):self.wheels.append(i)      # a wheel waits until everything behind it is right
+            else:self.todo.insert(0,i)
+    wheels=None
     def lands(self,i):
         """Whether the car will stand on what is screwed on here: then its screws get their torque on the floor."""
         return any(self.shop.low(n)<.12 for n in riders(i) if self.shop.known.get(n) is True) or any(self.lowest_new(n) for n in riders(i) if n in self.todo)
@@ -400,15 +461,15 @@ class Planner:
     # ---------- whole jobs ----------
     def look(self,parts=None):
         """Walk round the car, look, and say what shows. How tight a screw is does not show."""
-        self.free();l=parts or [i for i in PARTS if i.split('.')[0] in SKIN or 'wheel' in PARTS[i]['body']];l=sorted((i for i in l if self.car.on[i]),key=lambda i:math.atan2(BOOK.box[i][1][0],BOOK.box[i][1][2]));seen={}
+        self.free();self.seen={};l=parts or [i for i in PARTS if i.split('.')[0] in SKIN or 'wheel' in PARTS[i]['body']];l=sorted((i for i in l if self.car.on[i]),key=lambda i:math.atan2(BOOK.box[i][1][0],BOOK.box[i][1][2]));seen={}
         self.say('I walk round the car and look at everything that shows.')
         for i in l:
             if i in seen or not self.do(dict(do='look',at=i)):continue
             for n in PARTS:                                      # the eyes also meet what is beside it
                 if n not in seen and self.car.on[n] and math.dist(BOOK.box[n][1],BOOK.box[i][1])<.9:
                     open_,hurt,worn,off=self.shop.shows(n,self.car)
-                    if open_:seen[n]=[x for x in (hurt,'worn out' if worn>.95 else 'nearly worn out' if worn>.7 else None,f"{len(off)} screw{'s' if len(off)>1 else ''} missing or standing off" if off else None) if x]
-        bad={i:', '.join(v) for i,v in seen.items() if v};gone=[i for i in PARTS if not self.car.on[i]]
+                    if open_:self.seen[n]=hurt;seen[n]=[x for x in (hurt,'worn out' if worn>.95 else 'nearly worn out' if worn>.7 else None,f"{len(off)} screw{'s' if len(off)>1 else ''} missing or standing off" if off else None) if x]
+        self.seen_ever|=set(seen);bad={i:', '.join(v) for i,v in seen.items() if v};gone=[i for i in PARTS if not self.car.on[i]]
         for i,v in bad.items():self.say(f'{PARTS[i]["name"]}: {v}.')
         if gone:self.say(f"Not on the car: {', '.join(name(i) for i in gone[:12])}{f' and {len(gone)-12} more' if len(gone)>12 else ''}.")
         self.say('That is all I see from outside.' if bad or gone else 'I see nothing wrong from outside.');self.say('What is loose or worn inside shows only to a hand, a tool or a gauge.');return list(bad)
@@ -418,33 +479,20 @@ class Planner:
         if not self.gone:self.say('Nothing is off the car.');return True
         self.say(f"I put back what is off: {', '.join(name(i) for i in self.gone[:12])}{f' and {len(self.gone)-12} more' if len(self.gone)>12 else ''}.");self.back();self.down();off=[i for i in self.gone_all if not self.car.on[i]]
         self.say(f"These parts are still off: {', '.join(name(i) for i in off)}." if off else 'Everything is on the car again.');return not off
-    def repair(self):
-        """After a crash: look, mend the corners that can be mended, then the single jobs whose parts are broken, put back the rest, and say what stays broken."""
-        self.look();known=experience()['jobs'];bad=lambda i:self.car.harm.get(i,{}).get('kind') in RUINED or not self.car.on[i]
-        for j in known:
-            if j['do']=='mend':
-                at=j['parts'][0];c=at.split('.')[-1];mine=[n for n in self.region(at) if n.split('.')[-1]==c]
-                if any(bad(i) for i in mine):self.say(f"{j['name']}.");self.mend(at)
-        for j in known:
-            if j['do']=='change' and any(self.car.harm.get(i,{}).get('kind') in RUINED for i in j['parts']):self.say(f"{j['name']}.");self.change(j['parts'])
-        lost=[i for i in PARTS if not self.car.on[i] and not self.loose(i)]
-        if lost:self.order(lost);self.fetch(lost)
-        self.finish();left=[i for i in PARTS if bad(i)]
-        self.say(f"This is still broken or missing, and I cannot repair it yet: {', '.join(name(i) for i in left[:12])}{f' and {len(left)-12} more' if len(left)>12 else ''}." if left else 'I have repaired everything that was broken.');return not left
     def region(self,i):
         """The parts around this one, as far as an arm reaches from it."""
         c=BOOK.box[i][1];return [n for n in PARTS if math.dist(BOOK.box[n][1],c)<AROUND]
-    def broken(self,l):
+    def broken(self,l,places=()):
         """Those of which one sees that they do not go on the road again. Cracks stay."""
-        out=[];l=[n for n in l if self.there(n)];met=set()
-        for n in sorted(l,key=lambda n:-PARTS[n]['mass'])[:LOOKS]:              # one look after the other, at the big parts; what is beside them shows as well
+        out=[];l=[n for n in l if self.there(n)];met=set(self.seen)
+        for n in dict.fromkeys(n for g in places or [l] for n in sorted((n for n in g if n in l),key=lambda n:-PARTS[n]['mass'])[:LOOKS]):      # one look after the other, at the big parts of every place; what is beside them shows as well
             if n in met or not self.do(dict(do='look',at=n)):continue
             met|={x for x in l if self.shop.shows(x,self.car)[0]}
             for x in l:
-                if x not in self.seen and self.shop.shows(x,self.car)[0]:self.seen[x]=self.shop.shows(x,self.car)[1]
+                if x not in self.seen and self.shop.shows(x,self.car)[0]:self.seen[x]=self.shop.shows(x,self.car)[1];self.seen_ever.add(x)
         for n in l:
             hurt=self.seen.get(n)
-            if hurt and self.car.harm.get(n,{}).get('kind') in RUINED:out.append(n)
+            if hurt and (self.car.harm.get(n,{}).get('kind') in RUINED or self.whole and not hurt.startswith('a little')):out.append(n)
         return out
     def mend(self,at):
         """Everything around a place that is bent, broken or torn off gets a new part. What is behind it shows when the first parts are away."""
@@ -453,64 +501,98 @@ class Planner:
         if bad:self.say(f"I see damage: {', '.join(name(i) for i in bad)}.")
         if lost:self.say(f"Torn off: {', '.join(name(i) for i in lost)}.")
         return self.change(bad,True,l,lost)
+    def missing(self,i):
+        """Not on the car, and not lying here either."""
+        return not self.car.on[i] and (self.car.harm.get(i,{}).get('kind') in RUINED or not self.shop.here(i))
+    def repair(self):
+        """The whole car after a crash: look, then corner by corner, then the rest, and at the end what is still not right, and why."""
+        t0=self.clock();self.waited=0.;self.whole=True;bad=self.look()
+        if not bad and all(self.car.on.values()):self.say('Nothing is off the car, and I see nothing broken.');self.whole=False;return True
+        corners=sorted({unit(i) for i in PARTS if unit(i)!=i})
+        near=[i for at in corners for i in self.region(at)];self.free();bad=self.broken([i for i in PARTS if kind(i) in SKIN or i in near or i in self.seen]);lost=[i for i in BOOK.order if not self.car.on[i]];hurt=[at for at in corners if any(i in bad or i in lost for i in self.region(at))]
+        turn=lambda i:min((math.dist(BOOK.box[i][1],BOOK.box[at][1]),k) for k,at in enumerate(corners))[1]
+        self.places=[self.region(at) for at in hurt]
+        self.shaken=[i for at in hurt for i in self.region(at) if PARTS[i]['group'] in ('front','rear') and 'wheel' not in PARTS[i]['body']]
+        if hurt:self.ground([i for i in corners if self.car.on[i]])     # which wheels have to come off shows only later, and the car goes up once
+        self.change(sorted(bad,key=turn),True,[i for at in hurt for i in self.region(at)],lost)      # everything in one go: one order, once up, once down
+        off=[i for i in BOOK.order if not self.car.on[i]]
+        if any(i not in self.why for i in off):self.gone_all=[];self.gone=list(reversed(off));self.order([i for i in off if self.missing(i)]);self.fetch(off);self.back();self.down()
+        nuts=[f for at in corners for f in PARTS[at]['fasteners'] if SCREWS[f]['onto']!=at and not self.out(f)]
+        if nuts and self.height(0):self.say('At last the torque wrench goes once round all four wheels.');self.round(nuts);self.free()
+        off=[i for i in BOOK.order if not self.car.on[i]];still=[i for i in self.car.harm if self.car.on[i] and (self.car.harm[i]['kind'] in RUINED or i in self.keep) and i in self.seen_ever];cracked=[i for i in self.car.harm if self.car.on[i] and self.car.harm[i]['kind']=='cracked' and i not in still and i in self.seen_ever]
+        reason=lambda i:name(i)+(f' ({self.why[i]})' if self.why.get(i) else '')
+        if off:self.say(f"Still off the car: {', '.join(map(reason,off))}.")
+        gaps=[i for i in PARTS if self.car.on[i] and any(f in self.used and self.out(f) for f in PARTS[i]['fasteners'])]
+        if gaps:self.say(f"On the car, but not with all its screws: {', '.join(map(name,gaps))}.")
+        if still:self.say(f"Still broken: {', '.join(map(reason,still))}.")
+        if cracked:self.say(f"A little cracked, but it holds, and I left it: {', '.join(map(name,cracked))}.")
+        self.say(f'I am through, after {max(1,round((self.clock()-t0-self.waited)/60))} minutes of work and {round(self.waited/60)} minutes of waiting for parts.'+('' if off or still or gaps else ' All that I saw broken is new.'))
+        self.whole=False;return not off and not still and not gaps
     def change(self,parts,new=True,region=(),lost=()):
         """Exchange parts for new ones of the same version, or only take them off and put them on again. Everything that had to come off goes back on."""
-        parts=[parts] if isinstance(parts,str) else list(parts);t0=self.clock()
+        parts=[parts] if isinstance(parts,str) else list(parts);t0=self.clock();self.waited=self.waited if self.whole else 0.
         if not all(i in PARTS for i in parts):raise ValueError('There is no such part')
-        if new:self.order([*parts,*lost])
+        if new:self.order([*parts,*(i for i in lost if self.missing(i))]);self.scrap=parts
         self.gone[:0]=[i for i in reversed(BOOK.order) if i in lost]
         self.was_in={f for f in SCREWS if not self.out(f)}
         self.ground([n for i in parts for n in self.above(i) if self.there(n)])
         for i in parts:                                          # who knows the work clears the way first
             for n in self.above(i):
                 if n not in parts and self.there(n):self.off(n,why=i)
-        stuck=None
+        stuck=[]
         for i in parts:                                          # the list grows when something else shows up behind
             if new and self.tools.get(bench(i))=='no':            # lying there it gives no room for a tool, so what sits on it goes first
                 for u in reversed(riders(i)[1:]):
                     if i in PARTS[u]['needs'] and self.there(u) and u not in parts:self.off(u)
-            if not self.off(i):stuck=(i,self.said);self.free();break
+            if not self.off(i):stuck.append((i,self.said));self.keep=[*self.keep,i];self.free()
             if region and i==parts[-1]:
-                self.free();self.seen={};more=[n for n in self.broken(region) if n not in parts]
+                self.free();self.seen={};more=[n for n in self.broken(region,self.places) if n not in parts]
+                more+=[n for n in self.gone if self.whole and n not in parts and n not in more and n not in lost and self.seen_ever.issuperset((n,)) and (self.car.harm.get(n,{}).get('kind') in RUINED or self.car.harm.get(n,{}).get('kind')=='cracked' and self.car.harm[n]['amount']>=.15)]
                 if more:self.say(f"Now I see more damage: {', '.join(name(n) for n in more)}.");self.order(more);parts+=more
         rode={}
-        if new and not stuck:                                    # what sits on the old one goes over to the new one, on the bench
+        if new:                                                  # what sits on the old one goes over to the new one, on the bench
             for i in parts:
-                k=len(self.gone)
+                rode[i]=[];k=len(self.gone)
+                if i in self.keep:continue
                 for u in reversed(riders(i)[1:]):
                     if self.loose(u) and self.root(u)==i and u not in parts:self.off(u,(i,))
                 rode[i]=self.gone[k:];del self.gone[k:]
                 still=[u for u in riders(i)[1:] if self.loose(u) and self.root(u)==i and u not in parts]
-                if still:self.tools[bench(i)]='no';stuck=(still[0],self.said);self.keep=[*self.keep,i];self.free();break
-        if stuck:self.say(f'I do not get the {name(stuck[0])} off. {stuck[1]}. What I took off goes back on.')
-        elif new:
+                if still:self.tools[bench(i)]='no';stuck.append((still[0],self.said));self.gone[self.gone.index(i):self.gone.index(i)]=rode[i];rode[i]=[];self.keep=[*self.keep,i];self.free()
+        for t in [t for t in dict.fromkeys([*self.gone,*parts]) if unit(t)!=t and not self.there(t)]:
+            h=unit(t)
+            if self.car.on[h] or h in self.keep:continue
+            rode.setdefault(h,[]).insert(0,t)
+            if t in self.gone:self.gone.remove(t)
+        for i,why in stuck:self.say(f'I do not get the {name(i)} off. {why}. The old one stays.');self.why[i]=why
+        if new and any(i not in self.keep for i in [*parts,*lost]):
             self.fetch([*parts,*lost])
-            for i in parts:
-                if not rode[i]:continue
+            for i in rode:
+                if not rode[i] or i not in self.gone:continue
                 if self.tools.get(bench(i))=='no':self.gone[self.gone.index(i):self.gone.index(i)]=rode[i];continue
                 self.free()
-                if self.do(dict(do='take',**self.new_one(i))) and any(self.do(dict(do='put',what=i,where=p)) for p in ('bench','mat2','box','mat')):
-                    self.free();self.todo=list(reversed(rode[i]))
+                if self.do(dict(do='take',**self.new_one(i))) and self.lay(i,() if self.wheel(i) else ('bench',)):
+                    self.free();self.todo=self.inside_out(reversed(rode[i]))
                     while self.todo:
                         u=self.todo.pop(0)
                         if self.tools.get(bench(i))=='no':ok=False
                         else:ok=self.on(u)
                         if not ok and self.loose(u) and self.root(u)==i:self.free();self.do(dict(do='take',what=u),dict(do='pull',part=u),dict(do='put',what=u,where='mat'))      # not half on
                         if not ok:self.free();self.gone.insert(self.gone.index(i),u)      # then on the car, after the part
-                        if not ok or self.slack:self.tools[bench(i)]='no'                # lying there it gives no room for a tool; next time one knows
+                        if (not ok or self.slack*2>=len(PARTS[u]['fasteners'])>0) and not self.wheel(i):self.tools[bench(i)]='no'                # lying there it gives no room for a tool; next time one knows
                 else:self.free();self.gone[self.gone.index(i):self.gone.index(i)]=rode[i]
         self.back();self.down();self.tidy(parts)
         ok=not stuck and all(self.car.on[i] for i in [*parts,*lost]) and all(self.car.on[i] and not any(self.out(f) for f in PARTS[i]['fasteners']) for i in self.gone_all)
         off=[i for i in self.gone_all if not self.car.on[i]]
-        if off:self.say(f"These parts are still off: {', '.join(name(i) for i in off)}.")
-        if ok:
-            self.say(f'It is done, after {max(1,round((self.clock()-t0)/60))} minutes on the workshop clock.'+(f' Tightened by feel, because no torque wrench fits there: {len(set(self.short))}.' if self.short else ''))
+        if off and not self.whole:self.say(f"These parts are still off: {', '.join(name(i) for i in off)}.")
+        if ok and not self.whole:
+            w=round(self.waited/60);self.say((f'It is done, after {max(1,round((self.clock()-t0-self.waited)/60))} minutes of work and {w} minutes of waiting for parts.' if w else f'It is done, after {max(1,round((self.clock()-t0)/60))} minutes on the workshop clock.')+(f' Tightened by feel, because no torque wrench fits there: {len(set(self.short))}.' if self.short else ''))
         return ok
     def tidy(self,parts):
         """What was exchanged does not stay on the mat where one works."""
         for i in parts:
             if any(b['part']==i and not b['new'] for b in self.shop.boxes.values()):
-                self.free();self.do(dict(do='take',what=i,new='old')) and any(self.do(dict(do='put',what=i,where=p)) for p in ('bench','box','mat2'))
+                self.free();self.do(dict(do='take',what=i,new='old')) and self.lay(i,('bench','back'))
         self.free()
     def clock(self):return self.shop.passed+self.shop.frame()['time']
     def order(self,parts):
@@ -519,24 +601,70 @@ class Planner:
         if l:self.say(f"I have ordered the new parts: {', '.join(name(i) for i in l)}. The van brings them.")
     def fetch(self,parts):
         if self.shop.van and any(self.shop.boxes[k]['part'] in parts for k in self.shop.van if k>=0):
-            self.free();self.say('Now I wait for the van.')
+            self.free();self.say('Now I wait for the van.');t=self.clock()
             for _ in range(20):
                 if not self.do(dict(do='wait',**{'for':'delivery'})) or not self.shop.van:break
-    gone_all=();was_in=()
+            self.waited+=self.clock()-t
+    gone_all=();was_in=();scrap=();places=()
+    def around(self,i):
+        """What lies so close to a part on the floor that nobody gets at it goes away, the nearest thing first. False when nothing did."""
+        new='new' in self.new_one(i);l=self.shop.lying();c=next((at for what,n,at in l if what==i and bool(n is True)==new),None)
+        if c is None:return False
+        for what,n,at in sorted(l,key=lambda x:math.dist(x[2],c)):
+            if math.dist(at,c)>1.8:break
+            if what==i and bool(n is True)==new or (what,n) in self.shifted:continue
+            self.shifted.add((what,n));self.free()
+            if self.do(dict(do='take',what=what,**({'new':n} if n else {}))) and self.lay(what,('floor','bench')):self.free();return True
+            self.free()
+        return False
     def opened(self):
         """Parts that are still on the car, with some of their screws taken out on the way."""
-        return [i for i in BOOK.order if self.car.on[i] and any(f in self.was_in and self.out(f) for f in PARTS[i]['fasteners'])]
+        return [i for i in BOOK.order if self.car.on[i] and any((f in self.was_in or f in self.used) and self.out(f) for f in PARTS[i]['fasteners'])]
+    def inside_out(self,l):
+        """In which order things go on: after what they sit on, and before what is known to be in their way."""
+        out=[];left=list(l)
+        while left:
+            i=next((i for i in left if not any(n in left for n in PARTS[i]['needs']) and not any(i in self.first.get(u,()) for u in left if u!=i)),None) or next((i for i in left if not any(n in left for n in PARTS[i]['needs'])),left[0])
+            left.remove(i);out.append(i)
+        return out
+    shaken=()
+    def check(self):
+        """Around a wheel that took a blow the torque wrench goes to every screw that was not in his hands."""
+        l=[f for i in self.shaken if self.car.on[i] for f in PARTS[i]['fasteners'] if not self.out(f) and f not in self.sure and self.tools.get('='+f,'feel')!='feel']      # those that he knows how to get at
+        if l:self.say('The blow went through this corner. I check the screws that I had no reason to touch.')
+        for f in l:
+            self.blame={}
+            if not self.tighten(f):self.free()
+            self.rest()
+        self.free();self.shaken=()
     def back(self):
         """Everything on again, the last one off first."""
-        open_=self.opened();self.gone_all=[*self.gone,*open_];l=list(reversed(self.gone));self.todo=[i for i in l if not self.wheel(i)]+[i for i in l if self.wheel(i)];self.todo[:0]=open_      # what the car stands on goes on last, unless something sits on it
-        self.gone=[];again={};self.cap=2*LITTLE                 # what came off will go on again without half of the car in pieces
-        while self.todo:
-            i=self.todo.pop(0)
-            if self.on(i):continue
-            self.free();again[i]=again.get(i,0)+1
-            if again[i]<4 and self.todo:self.todo.insert(1 if again[i]<2 else len(self.todo),i)           # something else first, then everything else
-            elif self.there(i):pass
-            else:self.say(f'I do not get the {name(i)} on. {self.said}.')
+        open_=self.opened();self.gone_all=[*self.gone,*open_];l=list(reversed(self.gone))
+        l=[*open_,*(i for i in l if not self.wheel(i)),*(i for i in l if self.wheel(i))]           # what the car stands on goes on last
+        self.gone=[];self.cap=2*LITTLE                          # what came off will go on again without half of the car in pieces
+        self.used|={f for i in self.gone_all for f in PARTS[i]['fasteners']}
+        self.fitting=True;self.asked=set();self.wheels=[i for i in l if self.wheel(i)];l=[i for i in l if i not in self.wheels]
+        for k in range(4):                                       # from the inside out; what does not go on waits until everything else is on
+            if self.wheels and (k>1 or not l):                       # the wheels hide a lot: before they go on everything behind them has to be right
+                self.todo=self.opened()
+                while self.todo:self.on(self.todo.pop(0)) or self.free()
+                self.check();l=[*l,*self.wheels];self.wheels=None
+            self.todo=self.inside_out(l);self.stopped=[];n=0
+            while self.todo:
+                i=self.todo.pop(0)
+                if self.on(i):n+=1
+                else:
+                    self.free()
+                    if not self.there(i) and i not in self.stopped:self.stopped.append(i);self.why[i]=self.said
+            l=[i for i in self.stopped if not self.there(i)]
+            if not self.wheels and (not l or not n):break
+            if l:self.say(f"Not on yet: {', '.join(name(i) for i in l)}. {self.why[l[0]]}.")
+        self.todo=self.wheels or [];self.wheels=None
+        while self.todo:self.on(self.todo.pop(0)) or self.free()
+        self.fitting=False
+        for i in l:
+            if not self.there(i):self.say(f'I do not get the {name(i)} on. {self.why.get(i) or self.said}.')
+        self.stopped=[]
         for i in self.gone:self.gone_all.append(i)
         self.gone=[];self.cap=9e9
         for i in self.gone_all:                                  # what went on later takes some of the load off the screws of the part that it sits on

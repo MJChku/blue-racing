@@ -31,6 +31,22 @@ class Jobs(Case):
         p=jobs.Planner(shop,lambda:car,do,said.append);p.change=lambda parts,new,region,lost:said.append(('change',list(parts),list(lost)))
         self.assertTrue(p.mend(n));self.assertIn('nothing bent',said[-1]);car.harm[hurt[0]]=dict(kind='bent',amount=.4);car.harm['canard_lower.l']=dict(kind='cracked',amount=.4)
         p.mend(n);self.assertEqual(said[-1],('change',hurt,[]));self.assertIn('I see damage',said[-2])
+    def test_a_repair_takes_nothing_off_twice(self):
+        """Wheel and tyre broken, liner and trim torn off: everything goes on in one order, the wheel once off, once on, the car once up and once down."""
+        car=Assembly();off={'wheel_arch.lf','arch.fl'};said=[];n=dict(off={},on={},down=0);up=[0.]
+        for i in off:
+            car.on[i]=False;car.harm[i]=dict(kind='lost',amount=1.)
+            for f in PARTS[i]['fasteners']:car.screws[f][:]=[0.,0.,0.,-1.]
+        car.harm['rim.fl']=dict(kind='broken',amount=.8);car.harm['tyre.fl']=dict(kind='burst',amount=1.);shop=Shop(car)
+        def do(s):
+            if s['do']=='order':shop.deliver(s['id'],None,car);return dict(ok=True)
+            try:r=shop.perform(s,car);shop.write(car)
+            except ValueError as e:return dict(ok=False,said=str(e),note='refused')
+            if r['ok'] and s['do'] in('pull','fit'):k=n['off' if s['do']=='pull' else 'on'];k[s['part']]=k.get(s['part'],0)+1
+            if r['ok'] and s['do']=='lift':n['down']+=s['height']<.05<up[0];up[0]=s['height']
+            return r
+        self.assertTrue(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience()).repair(),said);self.assertTrue(all(car.on.values()));self.assertFalse(car.harm);self.assertTrue(car.inspect()['ready'])
+        self.assertEqual(({i:k for i,k in n['off'].items() if k>1},{i:k for i,k in n['on'].items() if k>1},n['down']),({},{},1),said);self.assertIn('All that I saw broken is new',said[-1])
     def test_stop_leaves_the_car_as_it_is_and_says_so(self):
         self.ask(id=next(j['id'] for j in jobs.experience()['jobs'] if any('tyre' in i for i in j['parts'])));self.until(lambda:not all(self.garage.car(OWNER).on.values()))
         self.garage.request(dict(owner=OWNER,op='hands',stop=True));self.until(lambda:not self.at_work(),20);self.assertIn('Off the car',self.heard()[-1]);self.assertFalse(all(self.garage.car(OWNER).on.values()))

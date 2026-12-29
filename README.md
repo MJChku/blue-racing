@@ -19,7 +19,7 @@ You need Python 3.10–3.13 with NumPy and a C++17 compiler; on a Mac `xcode-sel
 
 1. Double-click `loop_transformer/Race.command` on a Mac, or run `python3 -B race_server.py` in `loop_transformer`. The first start builds the engine. If NumPy is missing, the Terminal says so: run `python3 -m venv .venv` and `.venv/bin/python -m pip install numpy` in `loop_transformer`, and start again.
 2. The browser opens [the lobby](http://127.0.0.1:8081/). Choose **You drive** and **Test drive** to be alone on the track, or **Your own agent** to let a program drive. **Local model** works only after the [setup for Apple Silicon](#optional-built-in-model-on-apple-silicon).
-3. Open **Garage** to work on the car or to use the **Wind tunnel**. Choose a job there, for example new brake pads, press **Do this job** and watch the mechanic do it step by step, up to 16 times faster if you like. This needs no AI. To talk freely, connect one under **Connect an AI as mechanic**, for example Claude Code; the game's own local model cannot be that AI.
+3. Open **Garage** to work on the car or to use the **Wind tunnel**. Choose a job there, for example new brake pads, press **Do this job** and watch the mechanic do it step by step, up to 128 times faster if you like and your computer keeps up. This needs no AI. To talk freely, connect one under **Connect an AI as mechanic**, for example Claude Code; the game's own local model cannot be that AI.
 
 ## Two people, two Macs
 

@@ -35,19 +35,24 @@ export function resting(p,w,t,to){
 // ---------- pictures ----------
 // A row of pictures with their times. `on(thing)` is called for everything that moved; a thing is {kind,i,where,p,q,a,b,c}.
 export class Film{
- constructor(on,event){this.on=on;this.event=event;this.things=new Map();this.queue=[];this.pose=null;this.now=null;this.clock=0;this.speed=1;this.last=null}
+ constructor(on,event){this.on=on;this.event=event;this.things=new Map();this.queue=[];this.pose=null;this.now=null;this.clock=0;this.speed=1;this.last=null;this.mean=0}
  thing(kind,i){const k=kind*1e5+i;let t=this.things.get(k);if(!t)this.things.set(k,t={kind,i,where:-1,p:V(),q:new T.Quaternion(),a:0,b:0,c:1});return t}
  set(r){const t=this.thing(r[0],r[1]);t.was=t.where;t.where=r[2];t.p.set(r[3],r[4],r[5]);t.q.set(r[7],r[8],r[9],r[6]);t.a=r[10];t.b=r[11];t.c=r[12];return t}
  // Everything at once, when the page opens or was away for too long.
  whole(rows,line){this.queue=[];const seen=[];for(const r of rows)seen.push(this.set(r));this.pose=this.now=decode(line);this.clock=this.pose.time;this.next=null;for(const t of seen)this.on(t);this.event('all')}
- add(list){for(const [line,rows,landed] of list)this.queue.push({pose:decode(line),rows,landed})}
- get lag(){const l=this.queue.at(-1);return l?l.pose.time-this.clock:0}
+ add(list){for(const [line,rows,landed] of list){const pose=decode(line);this.weigh(pose);this.queue.push({pose,rows,landed})}}
+ // Above 16x a walk round the car is over in a blink, and a screw takes as long. So the clock of the film runs evenly over what moves and not over the time: walking gets more of the film, turning less, and all of it together takes as long as before.
+ weigh(p){
+  const o=this.queue.at(-1)?.pose||this.pose;if(!o||this.speed<=16)return;const dt=Math.max(1e-4,p.time-o.time),way=Math.hypot(p.body[0]-o.body[0],p.body[1]-o.body[1])+.35*Math.abs(near_(o.body[2],p.body[2]))+.5*Math.abs(p.body[3]-o.body[3])+Math.abs(p.lift-o.lift)+.3*Math.max(...p.hands.map((h,i)=>Math.hypot(...[0,1,2].map(k=>h.at[k]-o.hands[i].at[k]))))
+  this.mean+=(way/dt-this.mean)*Math.min(1,dt/60);const share=clamp((this.speed-16)/48,0,.8);p.rate=1/(1-share+share*clamp(way/dt/Math.max(.02,this.mean),0,6))}
+ get lag(){let t=this.clock,all=0;for(const {pose:p} of this.queue){all+=Math.max(0,p.time-t)/(p.rate||1);t=Math.max(t,p.time)}return all}
  begin(){const n=this.next=this.queue[0];if(!n)return;n.move=n.rows.map(r=>{const t=this.thing(r[0],r[1]);return {r,t,known:t.where>=0,where:r[2]||t.where,p0:t.p.clone(),q0:t.q.clone(),a0:t.a,p1:V(r[3],r[4],r[5]),q1:new T.Quaternion(r[7],r[8],r[9],r[6])}})}
  // Returns whether anything moved.
  step(dt){
   if(!this.pose)return false;if(!this.queue.length){this.now=this.pose;return false}
   // A little behind the newest picture, so that there is always one to go to.
-  const want=(this.near?.055:.13)*this.speed,rate=clamp(1+(this.lag-want)/want*.35,.6,this.lag>want*6?8:2);this.clock+=dt*this.speed*rate;return this.run()
+  const want=(this.speed>16?.35:this.near?.055:.13)*this.speed,rate=clamp(1+(this.lag-want)/want*.35,.6,this.lag>want*6?8:2);let left=dt*this.speed*rate
+  for(const {pose:{time,rate:r=1}} of this.queue){const all=(time-this.clock)/r;if(all>left){this.clock+=left*r;break}left-=Math.max(0,all);this.clock=Math.max(this.clock,time)}return this.run()
  }
  run(){
   while(this.queue.length){
@@ -77,18 +82,19 @@ export function createMechanic({scene,room,tools,places,quality,on}){
   p.put(m.compose(t.p,t.q,ONE))
  }
  // ---------- sounds: from what moves, how fast and against what
- let heard=null,noise=null;const at=p=>[p.x,p.y,p.z],spot=V()
+ // Above 16x one hears a step or a blow now and then, and no wrench: a rattle of hundreds of them is no sound of a workshop.
+ let heard=null,noise=null,hush=0;const blow=(kind,o)=>{if(film.speed>16){const now=performance.now();if(now<hush)return;hush=now+240+260*Math.random()}noise.shop[kind](o)},at=p=>[p.x,p.y,p.z],spot=V()
  function sounds(n,o){
-  const s=noise?.shop;if(!s||!o)return;const dt=Math.max(.01,n.time-o.time),h=n.hands[0].at,here=[h[0],h[1],h[2]]
-  if(Math.floor(n.body[5]/.68)!==Math.floor(o.body[5]/.68))s.step({mass:82,speed:.7,on:'floor',at:[n.body[0],0,n.body[1]]})
+  const s=noise?.shop;if(!s||!o)return;const dt=Math.max(.01,n.time-o.time),h=n.hands[0].at,here=[h[0],h[1],h[2]],fast=film.speed>16
+  if(Math.floor(n.body[5]/.68)!==Math.floor(o.body[5]/.68))blow('step',{mass:82,speed:.7,on:'floor',at:[n.body[0],0,n.body[1]]})
   const v=Math.abs(n.lift-o.lift)/dt;s.lift({speed:v>.002?v:0,load:14000,at:[1.6,1.6,-.1]})
-  const same=n.job.on&&o.job.on&&n.job.screw===o.job.screw,w=same?(n.job.angle-o.job.angle)/dt:0,t=n.job.on&&n.job.tool>=0?tools[n.job.tool]:null,turned=same&&film.turned>1e-4,gun=t?.id==='impact_gun'
-  s.screw({speed:turned&&!gun?film.turned/dt:0,torque:n.job.torque,at:here});s.ratchet({speed:t?.ratchet&&!turned?Math.abs(w):0,teeth:72,torque:n.job.torque,at:here});s.gun({speed:gun&&turned?140:0,blows:gun&&n.job.torque>30?28:0,torque:n.job.torque,at:here});film.turned=0
-  if(n.note==='clicks'&&o.note!=='clicks')s.click({torque:n.value,at:here});if(n.note==='broke'&&o.note!=='broke')noise.tool?.snap(10)
-  for(const k of [0,1])if(o.hands[k].kind===TOOL&&n.hands[k].kind===0)s.hit({mass:.6,speed:.35,of:'steel',on:'trolley',at:here});else if(o.hands[k].kind===SCREW&&n.hands[k].kind===0&&!n.job.on)s.hit({mass:.02,speed:.8,of:'steel',on:'tray',at:here})
+  const same=n.job.on&&o.job.on&&n.job.screw===o.job.screw,w=same?(n.job.angle-o.job.angle)/dt:0,t=n.job.on&&n.job.tool>=0?tools[n.job.tool]:null,turned=same&&!fast&&film.turned>1e-4,gun=t?.id==='impact_gun'
+  s.screw({speed:turned&&!gun?film.turned/dt:0,torque:n.job.torque,at:here});s.ratchet({speed:t?.ratchet&&!turned&&!fast?Math.abs(w):0,teeth:72,torque:n.job.torque,at:here});s.gun({speed:gun&&turned?140:0,blows:gun&&n.job.torque>30?28:0,torque:n.job.torque,at:here});film.turned=0
+  if(n.note==='clicks'&&o.note!=='clicks')blow('click',{torque:n.value,at:here});if(n.note==='broke'&&o.note!=='broke')noise.tool?.snap(10)
+  for(const k of [0,1])if(o.hands[k].kind===TOOL&&n.hands[k].kind===0)blow('hit',{mass:.6,speed:.35,of:'steel',on:'trolley',at:here});else if(o.hands[k].kind===SCREW&&n.hands[k].kind===0&&!n.job.on)blow('hit',{mass:.02,speed:.8,of:'steel',on:'tray',at:here})
  }
  const film=new Film(t=>{if(t.kind===TOOL)drawTool(t);else{if(t.kind===SCREW){film.turned+=Math.abs(t.a-(t.last??t.a))*Math.PI*2;t.last=t.a}on(t)}},(what,a,b)=>{
-  if(what==='picture')sounds(a,b);if(what==='landed'&&noise?.shop){const [i,speed]=a;noise.shop.hit({mass:on.mass?.(i)??1,speed,of:on.stuff?.(i)??'steel',on:'mat',at:at(b.p)})}on.event?.(what,a,b)})
+  if(what==='picture')sounds(a,b);if(what==='landed'&&noise?.shop){const [i,speed]=a;blow('hit',{mass:on.mass?.(i)??1,speed,of:on.stuff?.(i)??'steel',on:'mat',at:at(b.p)})}on.event?.(what,a,b)})
  film.turned=0
  let before=null,going=0,rest=0,quiet=0,still='',life=0
  const idle=(p,dt,works)=>{

@@ -401,7 +401,7 @@ export async function createGarage(host,view,post,noise=null){
  // A weak device draws the shadows of the body and of what the hands move, not those of everything inside.
  if(quality==='Low')for(const b of batches.values())if(!b.panel)b.mesh.castShadow=false
  const mech=createMechanic({scene,room,tools,places:book.places,quality,on:moved})
- let takes={},see=null,boxed=-1,busy=false,agentBusy=false,paused=false,unheard=0,wantPause=null,stage='',saidN=0,asking=false,nextAsk=0,asked=0,speed=1,lead={move:[0,0,0],twist:0,way:0},pending=null,halt=false,wantSpeed=null,mark=null,agents=0,said='',touchedNews=0
+ let takes={},see=null,boxed=-1,busy=false,agentBusy=false,paused=false,unheard=0,wantPause=null,stage='',saidN=0,asking=false,nextAsk=0,asked=0,speed=1,real=0,lead={move:[0,0,0],twist:0,way:0},pending=null,halt=false,wantSpeed=null,mark=null,agents=0,said='',touchedNews=0
  function note(t,kind=''){ui.note.textContent=t;ui.note.className='g-note '+kind;ui.note.hidden=!t;clearTimeout(note.t);if(t)note.t=setTimeout(()=>{ui.note.hidden=true},2600+t.length*45)}
  // One movement of the hands. A new one takes the place of the last.
  const act=(step,quiet=false)=>{if(!quiet&&!ui.body.contains(document.activeElement?.closest?.('input,textarea,select')))shrink();pending={step,quiet};halt=false;nextAsk=0;busy=true},stopHands=()=>{pending=null;halt=true;nextAsk=0}
@@ -414,7 +414,7 @@ export async function createGarage(host,view,post,noise=null){
   const live=!!(step||d.lead||stop)
   try{
    const h=(await post(d)).hands;if(!active)return
-   unheard=0;see=h.now;mech.film.speed=speed=h.speed;busy=h.busy&&!h.agent||!!pending;const was=agentBusy;agentBusy=h.agent||was&&mech.film.queue.length>6;paused=!!h.paused;stage=h.stage||'';if(was!==agentBusy)talk.fetchNew()
+   unheard=0;see=h.now;speed=h.speed;real=h.real||0;mech.film.speed=real||speed;busy=h.busy&&!h.agent||!!pending;const was=agentBusy;agentBusy=h.agent||was&&mech.film.queue.length>6;paused=!!h.paused;stage=h.stage||'';if(was!==agentBusy)talk.fetchNew()
    boxesOf(h);if(h.takes)takes=h.takes;if(h.all)mech.film.whole(h.all,h.pose);else mech.film.add(h.film)
    if(h.said&&h.said.n!==saidN){const first=!saidN;saidN=h.said.n;if(!first&&h.said.text){note(h.said.text,BAD.has(h.said.note)?'bad':h.said.note==='clicks'?'click':'');if(h.said.note==='clicks')navigator.vibrate?.(18);if(/ends|stalls|stretched/.test(h.said.note))navigator.vibrate?.([8,30,8])}}
    if(was!==agentBusy)drawBar();nextAsk=now+(live||h.busy||h.agent||grab?45:320)
@@ -482,7 +482,7 @@ export async function createGarage(host,view,post,noise=null){
 
  /* ---------- interface ---------- */
  let placeOn=localStorage.getItem('garage-place')!=='off'
- const touch=matchMedia('(pointer:coarse)').matches,ui=buildUI(),SPEEDS=[1,2,4,8,16]
+ const touch=matchMedia('(pointer:coarse)').matches,ui=buildUI(),SPEEDS=[1,2,4,8,16,32,64,128]
  function buildUI(){
   const u={modes:{}};host.replaceChildren(u.root=el('div',{class:'g-root'},
    el('header',{class:'g-top'},u.back=el('button',{class:'g-back',text:'Done',onclick:close}),el('h2',{text:'Garage'}),
@@ -513,9 +513,9 @@ export async function createGarage(host,view,post,noise=null){
  let barKey=''
  function drawBar(){
   if(windy){barKey='';ui.tools.replaceChildren(...tunnel.tools((yaw,pitch)=>{frameCar();want.yaw=yaw;want.pitch=pitch;home=false}));measure=dirty=true;return}
-  const p=mech.pose;if(!p)return;if(agentBusy&&ui.clock)ui.clock.textContent=hours(clockNow());const things=p.hands.map(h=>h.kind?mech.thing(h.kind,h.i):null),key=JSON.stringify([mode_,SCREWS.reduce((n,f)=>n+(f.thing?.where===5),0),p.hands.map(h=>[h.kind,h.i]),things.map(t=>t&&t.kind===TOOL?[t.a,t.b,t.c]:t?.where),p.job.on,p.job.tool,p.job.screw,way,agentBusy,paused,stage,speed,agentBusy?0:Math.floor(clockNow()/60),knob?.id,knob?.value,screw?.id]);if(key===barKey||ui.tools.contains(document.activeElement)&&/INPUT|SELECT/.test(document.activeElement.tagName))return;barKey=key
+  const p=mech.pose;if(!p)return;if(agentBusy&&ui.clock){ui.clock.textContent=hours(clockNow());if(ui.real){ui.real.hidden=!(real&&!paused);ui.real.textContent=real?`really ${Math.round(real)}×`:''}}const things=p.hands.map(h=>h.kind?mech.thing(h.kind,h.i):null),key=JSON.stringify([mode_,SCREWS.reduce((n,f)=>n+(f.thing?.where===5),0),p.hands.map(h=>[h.kind,h.i]),things.map(t=>t&&t.kind===TOOL?[t.a,t.b,t.c]:t?.where),p.job.on,p.job.tool,p.job.screw,way,agentBusy,paused,stage,speed,agentBusy?0:Math.floor(clockNow()/60),knob?.id,knob?.value,screw?.id]);if(key===barKey||ui.tools.contains(document.activeElement)&&/INPUT|SELECT/.test(document.activeElement.tagName))return;barKey=key
   const l=[],row=(name,...kids)=>l.push(el('div',{class:'g-hold'},el('b',{text:name}),...kids))
-  const pace=()=>el('span',{class:'g-modes',role:'group','aria-label':'Speed of the picture'},...SPEEDS.map(s=>button(s+'×',()=>{wantSpeed=s;nextAsk=0},{'aria-pressed':String(s===speed),'aria-label':s===1?'Real time':s+' times faster'})))
+  const pace=()=>el('span',{class:'g-modes',role:'group','aria-label':'Speed of the picture'},...SPEEDS.map(s=>button(s+'×',()=>{wantSpeed=s;nextAsk=0},{'aria-pressed':String(s===speed),'aria-label':s===1?'Real time':s+' times faster'})),speed>4?ui.real=el('span',{class:'g-soft',hidden:true,title:'As fast as this computer can work it out'}):(ui.real=null))
   if(agentBusy)l.push(el('div',{class:'g-hold'},el('b',{text:stage||'The mechanic is at work'}),ui.clock=el('span',{class:'g-soft',text:hours(clockNow()),title:'Workshop clock'}),pace(),button(paused?'Go on':'Pause',()=>{wantPause=!paused;nextAsk=0}),button('Stop',stopHands)))
   else{
    const seen_=new Set();things.forEach((t,h)=>{
@@ -590,7 +590,7 @@ export async function createGarage(host,view,post,noise=null){
    el('div',{class:'g-row'},button('Let the time pass until the van comes',()=>act({do:'wait',for:'delivery'}))),
    el('p',{class:'g-soft',text:'The time is that of the workshop, estimated for each kind of part. It counts in the work done on this car.'})]
  }
- const clockPanel=()=>[el('h4',{text:'Workshop clock'}),el('p',{class:'g-soft',text:'Every movement takes as long as in a real garage: a wheel about ten minutes, a bent front corner a few hours. You need not wait that long. With 2× to 16× below the picture the mechanic walks and works that much faster, and the clock counts the full time. What you turn yourself follows your hand.'})]
+ const clockPanel=()=>[el('h4',{text:'Workshop clock'}),el('p',{class:'g-soft',text:'Every movement takes as long as in a real garage: a wheel about ten minutes, a bent front corner a few hours. You need not wait that long. With 2× to 128× below the picture the mechanic walks and works that much faster, and the clock counts the full time. What you turn yourself follows your hand.'})]
  function carPanel(){return [...vanPanel(),...clockPanel(),...logPanel(),...buildsPanel(),el('h4',{text:'Another car'}),
   el('p',{class:'g-soft',text:'The tub is one piece of carbon, and everything else is bolted to it. A broken tub is made new at the works, not mended in a garage. Then, or if this car is beyond repair for you, order another one. It comes as it is delivered, and the van takes this one away with all that you fitted and set on it. Your saved builds stay as lists of work.'}),
   van.some(x=>x.part==='car')?null:el('div',{class:'g-row'},sure('Order another car','This one is taken away then. Sure?',()=>order('car')))].filter(Boolean)}

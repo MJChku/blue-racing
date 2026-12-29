@@ -10,11 +10,12 @@ import jobs,sight
 from mechanic import Shop,PART,SCREW,IDS,SCREW_IDS,STEP,STEPS,BAD,TOOLS,spoken
 
 PICTURES=20.                              # pictures of the work per second on the wall
+APART=1.                                  # s of work between two pictures at most, so that who walks round the car is not seen to go through it
 WATCHED=3.                                # s after its last question that a page still counts as watching
 AWAY=900.                                 # s without a word after which a bay is closed
 LONGEST=80                                # steps in one list
 HOLD=45.                                  # s that one request of an agent waits for its steps
-SPEEDS=(1.,2.,4.,8.,16.)
+SPEEDS=(1.,2.,4.,8.,16.,32.,64.,128.)     # how fast the work goes at most; Bay.real is what the computer keeps up with
 THINKS=12.                                # s after its last step that an agent counts as at work: it thinks about the next
 HALT='The owner told you to stop'
 class Halt(Exception):pass
@@ -23,20 +24,26 @@ class Bay:
     def __init__(self,car,kept=None):
         self.lock=threading.RLock();self.shop=Shop(car,kept);self.car=car
         self.film=deque(maxlen=600);self.number=0;self.mark=self.shop.changed(0)[0];self.shot=0.
-        self.seen=-1e9;self.speed=1.;self.at=time.monotonic();self.saved=time.monotonic();self.dirty=False;self.begun=False;self.paused=False;self.agent_at=-1e9;self.stage=''
+        self.seen=-1e9;self.speed=1.;self.at=time.monotonic();self.saved=time.monotonic();self.dirty=False;self.begun=False;self.paused=False;self.agent_at=-1e9;self.stage='';self.real=None;self.went=None;self.asking=set();self.old=None
         self.work=None;self.bell=threading.Condition(self.lock);self.last=None;self.end=None;self.told=None;self.results=[];self.told_up_to=0;self.counted=self.shop.frame()['time'];self.waited=self.shop.passed
     @property
     def watched(self):return time.monotonic()-self.seen<WATCHED
+    def pace(self,time_=None):
+        """Note how fast the work really goes, over the last seconds that somebody watched. Without a time it begins again."""
+        now=time.monotonic()
+        if time_ is None or self.went is None or now-self.went[0]>5:self.went=None if time_ is None else (now,time_);self.real=None
+        elif now-self.went[0]>=1:x=(time_-self.went[1])/(now-self.went[0]);self.real=x if self.real is None else (self.real+x)/2;self.went=(now,time_)
     # ---------- the film ----------
     def shoot(self,always=False):
         """Keep a picture for the page, when one is due."""
         f=self.shop.frame()
-        if not always and f['time']-self.shot<self.speed/PICTURES-1e-9:return f
+        if not always and f['time']-self.shot<min(self.speed/PICTURES,APART)-1e-9:return f
         self.shot=f['time'];self.mark,rows=self.shop.changed(self.mark);landed,self.shop.landed=self.shop.landed,None;self.number+=1
         self.film.append((self.number,line(self.shop),shown(rows),landed));return f
     def pictures(self,since,boxed):
         """What the page has not seen yet; everything when it comes new or too late."""
         out=dict(speed=self.speed,busy=self.shop.busy,agent=bool(self.work) or time.monotonic()-self.agent_at<THINKS,now=self.number,paused=self.paused,stage=self.stage if self.work else '')
+        if self.work and self.real and self.real<.85*self.speed:out['real']=round(self.real,1)      # what the page may say is what is reached
         if self.shop.boxed!=boxed:out.update(boxed=self.shop.boxed,boxes=[dict(b,at=k) for k,b in self.shop.boxes.items() if k not in self.shop.van],
             van=[dict(self.shop.boxes[k],left=round(t)) if k>=0 else dict(part='car',left=round(t)) for k,t in self.shop.van.items()],passed=round(self.shop.passed,1),clock=round(self.shop.passed+self.shop.frame()['time'],1))
         if self.last:out['said']=self.last
@@ -106,16 +113,20 @@ class Hands:
         """Write what the hands did into the car. The bay lock is held."""
         car=self.same(b,owner);t=b.shop.frame()['time']
         with self.lock:
-            before=car.save() if who=='agent' else None;car.who=who
+            if who=='agent' and b.old is None and b.shop.touched():b.old=car.save()      # as it was before what the agent has done since it was last written down
+            car.who=who
             if t-b.counted>.5:car.count('seconds',round(t-b.counted,1));b.counted=t
             if b.shop.passed>b.waited:car.count('waited',round(b.shop.passed-b.waited));b.waited=b.shop.passed;b.dirty=True
             changed=b.shop.write(car)
             if changed and any(changed.values()):
                 b.dirty=True;self.tallies[self.file(owner).name]=car.tally
-                if who=='agent' and car.save()!=before:self.worked(owner,before,car.save())
                 self.tell(owner,sight.changed(changed,{}),steps=self.steps(owner))
-            if final or b.dirty and time.monotonic()-b.saved>2:
+            if final or (b.dirty or b.old) and time.monotonic()-b.saved>2:
                 b.saved=time.monotonic()
+                if b.old:
+                    now=car.save()
+                    if now!=b.old:self.worked(owner,b.old,now)
+                    b.old=None
                 if b.dirty:self.save(owner,car)
                 b.dirty=False;self.write(owner,'bay',b.shop.keep())
         return changed
@@ -125,10 +136,12 @@ class Hands:
         b=self.bay(owner);who='agent' if agent else 'you'
         if b.shop.car_came and not b.work:self.exchange(owner,b);b=self.bay(owner)
         if 'steps' in d or 'go_on' in d:return self.listed(b,owner,d)
+        me=threading.get_ident();b.asking.add(me)                  # work at full speed lets go of the bay for whoever asks
         with b.lock:
+            b.asking.discard(me)
             if 'speed' in d:
                 if d['speed'] not in SPEEDS:raise ValueError('The speed is one of '+', '.join(f'{x:g}' for x in SPEEDS))
-                b.speed=float(d['speed'])
+                b.speed=float(d['speed']);b.pace()
             if 'pause' in d:b.paused=bool(d['pause'])
             if d.get('stop'):
                 b.agent_at=-1e9
@@ -198,16 +211,17 @@ class Hands:
             except ValueError as e:tries or b.say(str(e),'blocked');return dict(step=s,ok=False,said=str(e),note='refused')
             except (KeyError,TypeError):return dict(step=s,ok=False,said='This step is not written the right way',note='refused')
         while True:
-            while b.paused and b.watched and not b.work['halt']:time.sleep(.05);due[0]=time.monotonic()
+            while b.paused and b.watched and not b.work['halt']:time.sleep(.05);due[0]=time.monotonic();b.pace()
             with b.lock:
                 if b.work['halt']:b.shop.stop();b.shoot(True);return dict(step=s,ok=False,said=HALT,note='halt')
                 b.shop.step(STEP);f=b.shoot();busy=b.shop.busy
                 if f['time']-t0>900:b.shop.stop();return dict(step=s,ok=False,said='This takes too long',note='refused')
             if not busy:break
             if b.watched:                         # the owner sees it in the time that it takes, or faster
-                now=time.monotonic();due[0]=max(due[0],now-.1)+STEP/b.speed
-                if due[0]>now:time.sleep(due[0]-now)
-            else:time.sleep(0)
+                fast=b.speed>16;now=time.monotonic();due[0]=max(due[0],now-(1. if fast else .1))+STEP/b.speed;b.pace(f['time'])      # a hard step takes the computer longer, and the easy ones after it make up for that
+                if due[0]>now+(.004 if fast else 0):time.sleep(due[0]-now)
+                elif b.asking:time.sleep(.0005)
+            else:time.sleep(.0005 if b.asking else 0)
         with b.lock:
             f=b.shoot(True);self.commit(b,owner,'agent');who=b.shop.named(f);said,note=told(b.shop,f,tell);ok=note not in BAD
             if b.shop.extra:self.commit(b,owner,'agent')
@@ -279,7 +293,7 @@ class Hands:
         b=self.bay(owner)
         with b.lock:
             f=b.shop.frame();_,rows=b.shop.changed(0);lies=[(IDS[int(r[1])],r) for r in rows if r[0]==PART and r[1]<len(PARTS) and int(r[2]) in (1,2)]
-            on=lambda r:next((n for n,(a,z,c,e,h) in ((n,p) for n,p in PLACES.items() if n in ('mat','mat2','cart','bench','floor')) if a<=r[3]<=c and z<=r[5]<=e),'floor')
+            on=lambda r:next((n for n,(a,z,c,e,h) in ((n,p) for n,p in PLACES.items() if n in ('mat','mat2','cart','bench','floor','back')) if a<=r[3]<=c and z<=r[5]<=e),'floor')
             return dict(lift=round(f['lift'],2),holds=self.holds(b),lying=[dict(id=i,place='in the hands' if r[2]==2 else on(r)) for i,r in lies],boxes=[dict(part=x['part'],variant=x['variant'],new=x['new']) for k,x in b.shop.boxes.items() if k not in b.shop.van],
                 coming=[dict(part=b.shop.boxes[k]['part'] if k>=0 else 'car',minutes=round(t/60)) for k,t in b.shop.van.items()],
                 screws=[SCREW_IDS[int(r[1])] for r in rows if r[0]==SCREW and int(r[2])!=0],working=bool(b.work))
