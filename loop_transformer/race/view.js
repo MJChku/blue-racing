@@ -7,7 +7,7 @@ import {readCar,RaceCar,Dash,Loose,heads} from './car.js'
 import {GROW} from './forest.js'
 import {plainShadows,shadowOf,bare,reach,few} from './slim.js'
 import {createSight} from './sight.js'
-import {Showroom,full,STANDARD} from './look.js'
+import {Showroom,full,STANDARD,shapes,version} from './look.js'
 import {Occupant} from './occupant.js'
 import {Head} from './head.js'
 import {createEffects} from './effects.js'
@@ -138,7 +138,7 @@ export async function createView(canvas,course,progress=()=>{}){
  const camera=new T.PerspectiveCamera(55,16/9,.08,7000)
  const cars=new Map(),p={},q={},eye=new T.Vector3(),look=new T.Vector3(),tmp=new T.Vector3()
  const hazeHue=new T.Color(),pan=new T.Vector3()
- let haul=0,tip=0
+ let haul=0,tip=0,built='',shown=0
  let fresh=true,reset=false,frames=0,mode='Chase',quality='Medium',set=QUALITY.Medium,swing=0,snap=true,clock=0,shake=0,stopped=0,slow=0,scale=1,hero_=0,gaze=0,gazeAt=null,gain=0,still=matchMedia('(prefers-reduced-motion: reduce)').matches
  const key=new T.Color(),fill=new T.Color(),dimKey=new T.Color(),dimFill=new T.Color(),zero=new T.Vector3(),upward=new T.Vector3(),across=new T.Vector3(),along=new T.Vector3()
  RaceCar.calm=still;plainShadows();film.camera=camera;film.blur=!still
@@ -284,7 +284,7 @@ export async function createView(canvas,course,progress=()=>{}){
 
  // list: cars to draw; hero: the followed car.
  function frame(dt,list,hero,menu=false,parts=null){
-  clock+=dt;renderer.info.autoReset=false;renderer.info.reset()
+  clock+=dt;renderer.info.autoReset=false;renderer.info.reset();RaceCar.left=menu?12:6
   for(const [id,c] of cars){let kept=false;for(const x of list)if(x.id===id)kept=true;if(!kept){c.dispose(scene);cars.delete(id);effects.forget(id)}}
   pits.step(dt,menu?[]:list,api.box)
   const far_=menu?1:reach(camera,set.cars),fine=menu?()=>true:few(list,cars,hero,camera,track,mode==='Trackside',set.fine)
@@ -326,6 +326,8 @@ export async function createView(canvas,course,progress=()=>{}){
   if(dt>0&&!menu)wake.frame(dt,list);sight.on=!menu;sight.look(camera.position.x,camera.position.y,camera.position.z);circuit.update(camera,set.range*(1-.25*gloom),clock,sight,sun.near.target.position);pits.show(camera,set.range*(1-.25*gloom))   // rain hides the distance
   rear.frame(cars.get(hero.id),hero,!menu&&(mode==='Cockpit'||mode==='Passenger')?set.rear:0)
   const eyes_=iris.step(dt,cover,track,hero.s,daylight_[0],daylight_[1],reset||snap&&fresh,mode==='Trackside');fresh=reset=false;renderer.toneMappingExposure=openly*eyes_;DAY.daySky.value.w=cab?gain*Math.pow(iris.local,.75):0
+  // Sparks, rain and all else that is hidden so far: its shaders are built behind the menu, not in the picture in which a car hits the rail.
+  if(menu&&built!==quality&&++shown>2){built=quality;renderer.setRenderTarget(set.post?film.t.scene:null);renderer.compile(scene,camera);renderer.setRenderTarget(null)}
   if(set.post)film.render(dt,{cars:list.map(c=>{const r=cars.get(c.id);return {id:c.id,now:r.models[0].g.matrixWorld,hubs:[0,1,2,3].map(i=>r.hub(i,new T.Vector3())),turn:[0,1,2,3].map(i=>c.spin?.length===4?c.spin[i]:c.v/.343)}}),sun:SUN,glowHue:hazeHue,far:sun.far,exposure:renderer.toneMappingExposure,still:menu});else renderer.render(scene,camera)
   DAY.daySky.value.w=0   // the garage draws the same parts
  }
@@ -378,8 +380,11 @@ export async function createView(canvas,course,progress=()=>{}){
   slow=mix(slow,ms,.04)
   if(slow>30&&scale>.6){scale-=.1;slow=20;size()}else if(slow<13&&scale<1){scale+=.1;slow=20;size()}
  }
- setTimeout(()=>rooms.warm(),2500)
- async function learn(name,look){look=full(look);await rooms.prepare(look);looks.set(name,look)}
+ setTimeout(async()=>{await rooms.warm();await brakes(STANDARD);rooms.engine(STANDARD);await rest();for(let i=0;i<4;i++){rooms.corner(STANDARD,i,true,true);await rest()}},2500)
+ async function learn(name,look){look=full(look);await rooms.prepare(look);looks.set(name,look);brakes(look)}
+ // A wheel that is torn off leaves its brake open to view, with all its holes. These shapes are made between pictures, before somebody needs them.
+ const rest=()=>new Promise(r=>setTimeout(r,30))
+ async function brakes(look){for(const p of rooms.parts.values())if(/^(disc|bell|hub|upright|brake_duct)\./.test(p.id)){const t=performance.now();shapes(p,version(p,look));if(performance.now()-t>1)await rest()}}
  setQuality('Medium');setLight('Noon');scene.updateMatrixWorld()
  // box: where the followed car's own box is, as the server says.
  const api={box:null,head,scene,frame,pace,restart,beginReplay,endReplay,setQuality,setLight,setWeather:rain.set,weather:rain.now,track,renderer,model:near.scene,kit:kits[0],rooms,book,looks,learn,eye:camera,effects,pits,cars,

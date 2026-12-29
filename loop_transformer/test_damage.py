@@ -2,7 +2,8 @@
 
 python test_damage.py
 """
-import copy, json, math, time, unittest
+import copy, json, math, shutil, subprocess, tempfile, time, unittest
+from pathlib import Path
 import assembly as A
 import builds, damage, statics
 from parts.tables import *
@@ -193,6 +194,16 @@ class Dented(unittest.TestCase):
         whole=A.Assembly(a.assembly.save());whole.act(dict(op='service',scope='all'));self.assertEqual(whole.harm,{})
         Repair.off(self,car,'rim.fl');car.act(dict(op='repair',id='rim.fl'));self.assertEqual(car.harm['rim.fl']['kind'],'repaired');self.assertAlmostEqual(car.harm['rim.fl']['dent'],.000155)
         car.damage(dict(rim_crush=[0.,.05,0.,0.]));self.assertEqual(car.harm['rim.fr']['kind'],'broken');self.assertFalse(car.inspect()['ready'])
+class Drawn(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'),'needs Node.js')
+    def test_dents_are_drawn_a_little_in_each_picture(self):
+        """The page bends the panels over several pictures: the same shape in the end, no panel half done, and no blow lost."""
+        race=Path(__file__).resolve().parent/'race'
+        with tempfile.TemporaryDirectory() as d:
+            d=Path(d);shutil.copytree(race/'shop',d/'shop');(d/'assets').mkdir();(d/'package.json').write_text('{"type":"module"}')
+            for f in race.glob('*.js'):shutil.copy(f,d)
+            shutil.copy(race/'assets/three.js',d/'assets');shutil.copy(race.parent/'test_dents.mjs',d);r=subprocess.run(['node',d/'test_dents.mjs',d],capture_output=True,text=True,timeout=120)
+            self.assertEqual(r.returncode,0,(r.stderr or r.stdout)[-1500:])
 class Builds(unittest.TestCase):
     def test_builds(self):
         base=A.Assembly();b=base.spec();sheet=base.inspect()['sheet'];made={}

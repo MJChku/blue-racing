@@ -236,6 +236,13 @@ if(vHarm>.01){float r=length(vWeb),a=atan(vWeb.y,vWeb.x)+3.14159,px=max(length(f
 // A car's own copy of a shared shape.
 // clone() shares userData. A car that loses a part writes its own list there, and must not change the list of the others.
 export function own(from){const g=from.clone();g.userData={...from.userData};if(!g.attributes.harm)g.setAttribute('harm',new T.BufferAttribute(new Float32Array(g.attributes.position.count),1));return g}
+// Box and sphere around a shape, as three.js works them out, but without a vector for every point: a new shape must not stop the picture in which it is first drawn.
+function measure(g){
+ if(g.boundingSphere&&g.boundingBox)return g
+ const P=g.attributes.position.array,a=[Infinity,Infinity,Infinity],b=[-Infinity,-Infinity,-Infinity],n=P.length;for(let i=0;i<n;i+=3)for(let k=0;k<3;k++){const x=P[i+k];if(x<a[k])a[k]=x;if(x>b[k])b[k]=x}
+ const x=(a[0]+b[0])*.5,y=(a[1]+b[1])*.5,z=(a[2]+b[2])*.5;let r=0;for(let i=0;i<n;i+=3){const u=P[i]-x,v=P[i+1]-y,w=P[i+2]-z,d=u*u+v*v+w*w;if(d>r)r=d}
+ g.boundingBox=new T.Box3(new T.Vector3(...a),new T.Vector3(...b));g.boundingSphere=new T.Sphere(new T.Vector3(x,y,z),Math.sqrt(r));return g
+}
 const wrinkle=(x,y,z)=>noise(x*7+31,y*9+z*5)+.5*noise(x*19,z*17+y*13+4)-.75
 // One blow: p contact point, n inward direction, depth in metres, all in model space.
 // Material ahead of the contact plane is flattened; behind it the crush fades over the crumple length.
@@ -260,40 +267,54 @@ export function press(b,x,y,z,o){
  }
  return true
 }
-const step=new T.Vector4()
-export function crush(g,from,b,glass=false){
- const box=from.boundingBox||(from.computeBoundingBox(),from.boundingBox);if(box.distanceToPoint(b.p)>b.radius*(b.n.y*b.n.y<.25?3.5:2)+.3||glass&&b.depth<=.004)return g
- if(g===from)g=own(from)
- const P=g.attributes.position,X=P.array,O=from.attributes.position.array,H=g.attributes.harm.array,hit=new Uint8Array(H.length),spare=mask(from,b.spare);let any=false
- for(let i=0,k=0;i<H.length;i++,k+=3){
+const step=new T.Vector4(),AT_ONCE=4096
+// The three passes of crushing(), each over a part of its points or triangles.
+function dent(b,X,O,H,hit,spare,glass,from,to){
+ let any=false
+ for(let i=from,k=i*3;i<to;i++,k+=3){
   // Judged from where earlier blows have left the metal, so that a second hit in one place flattens and does not add up. Nothing moves further than 0.8 m.
   if(spare?.[i]||!press(b,X[k],X[k+1],X[k+2],step))continue
   const x=X[k]+step.x-O[k],y=X[k+1]+step.y-O[k+1],z=X[k+2]+step.z-O[k+2],most=Math.min(1,.8/Math.hypot(x,y,z));X[k]=O[k]+x*most;X[k+1]=O[k+1]+y*most;X[k+2]=O[k+2]+z*most;if(!glass)H[i]=Math.min(1,H[i]+step.w*(b.scrape+b.depth*2.1));hit[i]=1;any=true
  }
- if(!any)return g
- g.attributes.harm.needsUpdate=true
- if(b.depth>.004){
+ return any
+}
+function tears(I,X,O,hit,from,to){
+ const longer=(a,b)=>{a*=3;b*=3;const now=(X[a]-X[b])**2+(X[a+1]-X[b+1])**2+(X[a+2]-X[b+2])**2;return now>.0004&&now>2.25*((O[a]-O[b])**2+(O[a+1]-O[b+1])**2+(O[a+2]-O[b+2])**2)};let torn=false
+ for(let k=from;k<to;k+=3){const a=I[k],b=I[k+1],c=I[k+2];if((hit[a]||hit[b]||hit[c])&&a!==b&&(longer(a,b)||longer(b,c)||longer(c,a))){I[k+1]=I[k+2]=a;torn=true}}
+ return torn
+}
+function sides(I,X,N,hit,from,to){
+ for(let k=from;k<to;k+=3){
+  const a=I?I[k]:k,b=I?I[k+1]:k+1,c=I?I[k+2]:k+2;if(!hit[a]&&!hit[b]&&!hit[c])continue
+  const ux=X[b*3]-X[a*3],uy=X[b*3+1]-X[a*3+1],uz=X[b*3+2]-X[a*3+2],vx=X[c*3]-X[a*3],vy=X[c*3+1]-X[a*3+1],vz=X[c*3+2]-X[a*3+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx
+  if(hit[a]){N[a*3]+=nx;N[a*3+1]+=ny;N[a*3+2]+=nz}if(hit[b]){N[b*3]+=nx;N[b*3+1]+=ny;N[b*3+2]+=nz}if(hit[c]){N[c*3]+=nx;N[c*3+1]+=ny;N[c*3+2]+=nz}
+ }
+}
+const reached=(from,b)=>(from.boundingBox||(from.computeBoundingBox(),from.boundingBox)).distanceToPoint(b.p)<=b.radius*(b.n.y*b.n.y<.25?3.5:2)+.3
+// One blow on one panel, in pieces of about half a millisecond. All is worked out on copies and shown only at the end, so nobody sees half a dent.
+export function* crushing(g,from,b,glass=false){
+ if(!reached(from,b)||glass&&b.depth<=.004)return g
+ const mine=g===from?null:g,A=(mine||from).attributes,O=from.attributes.position.array,X=A.position.array.slice(),n=X.length/3,H=A.harm?A.harm.array.slice():new Float32Array(n),hit=new Uint8Array(n),spare=mask(from,b.spare);let any=false,torn=false,N=null,I=null
+ for(let i=0;i<n;i+=AT_ONCE){if(dent(b,X,O,H,hit,spare,glass,i,Math.min(n,i+AT_ONCE)))any=true;yield}
+ if(any&&b.depth>.004){
   // A body of carbon laminate does not stretch: it breaks at 1 to 2 % strain. The dent is rougher than that, so a triangle parts once a side is
   // half as long again as it was made, and the panel shows a tear there.
-  if(g.index&&!glass){const I=g.index.array;let torn=false
-   const longer=(a,b)=>{a*=3;b*=3;const now=(X[a]-X[b])**2+(X[a+1]-X[b+1])**2+(X[a+2]-X[b+2])**2;return now>.0004&&now>2.25*((O[a]-O[b])**2+(O[a+1]-O[b+1])**2+(O[a+2]-O[b+2])**2)}
-   for(let k=0;k<I.length;k+=3){const a=I[k],b=I[k+1],c=I[k+2];if((hit[a]||hit[b]||hit[c])&&a!==b&&(longer(a,b)||longer(b,c)||longer(c,a))){I[k+1]=I[k+2]=a;torn=true}}
-   if(torn)g.index.needsUpdate=true}
+  I=(mine||from).index?.array
+  if(I&&!glass){I=I.slice();for(let k=0;k<I.length;k+=AT_ONCE*3){if(tears(I,X,O,hit,k,Math.min(I.length,k+AT_ONCE*3)))torn=true;yield}}
   // New normals for the crushed part only.
-  P.needsUpdate=true;const N=g.attributes.normal.array,I=g.index?.array,n=I?I.length:H.length
-  for(let i=0;i<H.length;i++)if(hit[i])N[i*3]=N[i*3+1]=N[i*3+2]=0
-  for(let k=0;k<n;k+=3){
-   const a=I?I[k]:k,b=I?I[k+1]:k+1,c=I?I[k+2]:k+2;if(!hit[a]&&!hit[b]&&!hit[c])continue
-   const ux=X[b*3]-X[a*3],uy=X[b*3+1]-X[a*3+1],uz=X[b*3+2]-X[a*3+2],vx=X[c*3]-X[a*3],vy=X[c*3+1]-X[a*3+1],vz=X[c*3+2]-X[a*3+2],nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx
-   if(hit[a]){N[a*3]+=nx;N[a*3+1]+=ny;N[a*3+2]+=nz}if(hit[b]){N[b*3]+=nx;N[b*3+1]+=ny;N[b*3+2]+=nz}if(hit[c]){N[c*3]+=nx;N[c*3+1]+=ny;N[c*3+2]+=nz}
-  }
-  for(let i=0;i<H.length;i++)if(hit[i]){const k=i*3,l=Math.hypot(N[k],N[k+1],N[k+2])||1;N[k]/=l;N[k+1]/=l;N[k+2]/=l}
-  g.attributes.normal.needsUpdate=true
+  N=A.normal.array.slice();for(let i=0;i<n;i++)if(hit[i])N[i*3]=N[i*3+1]=N[i*3+2]=0
+  const m=I?I.length:n;for(let k=0;k<m;k+=AT_ONCE*3){sides(I,X,N,hit,k,Math.min(m,k+AT_ONCE*3));yield}
+  for(let i=0;i<n;i++)if(hit[i]){const k=i*3,l=Math.hypot(N[k],N[k+1],N[k+2])||1;N[k]/=l;N[k+1]/=l;N[k+2]/=l}
  }
+ if(g===from){g=own(from);if(!any)return g;yield}
+ if(!any)return g
+ const put=(a,x)=>{a.array.set(x);a.needsUpdate=true};put(g.attributes.harm,H);if(N){put(g.attributes.position,X);put(g.attributes.normal,N);if(torn)put(g.index,I)}
  return g
 }
+export function crush(...a){const w=crushing(...a);for(;;){const s=w.next();if(s.done)return s.value}}
 
 /* ---------- a car on the track ---------- */
+const SKIN=/^Paint|^Glass|^Signal|^Grille|^Badge/       // what is seen of a car from outside; the rest can wait
 const ZONE=[[.80,.55,1.75],[-.80,.55,1.75],[.85,.55,-1.65],[-.85,.55,-1.65]]
 const m4=new T.Matrix4(),v3=new T.Vector3(),q4=new T.Quaternion(),turnBack=new T.Quaternion()
 const q3=new T.Vector3()
@@ -309,7 +330,7 @@ export class RaceCar{
  constructor(rooms,color,look=STANDARD){
   this.root=new T.Group();this.tilt=new T.Group();this.root.add(this.tilt);this.root.rotation.order=this.tilt.rotation.order='YXZ'
   this.rooms=rooms;this.look=look;this.livery=new Livery(color,look.paint);this.spin=[0,0,0,0];this.off=[false,false,false,false];this.loose=[false,false,false,false]
-  this.fresh();this.models=rooms.kits.map((k,i)=>this.assemble(k,!i))
+  this.wanted=new Set();this.fresh();this.models=rooms.kits.map((k,i)=>this.assemble(k,!i))
   this.felt={right:0,ahead:0,vx:0,vz:0};this.free=[];this.adrift=new Map()
   const shade=this.shade=new T.Mesh(RaceCar.shadowShape,RaceCar.shadowPaint);shade.position.set(0,.05,.09);shade.rotation.x=-Math.PI/2;shade.renderOrder=1;this.root.add(shade)
  }
@@ -319,7 +340,7 @@ export class RaceCar{
  }
  knew({p,depth}){const zone=(p.z<0?2:0)+(p.x<0?1:0);this.known[zone]=Math.max(this.known[zone],Math.min(1,depth*2.6))}
  mesh(part,parent,detail){
-  const m=new T.Mesh(part.g,this.livery.get(part.m));m.castShadow=!/^Glass|^Cover|^Interior|^Floor|^Dash|^Lining|^Belt/.test(part.m.name);m.receiveShadow=detail;parent.add(m);m.userData.source=part.g;m.userData.rigid=part.rigid;m.userData.kind=part.m.name;return m
+  measure(part.g);const m=new T.Mesh(part.g,this.livery.get(part.m));m.castShadow=!/^Glass|^Cover|^Interior|^Floor|^Dash|^Lining|^Belt/.test(part.m.name);m.receiveShadow=detail;parent.add(m);m.userData.source=part.g;m.userData.rigid=part.rigid;m.userData.kind=part.m.name;m.userData.done=0;return m   // done: how many of the blows it shows
  }
  parts(detail){return [...this.rooms.body(this.look,detail),...(detail?this.rooms.fitted(this.look):[])]}
  assemble(kit,detail){
@@ -334,7 +355,7 @@ export class RaceCar{
    // The shift paddles turn on their pins and go round with the wheel.
    paddles=kit.steer.paddles.map(q=>{const at=new T.Group(),blade=new T.Group();at.applyMatrix4(q.matrix);at.add(blade);q.parts.forEach(p=>this.mesh(p,blade,detail));column.add(at);return blade})}
   const driver=detail&&column?new Driver(this.livery.color,column,g):null
-  this.tilt.add(g);return {g,body,panels,wheels,column,paddles,driver,kit,detail,done:0,apart:new Map()}
+  this.tilt.add(g);return {g,body,panels,wheels,column,paddles,driver,kit,detail,apart:new Map()}
  }
  // The wheel, tyre, disc and caliper of one corner: one mesh that turns and one that does not.
  corner(w,i,detail){
@@ -351,24 +372,25 @@ export class RaceCar{
   const plain=l=>JSON.stringify([l.variant,l.set,l.paint?.rims,l.paint?.calipers]),worse=(i,h)=>look.off.includes(i)||look.harm[i]&&look.harm[i][1]>=h[1]
   if(!racing||plain(old)!==plain(look)||!old.off.every(i=>look.off.includes(i))||!Object.entries(old.harm).every(([i,h])=>worse(i,h))){this.rebuild();return}
   const gone=look.off.filter(i=>!old.off.includes(i));if(gone.length)this.tear(gone,at,state)
-  for(const id in look.harm)if(glassHarm(id,look.harm[id])!==glassHarm(id,old.harm[id]))for(const m of this.models)for(const p of m.panels)if(/^Glass/.test(p.userData.kind)&&p.geometry.userData.ranges.has(id)){if(p.geometry===p.userData.source)p.geometry=own(p.geometry);glaze(p.geometry,id,glassHarm(id,look.harm[id]),this.blows)}
+  for(const id in look.harm)if(glassHarm(id,look.harm[id])!==glassHarm(id,old.harm[id]))for(const m of this.models)for(const p of m.panels)if(/^Glass/.test(p.userData.kind)&&p.geometry.userData.ranges.has(id)){this.finish(m,p);if(p.geometry===p.userData.source)p.geometry=own(p.geometry);glaze(p.geometry,id,glassHarm(id,look.harm[id]),this.blows)}
   for(let i=0;i<4;i++){const c='.'+CORNERS[i],seen=l=>JSON.stringify([l.harm['rim'+c],l.harm['tyre'+c],l.off.filter(x=>x.endsWith(c))]);if(seen(old)!==seen(look))for(const m of this.models)this.corner(m.wheels[i],i,m.detail)}
  }
  rebuild(){
-  this.fresh();this.loose.fill(false)
+  this.task=null;this.fresh();this.loose.fill(false)
   for(const m of this.models){
    for(const p of m.panels){if(p.geometry!==p.userData.source)p.geometry.dispose();p.removeFromParent()}
    for(const o of m.body.children.slice())if(o.userData.flap)m.body.remove(o)
-   m.panels=this.parts(m.detail).map(p=>this.mesh(p,m.body,m.detail));m.done=0;m.apart.clear();m.wheels.forEach((w,i)=>{w.stay.visible=false;this.corner(w,i,m.detail)})
+   m.panels=this.parts(m.detail).map(p=>this.mesh(p,m.body,m.detail));m.apart.clear();m.wheels.forEach((w,i)=>{w.stay.visible=false;this.corner(w,i,m.detail)})
   }
  }
- // Cuts parts out of a model as they are now. Returns their meshes.
+ // Cuts parts out of a model as they are now, with every blow they have had. Returns their meshes.
  take(m,ids){
   const out=[]
   for(const p of m.panels.slice()){
    const has=p.geometry.userData.ranges;if(!has||!ids.some(i=>has.has(i)))continue
+   this.finish(m,p)
    if(p.geometry===p.userData.source)p.geometry=own(p.geometry)
-   const c=cut(p,ids),mesh=new T.Mesh(c.geometry,c.material);mesh.castShadow=p.castShadow;mesh.receiveShadow=true;mesh.userData.source=c.source;mesh.userData.rigid=p.userData.rigid;mesh.userData.kind=p.userData.kind;out.push(mesh)
+   const c=cut(p,ids),mesh=new T.Mesh(measure(c.geometry),c.material);mesh.castShadow=p.castShadow;mesh.receiveShadow=true;mesh.userData.source=c.source;mesh.userData.rigid=p.userData.rigid;mesh.userData.kind=p.userData.kind;mesh.userData.done=p.userData.done;out.push(mesh)
    if(!p.geometry.index.count){p.removeFromParent();p.geometry.dispose();m.panels.splice(m.panels.indexOf(p),1)}
   }
   return out
@@ -385,7 +407,7 @@ export class RaceCar{
   for(const [j,ids] of groups){
    const key=Object.keys(FLAP).find(k=>ids.includes(FLAP[k])&&this.flap[k]),holder=near.apart.get(ids.find(i=>near.apart.has(i))),meshes=this.take(near,ids);this.take(this.models[1],ids)
    if(!meshes.length)continue
-   const box=new T.Box3(),outer=new T.Group(),inner=new T.Group();for(const m of meshes){m.geometry.computeBoundingBox();box.union(m.geometry.boundingBox);inner.add(m)}
+   const box=new T.Box3(),outer=new T.Group(),inner=new T.Group();for(const m of meshes){box.union(m.geometry.boundingBox);inner.add(m)}
    const c=box.getCenter(new T.Vector3());inner.position.copy(c).negate();outer.add(inner);near.body.add(outer)
    if(key){const f=this.flap[key];f.pivot.add(outer);outer.position.copy(c).sub(f.pivot.position);f.pivot.updateWorldMatrix(true,false)}else{outer.position.copy(c);if(holder)holder.add(outer)}
    outer.updateWorldMatrix(true,true);const piece=this.release(outer,at,state);if(j!==null&&piece)this.adrift.set(j,{outer,inner,piece})
@@ -394,7 +416,7 @@ export class RaceCar{
   if(opened){
    this.open=true
    // The parts underneath took the same blows.
-   for(const p of this.rooms.beneath(this.look,true,gone.filter(i=>/_clam$/.test(i)))){const m=this.mesh(p,near.body,true);for(const b of this.blows.slice(0,near.done))this.shove(m,near.kit,b);near.panels.push(m)}
+   for(const p of this.rooms.beneath(this.look,true,gone.filter(i=>/_clam$/.test(i)))){const m=this.mesh(p,near.body,true);this.finish(near,m);near.panels.push(m)}
    if(this.motorless)this.take(near,this.rooms.motor)
    this.take(near,['#dummy'])
   }
@@ -443,7 +465,7 @@ export class RaceCar{
   if(this.livery.brake)this.livery.brake.emissiveIntensity=state.brake>.04?9:1.4
   r.updateMatrixWorld(true)
   if(rel)for(let i=0;i<4;i++)if(!this.loose[i]){const s=m.wheels[i].steer,l=m.wheels[i].last||={position:new T.Vector3(),quaternion:new T.Quaternion()};l.position.copy(s.position);l.quaternion.copy(s.quaternion)}
-  this.stir(state,m,at);this.wear(state,dt);this.swing(state,dt,at)
+  this.held=false;this.stir(state,m,at);this.wear(state,dt);this.wanted.clear();this.swing(state,dt,at);this.waited=this.held?(this.waited||0)+dt:0
   // Wheels beside the road throw earth and grass on the body; rain washes it off slowly.
   const soil=this.livery.grime,wide=state.surface?state.surface.reduce((n,x)=>n+(x>=1.5?1:0),0):state.offroad||0
   if(wide)soil.value=Math.min(1,soil.value+dt*wide*Math.min(1,state.go/20)*.16);else if(soil.value)soil.value=Math.max(0,soil.value-dt*air.wet.value.z*.012)
@@ -477,14 +499,37 @@ export class RaceCar{
    const d=corner(state,k);if(d<this.known[k]+.08)continue
    const depth=.36*(d-this.known[k]*.6),[x,y,z]=ZONE[k];this.blows.push({p:new T.Vector3(x,y,z+(k<2?.45:-.45)),n:new T.Vector3(-Math.sign(x)*.45,0,k<2?-.9:.9).normalize(),depth,radius:.42+depth*.8,scrape:.2+.4*d});this.known[k]=d
   }
-  // A few milliseconds per frame at most, so a long scrape does not stall the picture.
-  const t=performance.now();while(this.bend()&&performance.now()-t<6);
+  // A few milliseconds in a picture for all cars together, but each car gets on a little.
+  const from=performance.now(),until=from+RaceCar.left;while(this.bend()&&performance.now()<until);
+  RaceCar.left=Math.max(0,until-performance.now())
  }
- // Applies the next blow to the model in view, or else to the other one.
+ // Goes on with a panel for about half a millisecond. False when every panel shows every blow.
+ // First comes the model in view, and of its panels the one that is next to a blow it does not show yet: the dent is there at once where the car was hit.
  bend(){
-  const seen=this.models[this.near?0:1],m=seen.done<this.blows.length?seen:this.models[this.near?1:0];if(m.done>=this.blows.length)return false
-  const b=this.blows[m.done++];for(const p of m.panels){if(p.userData.rigid){this.shove(p,m.kit,b);continue}const g=crush(p.geometry,p.userData.source,b,/^Glass/.test(p.userData.kind));if(g!==p.geometry)p.geometry=g}
+  if(!this.task){
+   const all=this.blows.length;let best=null,near=1e9,at=null
+   for(const m of this.near?this.models:[this.models[1],this.models[0]]){
+    for(const p of m.panels){const u=p.userData,b=this.blows[u.done];if(!b)continue;const s=u.source,d=(s.boundingBox||(s.computeBoundingBox(),s.boundingBox)).distanceToPoint(b.p)+(this.wanted.has(p)?-9:u.rigid||!SKIN.test(u.kind)?1:0);if(d<near){near=d;best=p;at=m}}
+    if(best)break
+   }
+   if(!best)return false
+   if(best.userData.rigid){this.shove(best,at.kit,this.blows[best.userData.done++]);return true}
+   this.task={p:best,work:this.dent(best)}
+  }
+  if(this.task.work.next().done)this.task=null
   return true
+ }
+ // A panel that comes off its latches waits for the dents that are on their way to it, a second at most, so that not all are due in one picture. They come first now.
+ waits(m,ids){
+  const l=m.panels.filter(p=>p.userData.done<this.blows.length&&ids.some(i=>p.geometry.userData.ranges?.has(i)));if(!l.length||(this.waited||0)>1)return false
+  for(const p of l)this.wanted.add(p);return this.held=true
+ }
+ // The next blow of a panel; done counts it when it shows.
+ *dent(p){const u=p.userData,g=yield* crushing(p.geometry,u.source,this.blows[u.done],/^Glass/.test(u.kind));if(g!==p.geometry)p.geometry=g;u.done++}
+ // All that a panel still lacks, at once: before it is cut or its glass breaks.
+ finish(m,p){
+  if(this.task?.p===p){while(!this.task.work.next().done);this.task=null}
+  for(const u=p.userData;u.done<this.blows.length;)if(u.rigid)this.shove(p,m.kit,this.blows[u.done++]);else for(const w=this.dent(p);!w.next().done;);
  }
  // Castings and tanks do not fold: a blow pushes each of them back as a whole.
  shove(mesh,kit,b){
@@ -505,7 +550,7 @@ export class RaceCar{
  stir(state,m,at){
   const all=state.moved instanceof Map?state.moved:spread(state.moved),o=v3.set(0,m.kit.low,m.kit.mid),until=performance.now()+6
   for(const [id,x] of all){
-   if(m.apart.has(id)||performance.now()>until||!m.panels.some(p=>p.geometry.userData.ranges?.has(id)))continue
+   if(m.apart.has(id)||performance.now()>until||!m.panels.some(p=>p.geometry.userData.ranges?.has(id))||this.waits(m,[id]))continue
    const meshes=this.take(m,[id]),g=new T.Group();g.userData.flap=true;g.add(...meshes);m.body.add(g);m.panels.push(...meshes);m.apart.set(id,g)
    for(const k in FLAP)if(FLAP[k]===id&&this.flap[k]){this.flap[k].pivot.removeFromParent();delete this.flap[k]}
    if(!x&&m.detail&&this.seen){for(const p of meshes)m.panels.splice(m.panels.indexOf(p),1);this.release(g,at,state)}
@@ -533,7 +578,8 @@ export class RaceCar{
  }
  // Puts a panel and what is bolted to it on a hinge.
  hang(k){
-  const m=this.models[0],id=FLAP[k],ids=this.rooms.hanging(id,new Set([...this.rooms.parts.keys()].filter(i=>/^(vents|canard|headlight|window|mirror|arch)/.test(i)))),meshes=this.take(m,ids);if(!meshes.length)return null
+  const m=this.models[0],id=FLAP[k],ids=this.rooms.hanging(id,new Set([...this.rooms.parts.keys()].filter(i=>/^(vents|canard|headlight|window|mirror|arch)/.test(i))));if(this.waits(m,ids))return null
+  const meshes=this.take(m,ids);if(!meshes.length)return null
   const pivot=new T.Group(),inner=new T.Group();for(const p of meshes)inner.add(p)
   const h=this.rooms.parts.get(id).hinge,hinge=new T.Vector3(...h.at).add(HELD)
   pivot.position.copy(hinge);inner.position.copy(hinge).negate();pivot.add(inner);pivot.userData.flap=true;m.body.add(pivot);m.panels.push(...meshes);return this.flap[k]={pivot,axis:new T.Vector3(...h.axis),most:h.open,angle:.03,rate:0}
@@ -569,6 +615,7 @@ export class RaceCar{
 }
 RaceCar.shadowShape=new T.PlaneGeometry(3.4,6.2)
 RaceCar.calm=false
+RaceCar.left=6          // ms that the cars may still spend on new dents in this picture; view.js sets it anew for each
 
 // Free bodies sent by the server: {car, joint, parts, at, pos, quat (w x y z)}. The pieces were cut from the car that lost them and move
 // here from the moment the engine reports a body for them; `at` is that body's origin on the car. Wheels move with their car.
@@ -579,7 +626,7 @@ export class Loose{
   if(p){model.adrift.delete(b.joint);model.free.splice(model.free.indexOf(p.piece),1);p.inner.position.set(-b.at[0],-b.at[1]-k.low,-b.at[2]-k.mid);return p.outer}
   if(/engine mount/.test(b.part)){
    const c=this.rooms.parts.get('block')?.pos,out=c?model.take(model.models[0],this.rooms.motor):[],e=c&&!out.length&&this.rooms.engine(model.look);model.motorless=true
-   if(e){const m=new T.Mesh(e.g,e.m);m.castShadow=true;out.push(m)}if(!out.length)return null
+   if(e){const m=new T.Mesh(measure(e.g),e.m);m.castShadow=true;out.push(m)}if(!out.length)return null
    const g=new T.Group();for(const m of out){m.position.set(-c[0],-c[1]-k.low,-c[2]-k.mid);g.add(m)}this.scene.add(g);return g
   }
   return null
