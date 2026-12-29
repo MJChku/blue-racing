@@ -134,9 +134,9 @@ def _asked(what,race,car,a,b,x):
     except BaseException as e:broken.append(e)
 lib.game_host(_asked)
 class Parts:
-    """An assembly in C++ (game/car). `like`: one of Python, which it copies with everything that a save leaves out."""
+    """An assembly in C++ (game/car). `like`: one of Python, which it copies with everything that a save leaves out, or its whole() as text."""
     def __init__(self,like):
-        self.p=lib.assembly_whole(json.dumps(like.whole()).encode())
+        self.p=lib.assembly_whole((like if isinstance(like,str) else json.dumps(like.whole())).encode())
         if not self.p:raise fault()
     def __del__(self):lib.assembly_free(self.p)
     def ask(self,ask,x=None):

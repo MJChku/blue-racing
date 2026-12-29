@@ -1,7 +1,7 @@
 """The car as an assembly of parts, in C++ (game/car) against Python (assembly.py), which the garage still uses. Both get the same work and have to say the same, to the last digit where both use plain arithmetic."""
 import copy,json,os,random,unittest
 import numpy as np
-import arena,engine,native,pit
+import arena,engine,look,native,pit,sight
 from assembly import Assembly
 from parts.tables import *
 import internals,slack,ctypes as C
@@ -291,6 +291,21 @@ class Fit(unittest.TestCase):
             if r.random()<.4:a.mark(r.choice([i for i in PARTS if a.on[i]]),r.choice(('bent','broken')),.9)
             want=[dict(part=p.get('part'),text=p['text']) for p in a.inspect()['problems'] if p['level']=='stop'];n+=bool(want);c=arena.Car('x',2,owner='l');c.assembly=a;self.assertEqual(c.faults(),want)
         self.assertGreater(n,3)
+    def test_who_only_looks_sees_the_car_itself(self):
+        """The garage answers from a copy with numbers of C++ (sight.Still): every field, and every list in the same order, as from the car, on used and hurt cars in the middle of work and after drives."""
+        ready=0;page=lambda x:json.loads(json.dumps(plain(x)),parse_int=float)          # as a page reads it: 4 and 4.0 are one number there. An adjuster set to 4 is 4.0 after every save
+        def told(c):
+            for f in (sight.state,lambda c:sight.state(c,True),lambda c:c.inspect(),sight.moves,sight.report,look.look,look.stance,sight.beside):yield tried(lambda:f(c))
+        for seed in range(int(os.environ.get('SEEDS',8))*2):
+            r=random.Random(seed+90);a=Assembly(used(r,.2) if seed%4 else None,seed)
+            for n in range(3):
+                if seed%4 and n:a.age(use(r),r.choice((None,1.)));tried(lambda:a.damage(report(r)));a.heard({j:(10**r.uniform(2,5),r.uniform(0,.003),False) for j in r.sample(list(SPOTS),4)},4.)
+                if seed>1:
+                    for _ in range(8*n):tried(lambda:a.act(work(r,a)))
+                before=sight.still(a);got=[*told(sight.seen(before))];self.assertEqual(sight.still(a),before)
+                for x,y in zip(told(a),got):same(self,page(x),page(y),f'seed {seed}, {n}')
+                ready+=sight.seen(before).inspect()['ready']
+        self.assertGreater(ready,2)
 class Pits(unittest.TestCase):
     """The crew of the race, which works while the others go on. pit.py says what it has to do."""
     def test_orders(self):

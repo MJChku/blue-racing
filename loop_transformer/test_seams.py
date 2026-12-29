@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import arena
 import bay
+import sight
 
 
 class Seams(unittest.TestCase):
@@ -289,6 +290,19 @@ class Seams(unittest.TestCase):
         self.assertNotEqual(did['state'],'waiting');self.assertTrue(did['garage']['did'][0]['ok'])
         with self.assertRaisesRegex(ValueError,'closed once the race'):self.send('garage',key=bot['agent'],do=dict(op='hands',go_on=True))
 
+    def test_nobody_waits_for_a_look_at_a_car(self):
+        """State, look, inspection, and the whole car for a page that was away: the garage is open to all while the numbers are worked out."""
+        garage=self.app.garage;owner='k'*40;free=[]
+        def others():
+            got=garage.lock.acquire(blocking=False);free.append(got)
+            if got:garage.lock.release()
+        def watched(f):
+            def g(*a,**k):t=threading.Thread(target=others);t.start();t.join();return f(*a,**k)
+            return g
+        with patch.object(sight.Still,'inspect',watched(sight.Still.inspect)),patch.object(sight.Still,'state',watched(sight.Still.state)):
+            for op,n in (('state',2),('look',1),('inspect',1),('since',1)):
+                free.clear();out=garage.request(dict(op=op,owner=owner,**({'mark':'old.3'} if op=='since' else {})));self.assertEqual(free,[True]*n,op);self.assertNotIn('still',out)
+        self.assertEqual(json.dumps(out['state']),json.dumps(sight.state(garage.car(owner))))
     def test_nobody_waits_while_another_garage_opens(self):
         g=self.app.garage;me='1'*40;look=lambda o:g.request(dict(op='hands',owner=o,see=0,boxed=0));look(me);first=g.bay(me);made=[];real=bay.Bay
         def slow(*a):made.append(1);time.sleep(1.);return real(*a)

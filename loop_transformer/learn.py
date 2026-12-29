@@ -16,6 +16,7 @@ from engine import STATE,World
 from native import Raw,lib,load
 from internals import BORE,PUMP,RELIEF,ROD,THROW
 import again,compare,moment
+from sight import seen as looked_at,still as written_down
 HERE=Path(__file__).resolve().parent/'learn'
 DEPTHS=('short','how','physics')              # one text that goes deeper on demand
 FIELDS=('wears','worn','loose','missing','check','own','race')      # also `game`, where the simulation is simpler than the real thing
@@ -421,8 +422,8 @@ def ask(garage,owner,d):
     if what=='try':
         car=None
         if d.get('own'):
-            with garage.lock:car=garage.car(owner).save();ready=garage.car(owner).inspect()['ready']
-            if not ready:raise ValueError('Your car cannot drive at the moment. Run it with the car as delivered')
+            with garage.lock:mine=garage.car(owner);car=mine.save();text=written_down(mine)
+            if not looked_at(text).inspect()['ready']:raise ValueError('Your car cannot drive at the moment. Run it with the car as delivered')
         r=run(d.get('trial'),car,d.get('choice'));return dict(result=dict(r,**told(r,lang)))
     if what=='drive' and d.get('example'):
         kept=json.loads((HERE/'examples.json').read_text(encoding='utf-8'))

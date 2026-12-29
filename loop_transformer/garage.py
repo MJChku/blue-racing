@@ -176,18 +176,24 @@ class Garage(Talk,Hands):
         """Note a change for whoever watches this garage."""
         n=self.news.setdefault(self.file(owner).name,dict(rev=0,log=deque(maxlen=200)));n['rev']+=1;n['log'].append(dict(rev=n['rev'],agent=str(owner).startswith(KEY),**(dict(changed=changed) if changed else {}),**more))
     def since(self,owner,mark):
-        """News after `mark`, as the page last saw it. Too old a mark gets the whole car."""
+        """News after `mark`, as the page last saw it. Too old a mark gets the whole car, as the text of sight.still()."""
         n=self.news.get(self.file(owner).name,dict(rev=0,log=()));now=f"{self.epoch}.{n['rev']}";epoch,_,rev=str(mark or '').partition('.')
         car=self.file(owner).name;out=dict(mark=now,agents=sum(v['car']==car for v in self.keys().values()))
-        if epoch!=self.epoch or not rev.isdigit() or int(rev)>n['rev']:return out if not mark else dict(out,state=sight.state(self.car(owner)))
+        if epoch!=self.epoch or not rev.isdigit() or int(rev)>n['rev']:return out if not mark else dict(out,still=sight.still(self.car(owner)))
         log=[x for x in n['log'] if x['rev']>int(rev)]
-        if len(log)<n['rev']-int(rev):return dict(out,state=sight.state(self.car(owner)))
+        if len(log)<n['rev']-int(rev):return dict(out,still=sight.still(self.car(owner)))
         # A change too big for the log is not in it, so the page gets the whole car.
-        if any(not {'changed','say','talk','drive'}&x.keys() for x in log):return dict(out,state=sight.state(self.car(owner)),steps=self.steps(owner))
+        if any(not {'changed','say','talk','drive'}&x.keys() for x in log):return dict(out,still=sight.still(self.car(owner)),steps=self.steps(owner))
         return dict(out,news=log)
     def steps(self,owner):
         """What was done to this car since it was last delivered or taken apart, by who did it."""
-        return self.tallies.get(self.file(owner).name,{})
+        with self.lock:return {k:dict(v) for k,v in self.tallies.get(self.file(owner).name,{}).items()}
+    def shown(self,owner,op,agent):
+        """The car for whoever looks at it. The others wait only while it is written down, not while the answer is worked out."""
+        with self.lock:text=sight.still(self.car(owner));steps=self.steps(owner)
+        car=sight.seen(text)
+        if op=='look':name,d=look(car);return dict(name=name,look=d,stance=stance(car))
+        found=dict(inspect=sight.moves(car));return found if op=='inspect' else dict(state=sight.state(car,agent),steps=steps,**found,mine=[b['name'] for b in self.mine(owner)])
     def drive(self,owner,d):
         """A test drive with a copy of the car, in a process of its own so that races on this host keep their pace.
         With `counts` it is the car itself: its wear, damage and kilometres stay on it."""
@@ -195,9 +201,9 @@ class Garage(Talk,Hands):
         if mode not in ('Balanced','Push','Save fuel','Protect tyres','Drift','Slow down'):raise ValueError('mode is one of Balanced, Push, Save fuel, Protect tyres, Drift, Slow down')
         if weather not in ('Dry','Rain'):raise ValueError('weather is Dry or Rain')
         if laps not in (1,2):raise ValueError('laps is 1 or 2')
-        with self.lock:
-            car=self.car(owner);saved=car.save();found=car.inspect()
-            if not found['ready']:raise ValueError('The car cannot start. '+'. '.join(p['text'] for p in found['problems'] if p['level']=='stop')[:600])
+        with self.lock:car=self.car(owner);saved=car.save();text=sight.still(car)
+        found=sight.seen(text).inspect()
+        if not found['ready']:raise ValueError('The car cannot start. '+'. '.join(p['text'] for p in found['problems'] if p['level']=='stop')[:600])
         if not self.driving.acquire(blocking=False):raise ValueError('Two test drives are already running. Try again in a few seconds')
         try:
             self.tell(owner,say=f'Test drive, {mode}, {weather.lower()} road')
@@ -289,17 +295,17 @@ class Garage(Talk,Hands):
         if op=='job':return self.job(owner,d,agent)
         if op=='around':return dict(around=self.around(owner))
         if op=='leave':return self.leave(owner)
+        if op in ('state','look','inspect'):return self.shown(owner,op,agent)
+        if op=='since':
+            with self.lock:self.car(owner);out=dict(self.since(owner,d.get('mark')),mechanic=self.presence(owner))
+            return out if 'still' not in out else dict({k:v for k,v in out.items() if k!='still'},state=sight.state(sight.seen(out['still'])))
         with self.lock:
             car=self.car(owner);out={}
-            if op=='state':return dict(state=sight.state(car,agent),steps=self.steps(owner),inspect=sight.moves(car),mine=[b['name'] for b in self.mine(owner)])
-            if op=='since':return dict(self.since(owner,d.get('mark')),mechanic=self.presence(owner))
             if op=='talk':return self.talk(owner,d)
             if op=='write':return dict(message=self.post(owner,'agent' if agent else 'you',d.get('text'),**({'lang':'zh'} if d.get('lang')=='zh' and not agent else {})))
             if op=='lastdrive':return dict(drive=self.read(owner,'drive',None))
             if op=='say':
                 self.file(owner);self.tell(owner,say=' '.join(str(d.get('text','')).split())[:240]);return dict(said=True)
-            if op=='look':name,d=look(car);return dict(name=name,look=d,stance=stance(car))
-            if op=='inspect':return dict(inspect=sight.moves(car))
             if op=='keep':return self.keep(owner,d.get('name'),car)
             if op=='drop':return self.keep(owner,d.get('name'))
             if op=='plan':return dict(plan={k:v for k,v in plan(car,self.order(owner,d)).items() if k in ('id','parts','adjusters')})      # what to do, not how the car is

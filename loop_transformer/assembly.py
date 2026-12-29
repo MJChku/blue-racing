@@ -778,10 +778,12 @@ def in_the_wind(s,stands=True):
     """Drag and downforce at 250 km/h on the springs, measured in the engine and kept for the same shape and stance.
     A car that cannot stand on its wheels is held at its design height."""
     key=tuple(tuple(np.ravel(s[k])) for k in SETS_AIR if k in s)+(stands,)
-    if key not in AIR:
+    out=AIR.get(key)                          # several look at once, so what is kept may go at any moment
+    if out is None:
+        out=engine.air_areas(s,250/3.6,springs=stands)
         if len(AIR)>60:AIR.clear()
-        AIR[key]=engine.air_areas(s,250/3.6,springs=stands)
-    return AIR[key]
+        AIR[key]=out
+    return out
 def inspect(self,*,spec=None,joints=None,brief=False):
     """What a mechanic would find: faults, and the measured set-up sheet. `ready` is false when the car cannot roll, steer or run.
     `brief`: only what keeps it from racing, without the sheet."""

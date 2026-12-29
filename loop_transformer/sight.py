@@ -3,10 +3,32 @@
 A screw that is missing, broken or stands off its seat is seen. How tight it is shows only to the hand that turns it. So nobody is told of a loose
 or forgotten screw, neither the owner nor an agent: the car says it on the road. Every answer of the garage goes through here.
 """
-from assembly import PARTS,SCREWS,USERS
+import json,threading
+from functools import lru_cache
+import engine,native
+from assembly import Assembly,PARTS,SCREWS,USERS
 from damage import EXPOSED,kind_of
 SKIN={k for k,(_,how) in EXPOSED.items() if how in ('panel','glass','rim')}-{'floor','diffuser','brake_duct','wheel_arch','gurney'}|{'door','roof','tyre'}      # what faces somebody beside the car
 GAP=.5                                    # mm that a head has to stand off before the eye sees it (estimate)
+class Still(Assembly):
+    """A car as it stood at one moment, for whoever only looks. The garage writes it down (still) and lets others at the car again; what takes time comes after that,
+    from this copy, with the numbers worked out in C++. Every answer is the one that the car itself would have given at that moment."""
+    def ready(self,text):self.twin=native.Parts(text);self.door=threading.Lock();self.told_state=self.found=None;return self
+    def state(self):
+        with self.door:
+            if self.told_state is None:self.told_state=self.twin.ask('state')
+            return self.told_state
+    def inspect(self):
+        with self.door:
+            if self.found is None:
+                n=self.twin.ask('still');oil=n.get('oil');self.gallery=oil and {k:oil[v] for k,v in engine.OIL_OUT.items()}
+                self.found=super().inspect(spec={k:n['spec'][v] for k,v in engine.SPEC.items()},joints=n['joints'])
+            return self.found
+def still(car):
+    """All that the car is at this moment, as a text. Quick, so it may be asked while everybody waits; seen() makes a car of it."""
+    return json.dumps(car.whole())
+@lru_cache(8)
+def seen(text):s=Still.__new__(Still);s.become(json.loads(text));return s.ready(text)
 def screw(i,v):
     """A screw as the eye sees it: [turns, clamp, torque, state] like Assembly.state(), with None for what does not show."""
     s=SCREWS[i]
