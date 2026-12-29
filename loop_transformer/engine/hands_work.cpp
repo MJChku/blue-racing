@@ -1469,6 +1469,14 @@ EXPORT void work_yard(Work* w,const double a[5]){w->yard.push_back({a[0],a[1],a[
 EXPORT void work_order(Work* w,int i,double left){w->loads.push_back({w->clock()+left,i});w->tried=-9;}
 EXPORT int work_store(const Work* w,double* o,int most){o[0]=w->passed;o[1]=w->another;int n=0;for(const auto& l:w->loads){if(n>=most)break;o[2+2*n]=l.i;o[3+2*n]=std::max(0.,l.due-w->clock());n++;}return n;}
 EXPORT void work_twin(Work* w,int i,int of){auto& p=w->parts[i];p.twin=of;p.group=0;p.where=work::away;}
+// Whether part i lies in its place without screws and hands, as one sees and feels it: 0 when it would come down.
+EXPORT int work_rests(const Work* w,int i){if(!w->attached(i))return 1;if(const int b=w->base(i);b>=0&&w->parts[b].where==work::lying)return 1;
+ for(const phys::V lean:{phys::V{0,0,0},phys::V{.5,0,0},phys::V{-.5,0,0},phys::V{0,0,.5},phys::V{0,0,-.5}}){      // neither straight down nor off to a side: an edge that it only touches does not carry it
+  const auto d=w->way(i,phys::unit(phys::V{lean.x,-1,lean.z}),.05);if(d.free>=.045)return 0;
+  for(const auto& t:w->screws)if(d.stop>=0&&t.of==d.stop&&t.onto==i)return 0;}      // what only hangs on the part itself, or links it to the car, carries nothing
+ return 1;}
+// Whether this body can hold fitted part i, with all that sits on it, in its place while it starts the first screw: it lies there by itself, or one hand is enough. o: its weight in kg.
+EXPORT int work_manages(const Work* w,int i,double* o){const double m=w->whole(i).mass;*o=m;return m*9.81<=.55*w->is.heft||work_rests(w,i);}
 EXPORT double work_takes(const Work* w,int i,int on){return w->takes(i,on>0);}
 // How high the lowest point of a fitted part is above the floor when the car stands on it.
 EXPORT double work_low(const Work* w,int i){return w->lowest(i)-w->lift;}

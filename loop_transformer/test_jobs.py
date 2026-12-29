@@ -56,16 +56,17 @@ class Jobs(Case):
             return r
         self.assertTrue(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience()).repair(),said);self.assertTrue(all(car.on.values()));self.assertFalse(car.harm);self.assertTrue(car.inspect()['ready'])
         self.assertEqual(({i:k for i,k in n['off'].items() if k>1},{i:k for i,k in n['on'].items() if k>1},n['down']),({},{},1),said);self.assertIn('All that I saw broken is new',said[-1])
-    def whole(self,car,run,**k):
+    def whole(self,car,run,shut=lambda s:False,**k):
         """A job by the planner that ships with the game, with a van that is always there. Returns whether it went well and what he said."""
         shop=Shop(car);said=[]
         def do(s):
             if s['do']=='order':shop.deliver(s['id'],None,car);return dict(ok=True)
+            if shut(s):self.shut+=1;return dict(ok=False,said='There is no room for it',note='blocked',who=(0,''))
             try:r=shop.perform(s,car);shop.write(car)
             except ValueError as e:return dict(ok=False,said=str(e),note='refused')
             if shop.fell is not None:self.fell.append((shop.part_of(shop.fell),s));shop.fell=None
             return r
-        self.fell=[];return run(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience())),said
+        self.fell=[];self.shut=0;return run(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience())),said
     def test_a_repair_renews_what_is_cracked(self):
         """A whole repair leaves no crack in a part that he is known to renew; what is too heavy for one person stays, and he names it."""
         car=Assembly();easy=('canard_upper.l','mirror.l')
@@ -81,6 +82,26 @@ class Jobs(Case):
         """Somebody orders only the smallest screwed part of the body: while one hand holds it, what it sits on leaves no room for the other one."""
         i=min((i for i in PARTS if PARTS[i]['group'] in('body','aero') and PARTS[i]['fasteners']),key=lambda i:PARTS[i]['mass']);car=Assembly();ok,said=self.whole(car,lambda p:p.change([i],False))
         self.assertTrue(ok,said);self.assertEqual(self.fell,[],said);self.assertTrue(all(car.on.values()));self.assertEqual(car.inspect()['problems'],[],said)
+    def test_the_way_of_that_part_is_found_without_experience(self):
+        """The same job when nobody has told him the order: he finds it himself, and lets nothing fall."""
+        i=min((i for i in PARTS if PARTS[i]['group'] in('body','aero') and PARTS[i]['fasteners']),key=lambda i:PARTS[i]['mass']);car=Assembly()
+        def run(p):p.first.pop(i);return p.change([i],False)
+        ok,said=self.whole(car,run);self.assertTrue(ok,said);self.assertEqual(self.fell,[],said);self.assertTrue(all(car.on.values()));self.assertEqual(car.inspect()['problems'],[],said)
+    def test_a_job_that_cannot_be_done_ends_with_everything_on(self):
+        """A place is shut on purpose. A part that does not come out is screwed tight again; one that does not go in again is the only one that is off; both times he says which part and why."""
+        i='canard_lower.l'
+        for act in ('pull','fit'):
+            car=Assembly();ok,said=self.whole(car,lambda p:p.change([i],False),lambda s:s['do']==act and s['part']==i);self.assertFalse(ok,said);self.assertTrue(0<self.shut<20,self.shut);self.assertEqual(self.fell,[],said)
+            self.assertEqual([n for n in PARTS if not car.on[n]],[i] if act=='fit' else [],said);self.assertTrue(any(PARTS[i]['name'].lower() in t.lower() and 'no room' in t for t in said),said)
+            self.assertEqual([p for p in car.inspect()['problems'] if p.get('part')!=i or act=='pull'],[],said)
+    def test_what_he_cannot_hold_alone_stays_on_the_car(self):
+        """Neither for itself nor to make room for something else does he take off what he could not get on again: no screw of it is loosened, and he names it."""
+        car=Assembly();shop=Shop(car);l=[i for i in PARTS if PARTS[i]['group']=='body' and PARTS[i]['fasteners'] and not shop.manages(i)[0]];self.assertTrue(l);i=l[0];was={f:list(car.screws[f]) for f in PARTS[i]['fasteners']}
+        ok,said=self.whole(car,lambda p:p.change([i],False));self.assertFalse(ok);self.assertTrue(any(PARTS[i]['name'].lower() in t and 'Too heavy' in t for t in (x.lower().replace('too heavy','Too heavy') for x in said)),said)
+        self.assertTrue(all(car.on.values()));self.assertEqual({f:list(car.screws[f]) for f in was},was)
+        car=Assembly();n='rear_window'
+        def run(p):p.first[n]=[i,*p.first.get(n,())];return p.change([n],False)       # a bad habit: he once took it off for this
+        ok,said=self.whole(car,run);self.assertTrue(ok,said);self.assertTrue(all(car.on.values()),said);self.assertEqual({f:list(car.screws[f]) for f in was},was);self.assertEqual(self.fell,[],said);self.assertEqual(car.inspect()['problems'],[],said)
     def test_a_crack_under_the_car_is_found(self):
         """Nothing shows from outside, so a repair has to look under the car, too, before it says that all is new."""
         i=min((i for i in jobs.experience()['renews'] if PARTS[i]['group']=='aero' and PARTS[i]['fasteners']),key=lambda i:jobs.BOOK.box[i][1][1]);car=Assembly();car.harm[i]=dict(kind='cracked',amount=.04);ok,said=self.whole(car,lambda p:p.repair())

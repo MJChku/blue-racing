@@ -428,7 +428,8 @@ class Body(Case):
 TWO="""
 import threading,time,bay
 from assembly import Assembly,PARTS
-car=Assembly();b=bay.Bay(car);s=b.shop;end=time.monotonic()+12;n=[0,0];wrong=[]
+l=[];t=threading.Thread(target=lambda:l.append(bay.Bay(Assembly())));t.start();t.join()      # as the server does: made in a thread of its own, the garage lies elsewhere in the memory
+b=l[0];car=b.car;s=b.shop;end=time.monotonic()+12;n=[0,0];wrong=[]
 def page():
     while time.monotonic()<end:
         with b.lock:
@@ -436,7 +437,7 @@ def page():
             s.step(1/30);b.shoot();s.changed(0)
 def plan():
     while time.monotonic()<end:
-        for i in PARTS:s.effort(i);s.shows(i,car);n[1]+=1
+        for i in PARTS:s.effort(i);s.shows(i,car);s.rests(i);s.manages(i);n[1]+=1
         s.eyes_over(list(PARTS));s.frame();s.lying()
 def safe(f):
     try:f()
@@ -450,6 +451,9 @@ class Together(unittest.TestCase):
     """The page asks for pictures while the mechanic works and plans, each in its own thread."""
     def test_two_threads_in_one_garage(self):
         r=subprocess.run([sys.executable,'-c',TWO],cwd=HERE,capture_output=True,text=True,timeout=300);self.assertEqual((r.returncode,r.stdout.strip()),(0,'fine'),r.stderr[-800:])
+    def test_the_engine_knows_the_types_of_every_question(self):
+        """Without them the address of the garage is cut to 32 bits, and that shows only where it lies high in the memory."""
+        l={n for p in HERE.glob('*.py') for n in re.findall(r'_lib\.(work_\w+)',p.read_text(encoding='utf-8'))};self.assertGreater(len(l),30);self.assertEqual([n for n in sorted(l) if getattr(mechanic._lib,n).argtypes is None],[])
     def test_nobody_asks_the_engine_without_the_lock(self):
         """Also the questions that somebody adds later: each call for a garage that is in use comes from whoever holds its lock."""
         car=Assembly();shop=bay.Bay(car).shop;real=mechanic._lib;bare=set();calls=[0]

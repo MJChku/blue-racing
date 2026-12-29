@@ -23,7 +23,7 @@ _lib=engine._lib
 for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('bent',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
                  ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('body',None,[V,D,D]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),
                  ('changed',I,[V,I,C.POINTER(I),P,I]),('way',I,[V,I,P]),('room',I,[V,I,I,D,P]),('gap',D,[V,I,P]),('metal',D,[V,P,I]),('spot',I,[V,I,P,P]),('twin',None,[V,I,I]),('swapped',I,[V]),
-                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('low',D,[V,I])]:
+                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('manages',I,[V,I,P]),('rests',I,[V,I]),('low',D,[V,I])]:
     _f=getattr(_lib,'work_'+_n);_f.restype,_f.argtypes=_r,_a
 def _p(a):return a.ctypes.data_as(P)
 def row(*x):return np.array([float(v) for v in np.hstack(x)])
@@ -469,6 +469,12 @@ class Shop:
         """What eyes learn of a part from where the mechanic stands: whether it is open to them at all, its damage in a word, its wear, and the screws that are not in or stand off."""
         open_=bool(_lib.work_shows(self.w,AT[i],SEEN));h=car.harm.get(i)       # what stands before it hides its faults
         return open_,sight.hurt(h) if h and h['kind']!='repaired' and h['amount']>=.005 else None,car.worn.get(i,0.),[f for f in PARTS[i]['fasteners'] if car.on[i] and (lambda v,s:v[3]<=0 or v[0]<s['turns'])(sight.screw(f,car.screws[f]),SCREWS[f])]
+    def rests(self,i):
+        """Whether it would stay in its place without a screw and without a hand."""
+        return bool(_lib.work_rests(self.w,AT[i]))
+    def manages(self,i):
+        """Whether one body can hold it in its place until the first screw does, with all that sits on it, and its weight in kg."""
+        ok=_lib.work_manages(self.w,AT[i],_p(self.load));return bool(ok),self.load[0]
     def effort(self,i):
         """About how long it takes to get a part off, in s."""
         return _lib.work_takes(self.w,AT[i],0)
