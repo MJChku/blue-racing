@@ -20,7 +20,7 @@ from parts.handtools import TOOLS,PLACES
 
 D,I,P,V=C.c_double,C.c_int,C.POINTER(C.c_double),C.c_void_p
 _lib=engine._lib
-for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
+for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('bent',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
                  ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),
                  ('changed',I,[V,I,C.POINTER(I),P,I]),('way',I,[V,I,P]),('room',I,[V,I,I,D,P]),('gap',D,[V,I,P]),('metal',D,[V,P,I]),('spot',I,[V,I,P,P]),('twin',None,[V,I,I]),('swapped',I,[V]),
                  ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('low',D,[V,I])]:
@@ -184,6 +184,9 @@ class Shop:
     def touches(self,h):
         """How hand h touches what it holds, in m: the gap of the palm, of thumb and fingers, and how deep a bone is in it. None for an empty hand."""
         o=np.zeros(7);_lib.work_touches(self.w,h,_p(o));return None if o[0]>8.9 and o[1]>8.9 else o.tolist()
+    def bent(self,h):
+        """How far a wrist is bent, rad: up or down, and sideways."""
+        x=np.zeros(2);_lib.work_bent(self.w,h,_p(x));return abs(float(x[0])),abs(float(x[1]))
     def sleeve(self,h):
         """How far the middle of forearm and upper arm is from the car, in m, and which part that is."""
         o=np.zeros(4);_lib.work_sleeve(self.w,h,_p(o));return [(float(o[k]),IDS[int(o[2+k])] if o[2+k]>=0 else None) for k in (0,1)]

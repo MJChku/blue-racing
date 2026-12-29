@@ -451,7 +451,7 @@ class Planner:
                 if new and not self.there(i):self.do(dict(do='take',**self.new_one(i))) and self.lay(i);self.free()       # out of its box: its screws come with it
                 ok=self.start(own[0]);self.free()
                 if ok:break
-                continue
+                own=own[1:]+own[:1];continue                    # not with this one: another one of its screws may be easier to begin with
             got=self.do(dict(do='take',**self.new_one(i)))
             if got and self.do(dict(do='fit',part=i)):break
             why,w=self.note,self.blocker;self.free()
@@ -474,6 +474,7 @@ class Planner:
         else:return False
         if self.lift>.02 and not self.loose(i):self.tools['^'+i]=round(self.lift,1)
         first=True;bad=[];vain=0
+        others=min(2,len(own)-1)
         for f in own+own:
             if not self.out(f) and self.sits(f):continue
             if first:self.drop(0)       # one hand stays on the part until the first screw holds it
@@ -485,6 +486,7 @@ class Planner:
                 if not self.blame and self.elsewhere(h) and self.there(i) and math.dist(at,self.lies_at(h))>.2:continue
                 return False
             self.free()
+            if first and others:others-=1;continue               # another one of its screws may be easier to begin with
             if not self.there(i):
                 if not self.do(dict(do='take',**self.new_one(i)),dict(do='fit',part=i)):return False
                 self.drop(0)

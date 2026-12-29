@@ -116,6 +116,19 @@ class Parts(Case):
         self.assertFalse(car.on[i]);car.act(dict(op='fit',id=i));self.assertEqual({f:list(car.screws[f]) for f in own},before)
 class Work(Case):
     """A wheel comes off, lies on the mat and goes on again: in every moment of it the hands touch what they hold, and the eyes see what the hands do."""
+    def test_the_arm_is_a_real_one(self):
+        """Over a whole wheel, off and on again: the hands move and turn no faster than an arm does it, stay above the floor, and the wrists within their range nearly all the time."""
+        import jobs;shop,car=self.shop,self.car;last={};fast=[];low=[];far=[]
+        def look(f):
+            t=f['time']
+            for h in range(2):
+                a=f['hands'][h]['at']
+                if h in last and t>last[h][0]+1e-9:d=t-last[h][0];turn=2*math.acos(min(1.,abs(sum(p*q for p,q in zip(a[3:7],last[h][1][3:7])))));fast.append((math.dist(a[:3],last[h][1][:3])/d,turn/d,round(t,2)))
+                last[h]=(t,list(a[:7]));low.append((a[1],round(t,2)));b=shop.bent(h);far.append(b[0]>math.radians(75) or b[1]>math.radians(35))
+        def do(s):r=shop.perform(s,car,look);shop.write(car);return r
+        self.assertTrue(jobs.Planner(shop,lambda:car,do,lambda s:None,jobs.experience()).change(['rim.fl'],False))
+        quick=[x for x in fast if x[0]>2.7 or x[1]>math.radians(650)];self.assertLess(len(quick),.01*len(fast),quick[:9]);self.assertLess(max(x[0] for x in fast),4.);self.assertLess(max(x[1] for x in fast),math.radians(1000))
+        self.assertGreater(min(low)[0],-.03,min(low));self.assertLess(sum(far),.10*len(far))
     def test_hands_and_eyes(self):
         shop,car=self.shop,self.car;NUTS=[f'rim.fl.s{k}' for k in (1,3,5,2,4)];holds=[];sight=[];near=[]
         for n in NUTS:car.screws[n][:]=[car.screws[n][0]*.4,0,0,1]

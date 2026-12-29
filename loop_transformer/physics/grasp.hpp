@@ -124,10 +124,14 @@ template<class O,class F> double look(int k,O own,F feel,V middle,std::vector<do
  return across;}
 // The fist. The fingers close as before; then the pad of the thumb looks for a place on the first or second finger, or on the thing if that is in between.
 // `flat`: a hand laid on a surface to turn, wipe or push it, the thumb beside the palm.
-template<class F> Grip close_round(F gap,double most=1,bool flat=false){
+// The thumb looks long for its place. Where that is not worth it, it only closes this far across, or is left out.
+constexpr double THUMB_SEARCHES=9,THUMB_NOT=8;
+template<class F> Grip close_round(F gap,double most=1,bool flat=false,double side=THUMB_SEARCHES){
  static const double fist[3]={1.45,1.70,1.10},lay[3]={.60,.50,.35},thumb[3]={.95,.75,.90},none[3]={0,0,0};Grip g;std::vector<Lane> lanes;
  for(int k=1;k<5;k++){close_one(k,gap,flat?lay:fist,none,most,0,0,g.bend[k]);V p[4];bones(k,g.bend[k],0,0,p);for(int j=0;j<3;j++)lanes.push_back({p[j],p[j+1],fingers()[k].r});}
+ if(side==THUMB_NOT)return g;
  auto near=[&](V q,double need=9){return std::min(gap(q,need),off_lanes(lanes,q));};
+ if(side<THUMB_NOT){static const double open[3]={-.7,-.35,-.15};g.across=side;close_one(0,near,thumb,open,most,side,0,g.bend[0]);return g;}
  auto inside=[&](const double* b,double a){V p[4];bones(0,b,a,0,p);double v=0;for(int j=0;j<3;j++)for(double t:{.35,.7,1.})v+=std::max(0.,fingers()[0].r-.0015-near(p[j]+(p[j+1]-p[j])*t,fingers()[0].r));return v;};
  // The thumb beside the palm, or as far to one side and as far open as it must be to be free; then it closes.
  auto beside=[&]{static const double open[3]={-.7,-.35,-.15};double best=1e9;
