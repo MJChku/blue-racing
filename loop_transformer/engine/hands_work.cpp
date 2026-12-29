@@ -912,9 +912,11 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    soon.push_back(bring_well(t,[to]{Pose p=*to;p.x+=V{0,.10,0};return p;}));soon.push_back(bring(t,[to]{return *to;},1.4));
    if(t.kind==part)soon.push_back([this,t,to](double)->int{const V m=whole(t.i).middle;if(norm(parts[t.i].at.at(m)-to->at(m))<.01)return 1;      // his arms end before it lies: he gets down closer to it
     const auto at=wrists_at(t,*to);Body g=body;if(needs_two(t.i))bulk={{t.i,*to}};const bool ok=stand(at,g,t.i);bulk.clear();if(ok){soon={walk(g,true),bring(t,[to]{return *to;})};return 1;}
+    if(at.size()==2&&whole(t.i).mass*9.81<.2*is.one_hand)for(int h=0;h<2;h++){g=body;if(!stand({{at[h].p,at[h].hand}},g,t.i))continue;const int o=1-at[h].hand;      // light as it is, one hand goes further down with it than two
+     soon={fingers_to(o,open_hand,.14),now([this,o]{hands[o].holds={};return 1;}),reach(o,[this,o]{return back_off(hands[o].x,o,.10);}),walk(g,true),bring(t,[to]{return *to;})};return 1;}
     g=body;const auto low_=floor_map(.20,true,false);double least=strain(g,at);for(double back:{0.,-.12,-.24,.12})for(double by:{0.,.15,-.15})for(double low:{0.,.15,.3,.45,.6})for(double lean:{body.lean,.22,.42})for(double turn_:{0.,.5,-.5,1.,-1.}){Body q=body;q.yaw+=turn_;const V f=ahead(q);q.x+=-f.x*back-f.z*by;q.z+=-f.z*back+f.x*by;q.high=std::max(is.crouch,body.high-low);q.lean=lean;if(low_[cell(q.x,q.z)]==2&&low_[cell(body.x,body.z)]!=2)continue;const double v=std::max(strain(q,at),is.reach-.03)+4*std::max(0.,in_himself(t.i,*to,q))+.02*low+.02*std::hypot(back,by)+.02*std::abs(turn_);if(v<least-1e-6){least=v;g=q;}}
     soon={slide(g),bring(t,[to]{return *to;})};return 1;});
-   for(int h=0;h<2;h++)if(hands[h].holds==t){soon.push_back(fingers_to(h,open_hand,.16));soon.push_back(now([this,h,t]{hands[h].holds={};if(!gripped(t)){
+   for(int h=0;h<2;h++)if(hands[h].holds==t){soon.push_back(fingers_to(h,open_hand,.16));soon.push_back(now([this,h,t]{if(!(hands[h].holds==t))return 1;hands[h].holds={};if(!gripped(t)){
      if(t.kind==part){auto& p=parts[t.i];p.where=lying;p.falls=true;p.quiet=0;p.v=p.w={};}
      if(t.kind==tool){auto& k=tools[t.i];k.at=k.home;k.carried=k.falls=false;k.version=touch();}
      if(t.kind==screw){screws[t.i].where=TRAY;screws[t.i].version=touch();}}say(done,t);return 1;}));}

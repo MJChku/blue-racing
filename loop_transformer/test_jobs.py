@@ -77,6 +77,14 @@ class Jobs(Case):
         big=max((i for i in PARTS if PARTS[i]['group']=='body' and PARTS[i]['fasteners'] and i in jobs.experience()['renews']),key=lambda i:PARTS[i]['mass']);thin=min((f for f in SCREWS if PARTS[SCREWS[f]['part']]['group'] in('body','aero')),key=lambda f:SCREWS[f]['torque'])
         car=Assembly();ok,said=self.whole(car,lambda p:p.change([big,SCREWS[thin]['part']],False));self.assertTrue(ok,said);self.assertEqual(self.fell,[],said)
         self.assertEqual([p['text'] for p in car.inspect()['problems'] if 'torque' in p['text']],[],said)
+    def test_a_part_without_room_for_both_hands_comes_off_with_what_carries_it(self):
+        """Somebody orders only the smallest screwed part of the body: while one hand holds it, what it sits on leaves no room for the other one."""
+        i=min((i for i in PARTS if PARTS[i]['group'] in('body','aero') and PARTS[i]['fasteners']),key=lambda i:PARTS[i]['mass']);car=Assembly();ok,said=self.whole(car,lambda p:p.change([i],False))
+        self.assertTrue(ok,said);self.assertEqual(self.fell,[],said);self.assertTrue(all(car.on.values()));self.assertEqual(car.inspect()['problems'],[],said)
+    def test_a_crack_under_the_car_is_found(self):
+        """Nothing shows from outside, so a repair has to look under the car, too, before it says that all is new."""
+        i=min((i for i in jobs.experience()['renews'] if PARTS[i]['group']=='aero' and PARTS[i]['fasteners']),key=lambda i:jobs.BOOK.box[i][1][1]);car=Assembly();car.harm[i]=dict(kind='cracked',amount=.04);ok,said=self.whole(car,lambda p:p.repair())
+        self.assertTrue(ok,said);self.assertEqual(car.inspect()['problems'],[],said)
     def test_what_was_broken_loose_is_tight_again(self):
         """The wheel nuts are broken loose before the car goes up. Also when the wheel then stays on, they get their torque at the end."""
         car=Assembly();ok,said=self.whole(car,lambda p:p.change(['canard_lower.l'],False));self.assertTrue(ok,said)

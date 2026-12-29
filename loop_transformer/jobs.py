@@ -63,7 +63,7 @@ def unit(i):
 class Planner:
     def __init__(self,shop,car,do,say,known=None):
         self.shop,self.car_,self.step,self.say=shop,car,do,say;k=known or {};self.first={i:list(dict.fromkeys(u for u in map(unit,v) if u!=i)) for i,v in k.get('first',{}).items()};self.tools=dict(k.get('tools',{}))
-        self.said='';self.note='';self.who=(0,'');self.gone=[];self.todo=[];self.late=[];self.short=[];self.last={};self.blame={};self.weak=0.;self.cracked=set();self.moved={};self.used=set();self.sure=set();self.slack=0;self.why={};self.stopped=[];self.whole=False;self.seen_ever=set();self.hangs=set()
+        self.said='';self.note='';self.who=(0,'');self.gone=[];self.todo=[];self.late=[];self.short=[];self.last={};self.blame={};self.weak=0.;self.cracked=set();self.moved={};self.used=set();self.sure=set();self.begun=set();self.slack=0;self.why={};self.stopped=[];self.whole=False;self.seen_ever=set();self.hangs=set()
         self.offs={};self.moves=self.stirred=0;self.pains={};self.full={};self.lain=set();self.eased=[];self.renews=set(k.get('renews',()));self.fitting=False;self.asked=set();self.vain={};self.tried_on=set();self.trouble='';self.waited=0.;self.shifted=set();self.let=set()
     @property
     def car(self):return self.car_()
@@ -208,7 +208,7 @@ class Planner:
         return False
     def start(self,f):
         """A screw from the bag into its hole until it sits: with the fingers, or in the socket of a tool where they find no room."""
-        i=SCREWS[f]['part'];l=[t for t in fitting(f) if not t[0].startswith('torque') and t[0]!='impact_gun']
+        self.begun.add(f);self.sure.discard(f);i=SCREWS[f]['part'];l=[t for t in fitting(f) if not t[0].startswith('torque') and t[0]!='impact_gun']
         if '+'+f not in self.tools:
             for _ in range(6):
                 if not self.do(*([] if self.holds(SCREW) else [dict(do='take',what=f,hand='right')]),dict(do='on',screw=f)):break
@@ -240,11 +240,11 @@ class Planner:
         """A little further each time, and he stops below M: an arm has no scale, but it feels where the pull becomes the next harder one, and how fast it grows."""
         at=0;l=[]                                                      # turned so far; where the pull changed, and how hard it is there
         while at<2.4:
-            step=min(.02,max(.004,at))                                  # a stiff joint goes from nothing to all in a few degrees
+            step=min(.02,max(.001,at))                                  # a stiff joint goes from nothing to all in a few degrees, and one that was tight already must not get much more
             if l:
                 if len(l)>1:grow=(l[-1][1]-l[0][1])/(l[-1][0]-l[0][0]);step=min(step,(.95*M-l[-1][1])/grow-(at-l[-1][0]))
-                else:step=.004 if l[0][1]*1.2<M else 0                  # how fast it grows shows only at the next one
-                if step<.002:return True
+                else:step=max(.001,min(.004,at)) if l[0][1]*1.2<M else 0                  # how fast it grows shows only at the next one
+                if step<.001:return True
             if not self.do(dict(do='turn',turns=round(step,4))):return False
             at+=step;m=re.findall(r'(\d+(?:\.\d+)?) N·m',self.said)
             if m:
@@ -523,6 +523,7 @@ class Planner:
         done=[f for f in own if f not in bad and f not in self.late]
         if len(done)>2:self.round(done)
         self.free();self.slack=len(bad)
+        self.again=[*self.again,*bad]
         if bad:self.say(f"Not tight at the {name(i)}: {len(bad)} of {len(own+its)} screws. I do not get there with a tool.")
         return self.there(i) and not any(self.out(f) for f in own)
     def round(self,l):
@@ -563,7 +564,7 @@ class Planner:
                 while f in bad and self.reach():
                     if self.tighten(f):bad.remove(f)
                     self.free()
-            if f in bad:self.say(f"I do not get the {SCREWS[f]['name'].lower()} of the {name(SCREWS[f]['part'])} tight. {self.said}")
+            if f in bad:self.again=[*self.again,f];self.say(f"I do not get the {SCREWS[f]['name'].lower()} of the {name(SCREWS[f]['part'])} tight. {self.said}")
             self.rest()
         if self.lift>.02:self.round([f for f in l if not self.out(f) and f not in bad]);self.free();return self.height(0)
         if len(l)>2:self.round([f for f in l if not self.out(f)])
@@ -645,21 +646,30 @@ class Planner:
     def repair(self):
         """The whole car after a crash: look, then corner by corner, then the rest, and at the end what is still not right, and why."""
         t0=self.clock();self.waited=0.;self.whole=self.cracks=True;bad=self.look()
-        if not self.left_over() and not bad and all(self.car.on.values()):self.say('Nothing is off the car, and I see nothing broken.');self.whole=False;return True
+        if not self.left_over() and not bad and all(self.car.on.values()):
+            if self.height(HEIGHTS[0]):under=self.under();bad=self.broken(under,[under])      # from outside nothing shows: once under the car
+            if not bad:self.height(0);self.say('Nothing is off the car, and I see nothing broken.');self.whole=False;return True
         corners=sorted({unit(i) for i in PARTS if unit(i)!=i})
         near=[i for at in corners for i in self.region(at)];self.free();bad=self.broken([i for i in PARTS if kind(i) in SKIN or i in near or i in self.seen]);lost=[i for i in BOOK.order if not self.car.on[i]];hurt=[at for at in corners if any(i in bad or i in lost for i in self.region(at))]
         turn=lambda i:min((math.dist(BOOK.box[i][1],BOOK.box[at][1]),k) for k,at in enumerate(corners))[1]
         self.places=[self.region(at) for at in hurt]
-        self.shaken=[i for at in hurt for i in self.region(at) if PARTS[i]['group'] in ('front','rear') and 'wheel' not in PARTS[i]['body']]
+        self.unsure=[];self.again=[];self.shaken=[i for at in hurt for i in self.region(at) if PARTS[i]['group'] in ('front','rear') and 'wheel' not in PARTS[i]['body']]
         if hurt:self.ground([i for i in corners if self.car.on[i]])     # which wheels have to come off shows only later, and the car goes up once
+        for i in lost:                                             # what lies about goes on again, but not cracked when he can get a new one
+            if not self.missing(i) and i not in bad and self.do(dict(do='look',at=i)):
+                self.seen_ever.add(i);self.seen[i]=self.shop.shows(i,self.car)[1]
+                if self.seen[i] and i in self.renews:bad.append(i);self.say(f'The {name(i)} lies here, and it is damaged: {self.seen[i]}.')
+        if not any(self.stands(i) or self.deep(i) for i in bad if self.there(i)) and self.height(HEIGHTS[0]):under=self.under();bad+=[i for i in self.broken(under,[under]) if i not in bad]      # none of this brings him under the car, so he looks there now
         self.change(sorted(bad,key=turn),True,[i for at in hurt for i in self.region(at)],lost)      # everything in one go: one order, once up, once down
         off=[i for i in BOOK.order if not self.car.on[i]]
         if any(i not in self.why for i in off):self.gone_all=[];self.gone=list(reversed(off));self.order([i for i in off if self.missing(i)]);self.fetch(off);self.back();self.down()
         if self.left_over():self.gone=[];self.back();self.down()      # a job broken off earlier: these belong to parts that are on again only now
+        self.once_more()
         nuts=[f for at in corners for f in PARTS[at]['fasteners'] if SCREWS[f]['onto']!=at and not self.out(f)]
         if nuts and self.height(0):self.say('At last the torque wrench goes once round all four wheels.');self.round(nuts);self.free()
         off=[i for i in BOOK.order if not self.car.on[i]];still=[i for i in self.car.harm if self.car.on[i] and (self.car.harm[i]['kind'] in RUINED and not self.slight(i) or i in self.keep) and i in self.seen_ever]
         reason=lambda i:name(i)+(f' ({self.why[i]})' if self.why.get(i) else '')
+        if unsure:=[f for f in self.unsure if not self.out(f)]:self.say(f"My tools do not get to every screw of these, so I do not know how tight they are: {', '.join(dict.fromkeys(name(SCREWS[f]['part']) for f in unsure))}.")
         if off:self.say(f"Still off the car: {', '.join(map(reason,off))}.")
         gaps=self.gaps(True)
         if still:self.say(f"Still broken: {', '.join(map(reason,still))}.")
@@ -776,14 +786,22 @@ class Planner:
             i=next((i for i in left if not any(n in left for n in PARTS[i]['needs']) and not any(i in self.first.get(u,()) for u in left if u!=i)),None) or next((i for i in left if not any(n in left for n in PARTS[i]['needs'])),left[0])
             left.remove(i);out.append(i)
         return out
-    shaken=()
+    shaken=();again=();unsure=()                                      # around a blow; and the screws there that no tool got to
+    def once_more(self):
+        """Before he says that he is through: every screw that he had in his hands and that did not get its torque."""
+        l=[f for f in dict.fromkeys([*self.again,*(f for f in SCREWS if f in self.begun and f not in self.sure)]) if self.car.on[SCREWS[f]['part']] and not self.out(f)];self.again=[]
+        if not l:return
+        self.free();self.say('Some of the screws did not get their torque. Now everything else is on, and I try them once more.')
+        for h in (HEIGHTS[0],HEIGHTS[1],0.):                 # the lift stands at another height each time
+            if l and self.height(h):l=[f for f in l if not self.tighten(f) and (self.free() or True)];self.free()
+        self.unsure=[*self.unsure,*l];self.height(0)
     def check(self):
         """Around a wheel that took a blow the torque wrench goes to every screw that was not in his hands."""
-        l=[f for i in self.shaken if self.car.on[i] for f in PARTS[i]['fasteners'] if not self.out(f) and f not in self.sure and self.tools.get('='+f,'feel')!='feel']      # those that he knows how to get at
+        l=[f for i in self.shaken if self.car.on[i] for f in PARTS[i]['fasteners'] if not self.out(f) and f not in self.sure]
         if l:self.say('The blow went through this corner. I check the screws that I had no reason to touch.')
         for f in l:
             self.blame={}
-            if not self.tighten(f):self.free()
+            if not self.tighten(f):self.unsure=[*self.unsure,f];self.free()
             self.rest()
         self.free();self.shaken=()
     def back(self):
