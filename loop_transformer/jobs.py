@@ -140,7 +140,7 @@ class Planner:
         while self.loose(i):i=self.shop.known[i]
         return i
     keep=()                                                  # old parts that stay because something does not come off them
-    def new_one(self,i):return dict(what=i,new=True) if i not in self.keep and any(b['part']==i and b['new'] and k not in self.shop.van for k,b in self.shop.boxes.items()) else dict(what=i)
+    def new_one(self,i):return dict(what=i,new=True) if i not in self.keep and any(b['part']==i and b['new'] and k not in list(self.shop.van) for k,b in list(self.shop.boxes.items())) else dict(what=i)
     # ---------- the lift ----------
     @property
     def lift(self):return self.shop.frame()['lift']
@@ -630,7 +630,7 @@ class Planner:
         h=self.car.harm.get(n,{});return h.get('kind')=='bent' and h['amount']<.03
     def left(self):
         """What he saw and did not change is said."""
-        l=[i for i in self.car.harm if self.car.on[i] and i in self.seen_ever and (self.car.harm[i]['kind']=='cracked' or self.slight(i)) and i not in self.keep]
+        l=[i for i in list(self.car.harm) if self.car.on[i] and i in self.seen_ever and (self.car.harm[i]['kind']=='cracked' or self.slight(i)) and i not in self.keep]
         if l:self.say(f"A little damaged, but it holds, and I left it: {', '.join(map(name,l))}.")
         return l
     def mend(self,at):
@@ -667,7 +667,7 @@ class Planner:
         self.once_more()
         nuts=[f for at in corners for f in PARTS[at]['fasteners'] if SCREWS[f]['onto']!=at and not self.out(f)]
         if nuts and self.height(0):self.say('At last the torque wrench goes once round all four wheels.');self.round(nuts);self.free()
-        off=[i for i in BOOK.order if not self.car.on[i]];still=[i for i in self.car.harm if self.car.on[i] and (self.car.harm[i]['kind'] in RUINED and not self.slight(i) or i in self.keep) and i in self.seen_ever]
+        off=[i for i in BOOK.order if not self.car.on[i]];still=[i for i in list(self.car.harm) if self.car.on[i] and (self.car.harm[i]['kind'] in RUINED and not self.slight(i) or i in self.keep) and i in self.seen_ever]
         reason=lambda i:name(i)+(f' ({self.why[i]})' if self.why.get(i) else '')
         if unsure:=[f for f in self.unsure if not self.out(f)]:self.say(f"My tools do not get to every screw of these, so I do not know how tight they are: {', '.join(dict.fromkeys(name(SCREWS[f]['part']) for f in unsure))}.")
         if off:self.say(f"Still off the car: {', '.join(map(reason,off))}.")
@@ -750,16 +750,16 @@ class Planner:
     def tidy(self,parts):
         """What was exchanged does not stay on the mat where one works."""
         for i in parts:
-            if any(b['part']==i and not b['new'] for b in self.shop.boxes.values()):
+            if any(b['part']==i and not b['new'] for b in list(self.shop.boxes.values())):
                 self.free();self.do(dict(do='take',what=i,new='old')) and self.lay(i,('bench','back'))
         self.free()
     def clock(self):return self.shop.passed+self.shop.frame()['time']
     def order(self,parts):
-        here=[b['part'] for b in self.shop.boxes.values() if b['new']];l=[i for i in parts if i not in here]
+        here=[b['part'] for b in list(self.shop.boxes.values()) if b['new']];l=[i for i in parts if i not in here]
         for i in l:self.step(dict(do='order',id=i))
         if l:self.say(f"I have ordered the new parts: {', '.join(name(i) for i in l)}. The van brings them.")
     def fetch(self,parts):
-        if self.shop.van and any(self.shop.boxes[k]['part'] in parts for k in self.shop.van if k>=0):
+        if self.shop.van and any(self.shop.boxes[k]['part'] in parts for k in list(self.shop.van) if k>=0):
             self.free();self.say('Now I wait for the van.');t=self.clock()
             for _ in range(20):
                 if not self.do(dict(do='wait',**{'for':'delivery'})) or not self.shop.van:break

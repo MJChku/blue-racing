@@ -1,7 +1,7 @@
 """The mechanic's hands in the solver (engine/hands_work.cpp, physics/grasp.hpp): one general law for all screws and parts, in real time, and answers that say only what hands and eyes notice."""
-import math,re,unittest
+import math,re,subprocess,sys,unittest
 from pathlib import Path
-import bay,mechanic
+import bay,jobs,mechanic
 from assembly import Assembly,PARTS,SCREWS,USERS
 from mechanic import IDS,PART,SCREW,TOOL
 from workshop import UNDO,WRENCH
@@ -425,4 +425,54 @@ class Body(Case):
         for f in PARTS['rear_window']['fasteners']:self.car.screws[f][:]=[0,0,0,1]
         self.shop.sync(self.car);self.do(dict(do='take',what='rear_window'),dict(do='pull',part='rear_window'))
         self.assertEqual([k for k,_ in self.shop.holding()],[PART,PART])
+TWO="""
+import threading,time,bay
+from assembly import Assembly,PARTS
+car=Assembly();b=bay.Bay(car);s=b.shop;end=time.monotonic()+12;n=[0,0];wrong=[]
+def page():
+    while time.monotonic()<end:
+        with b.lock:
+            if not s.busy:s.begin([dict(do='take',what='control'),dict(do='lift',height=.8 if n[0]%2 else .1),dict(do='drop'),dict(do='look',at='rear_clam')][n[0]%4],car);n[0]+=1
+            s.step(1/30);b.shoot();s.changed(0)
+def plan():
+    while time.monotonic()<end:
+        for i in PARTS:s.effort(i);s.shows(i,car);n[1]+=1
+        s.eyes_over(list(PARTS));s.frame();s.lying()
+def safe(f):
+    try:f()
+    except Exception as e:wrong.append(repr(e))
+l=[threading.Thread(target=safe,args=(f,)) for f in (page,plan)]
+for t in l:t.start()
+for t in l:t.join()
+print('fine' if min(n)>3 and not wrong else (n,wrong))
+"""
+class Together(unittest.TestCase):
+    """The page asks for pictures while the mechanic works and plans, each in its own thread."""
+    def test_two_threads_in_one_garage(self):
+        r=subprocess.run([sys.executable,'-c',TWO],cwd=HERE,capture_output=True,text=True,timeout=300);self.assertEqual((r.returncode,r.stdout.strip()),(0,'fine'),r.stderr[-800:])
+    def test_nobody_asks_the_engine_without_the_lock(self):
+        """Also the questions that somebody adds later: each call for a garage that is in use comes from whoever holds its lock."""
+        car=Assembly();shop=bay.Bay(car).shop;real=mechanic._lib;bare=set();calls=[0]
+        class Watch:
+            def __getattr__(self,n):
+                f=getattr(real,n)
+                if not n.startswith('work_') or n=='work_free':return f
+                def call(*a):
+                    calls[0]+=1
+                    if a and a[0] is shop.w and not shop.lock._is_owned():bare.add(n)
+                    return f(*a)
+                return call
+        def do(s):
+            if s['do']=='order':shop.deliver(s['id'],None,car);return dict(ok=True)
+            r=shop.perform(s,car);shop.write(car);return r
+        mechanic._lib=Watch()
+        try:
+            p=jobs.Planner(shop,lambda:car,do,lambda t:None,jobs.experience());p.look();p.change(['mirror.l'],False);w=('works','sync','lay','perform','begin','do','size_of','on')
+            for n,f in vars(mechanic.Shop).items():      # and each question that needs nothing or only a part
+                if n.startswith('_') or n in w or not callable(f):continue
+                for a in ((),('mirror.l',),(0,),('mirror.l',car)):
+                    try:getattr(shop,n)(*a);break
+                    except Exception:pass
+        finally:mechanic._lib=real
+        self.assertGreater(calls[0],1000);self.assertEqual(bare,set())
 if __name__=='__main__':unittest.main()

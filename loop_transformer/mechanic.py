@@ -5,7 +5,7 @@ hands have done into the car (assembly.py), and says what hands and eyes notice.
 screw turns are laws of the solver.
 """
 import ctypes as C, json, math, re, threading, time
-from functools import lru_cache
+from functools import lru_cache,wraps
 from pathlib import Path
 import numpy as np
 import engine, sight
@@ -97,10 +97,17 @@ def delivery(i):
     """How long the store takes for a part, or for 'car', in s of the clock of the bay. The times are estimates, see parts/store.json."""
     k=i.split('.')[0];return 60.*STORE['minutes'].get(k,STORE['groups'].get(PARTS[i]['group'],STORE['other']) if i in PARTS else STORE['other'])
 
+def alone(f):
+    """One caller at a time in a garage: its engine keeps lists that also a question changes, and the page asks while the mechanic works."""
+    @wraps(f)
+    def locked(self,*a,**k):
+        with self.lock:return f(self,*a,**k)
+    return locked
+
 class Shop:
     """One garage: the car on the lift, the room, and one mechanic."""
     def __init__(self,car,kept=None):
-        ready();self.trying,self.no_room=None,set();d=drawings();self.w=_lib.work_new(_p(row(*[PARTS['hub.'+c]['pos'] for c in CORNERS])));self.owner_of={}
+        self.lock=threading.RLock();ready();self.trying,self.no_room=None,set();d=drawings();self.w=_lib.work_new(_p(row(*[PARTS['hub.'+c]['pos'] for c in CORNERS])));self.owner_of={}
         for b in PLACES['room']:_lib.work_box(self.w,_p(row(b)))
         for n in ('box','mat','mat2','floor','back','scrap'):_lib.work_yard(self.w,_p(row(PLACES[n])))
         for i in IDS:r,f,c=d[i];_lib.work_part(self.w,_p(r),_p(f),len(f),_p(c),len(c))
@@ -496,6 +503,10 @@ class Shop:
         deep=LINING.get(i.split('.')[0])
         if deep:return f"{deep[0]} {deep[1]*(1-worn)*1000:.1f} mm, new {deep[1]*1000:.0f} mm"
         _,f,c=drawings()[i];s=np.sort(solid_size(i))[::-1]*1000;return 'About '+' x '.join(f'{x:.0f}' for x in s)+' mm'
+for _n,_f in list(vars(Shop).items()):           # every way in; `perform` is a list of them and lets others in between
+    if isinstance(_f,property):setattr(Shop,_n,property(alone(_f.fget)))
+    elif callable(_f) and not isinstance(_f,staticmethod) and _n not in ('__init__','__del__','perform'):setattr(Shop,_n,alone(_f))
+
 @lru_cache(None)
 def solid_size(i):
     _,f,c=drawings()[i]

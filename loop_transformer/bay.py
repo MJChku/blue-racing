@@ -22,7 +22,7 @@ class Halt(Exception):pass
 
 class Bay:
     def __init__(self,car,kept=None):
-        self.lock=threading.RLock();self.shop=Shop(car,kept);self.car=car
+        self.shop=Shop(car,kept);self.lock=self.shop.lock;self.car=car      # one lock for both, so nobody waits for the other the wrong way round
         self.film=deque(maxlen=600);self.number=0;self.mark=self.shop.changed(0)[0];self.shot=0.
         self.seen=-1e9;self.speed=1.;self.at=time.monotonic();self.saved=time.monotonic();self.dirty=False;self.begun=False;self.paused=False;self.agent_at=-1e9;self.stage='';self.real=None;self.went=None;self.asking=set();self.old=None
         self.work=None;self.bell=threading.Condition(self.lock);self.last=None;self.end=None;self.told=None;self.results=[];self.told_up_to=0;self.counted=self.shop.frame()['time'];self.waited=self.shop.passed
