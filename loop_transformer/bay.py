@@ -17,12 +17,15 @@ LONGEST=80                                # steps in one list
 HOLD=45.                                  # s that one request of an agent waits for its steps
 SPEEDS=(1.,2.,4.,8.,16.,32.,64.,128.)     # how fast the work goes at most; Bay.real is what the computer keeps up with
 THINKS=12.                                # s after its last step that an agent counts as at work: it thinks about the next
+TWO=False                                 # the second mechanic: on as soon as race/mechanic.js draws him. Until then one person works alone, or things would lift themselves on the screen
+PEOPLE=(1.82,80.),(1.68,58.)              # m and kg of who leads and of who helps
 HALT='The owner told you to stop'
 class Halt(Exception):pass
 
 class Bay:
     def __init__(self,car,kept=None):
         self.shop=Shop(car,kept);self.lock=self.shop.lock;self.car=car      # one lock for both, so nobody waits for the other the wrong way round
+        if TWO:self.shop.works(*PEOPLE[0]);self.shop.helper(*PEOPLE[1])
         self.film=deque(maxlen=600);self.number=0;self.mark=self.shop.changed(0)[0];self.shot=0.
         self.seen=-1e9;self.speed=1.;self.at=time.monotonic();self.saved=time.monotonic();self.dirty=False;self.begun=False;self.paused=False;self.agent_at=-1e9;self.stage='';self.real=None;self.went=None;self.asking=set();self.old=None
         self.work=None;self.bell=threading.Condition(self.lock);self.last=None;self.end=None;self.told=None;self.results=[];self.told_up_to=0;self.counted=self.shop.frame()['time'];self.waited=self.shop.passed
@@ -80,7 +83,7 @@ def told(shop,f,tell):
         try:said='. '.join(x for x in (said,tell(f)) if x)
         except ValueError as e:said,note=str(e),'blocked'
     return said,note
-def line(shop):return [round(x,4) for x in shop.line[:73]+shop.line[75:87]+shop.line[89:96]]
+def line(shop):return [round(x,4) for x in shop.line[:73]+shop.line[75:87]+shop.line[89:96]+shop.second()]      # whoever helps comes after it
 def shown(rows):
     """Rows for the page, with nothing that eyes do not see: how tight a screw is stays between the screw and the hand."""
     out=[]

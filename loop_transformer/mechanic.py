@@ -21,9 +21,9 @@ from parts.handtools import TOOLS,PLACES
 D,I,P,V=C.c_double,C.c_int,C.POINTER(C.c_double),C.c_void_p
 _lib=engine._lib
 for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('bent',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
-                 ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('body',None,[V,D,D]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),
+                 ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('body',None,[V,D,D]),('second',None,[V,D,D,D,D,D]),('lifts',D,[V]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),('read_second',I,[V,P]),
                  ('changed',I,[V,I,C.POINTER(I),P,I]),('way',I,[V,I,P]),('room',I,[V,I,I,D,P]),('gap',D,[V,I,P]),('metal',D,[V,P,I]),('spot',I,[V,I,P,P]),('twin',None,[V,I,I]),('swapped',I,[V]),
-                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('manages',I,[V,I,P]),('rests',I,[V,I]),('low',D,[V,I])]:
+                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('manages',I,[V,I,P]),('rests',I,[V,I]),('low',D,[V,I]),('dragged',I,[V]),('broad',I,[V,I])]:
     _f=getattr(_lib,'work_'+_n);_f.restype,_f.argtypes=_r,_a
 def _p(a):return a.ctypes.data_as(P)
 def row(*x):return np.array([float(v) for v in np.hstack(x)])
@@ -167,12 +167,30 @@ class Shop:
     def works(self,tall,kilos=None):
         """How tall (m) and heavy (kg) the mechanic is: arms, shoulders and legs go with the height, strength with the weight."""
         _lib.work_body(self.w,tall,kilos or 24.5*tall*tall)
+    def lifts(self):
+        """How many kg he lifts off the floor, with the helper when there is one."""
+        return _lib.work_lifts(self.w)
+    def dragged(self):
+        """Whether the last screw turned hard before its head was down."""
+        return _lib.work_dragged(self.w)>0
+    def broad(self,i):
+        """Whether it takes two to lay it down without letting it fall."""
+        return _lib.work_broad(self.w,AT[i])>0
+    two=False                                                # whether somebody helps
+    def helper(self,tall,kilos=None,at=(-2.6,3.4,2.4)):
+        """Somebody who stands by at x, z, yaw and helps with what is too heavy for one."""
+        _lib.work_second(self.w,tall,kilos or 24.5*tall*tall,*at);self.two=True
+    def him(self):
+        b=self.second();return dict(body=b[:6],tall=b[7],hands=[dict(at=b[13+26*h:20+26*h],kind=int(b[37+26*h]),i=int(b[38+26*h])) for h in range(2)]) if b else None
     def frame(self):
         """The pose as race/pose.js has it."""
         n=_lib.work_read(self.w,_p(self.buf));b=self.buf[:n].tolist();hands=[];self.line=b
         if b[73] and b[73]>(self.landed or (0,0))[1]:self.landed=(int(b[74]),b[73]);self.fell=self.landed[0] if b[73]>1.6 else self.fell
         for h in range(2):x=b[11+26*h:37+26*h];hands.append(dict(at=x[:7],bend=x[7:24],kind=int(x[24]),i=int(x[25])))
         j=b[63:];return dict(body=b[:6],tall=b[95],lift=b[6],spin=b[7:11],hands=hands,job=dict(on=j[0]>0,tool=int(j[1]),screw=int(j[2]),torque=j[3],angle=j[4],went=b[87],easy=b[88]),note=NOTES[int(j[5])],who=[int(j[6]),int(j[7])],value=j[8],time=j[9])
+    def second(self):
+        """The one who helps, in numbers as work_read_second has them; empty when there is nobody."""
+        return self.buf[:_lib.work_read_second(self.w,_p(self.buf))].tolist() if self.two else []
     def step(self,dt):
         _lib.work_step(self.w,dt)
         if self.van:self.store()
@@ -315,6 +333,9 @@ class Shop:
         if c in CORNERS:return PART,AT[next((i+c for i in ('rim.','hub.') if self.known.get(i+c)),'upright.'+c)]
         raise ValueError(f'There is nothing here called {str(what)[:60]}')
     def holding(self,f=None):return [(h['kind'],h['i']) for h in (f or self.frame())['hands']]
+    def his(self):
+        """The same of the helper, who may be the only one that has it."""
+        return [(h['kind'],h['i']) for h in self.him()['hands'] if h['kind']] if self.two else []
     @staticmethod
     def size_of(k,s):
         """The number of a socket or bit for the solver, when the tool has it and this extension. A size alone is a socket if there is one; 'hex 8', 'T30' and 'PH2' are bits."""
@@ -356,7 +377,7 @@ class Shop:
             if t[0]==SCREW:self.do('fetch',n,SCREW,t[1],1 if s.get('new') else 0)
             else:
                 size=self.size_of(t[1],s) if t[0]==TOOL else None
-                self.do('take',n,*t,1 if wish in ('left','right') else 0,t[0]==PART and self.boxes.get(t[1],{}).get('new',0))
+                self.do('take',n,*t,1 if wish in ('left','right') else 0,t[0]==PART and self.boxes.get(t[1],{}).get('new',0),bool(s.get('over')))
                 if size is not None:self.do('socket',n,0,-1,size,float(s.get('extension') or 0)/1000)
         elif do=='socket':
             n=self.hand_of((TOOL,),wish)
@@ -376,10 +397,10 @@ class Shop:
             if s.get('turns') is not None and x>0:return pulled
         elif do=='pull':
             t=self.thing(s.get('part'));d=s.get('direction') or (0,0,0);self.do('pull',0,*t,*map(float,d))
-        elif do=='fit':t=self.thing(s.get('part'));t=next((x for x in h if x[0]==PART and self.part_of(x[1])==s['part']),t);self.do('fit',0,*t)
+        elif do=='fit':t=self.thing(s.get('part'));t=next((x for x in [*h,*self.his()] if x[0]==PART and self.part_of(x[1])==s['part']),t);self.do('fit',0,*t)
         elif do=='put':
             w=s.get('what');to=s.get('where')
-            held=[x for x in h if x[0]];t=held[0] if w is None and held else self.thing(w) if w else (0,-1);t=next((x for x in held if x[0]==t[0]==PART and self.part_of(x[1])==self.part_of(t[1])),t)
+            held=[x for x in h if x[0]];t=held[0] if w is None and held else self.thing(w) if w else (0,-1);t=next((x for x in [*held,*self.his()] if x[0]==t[0]==PART and self.part_of(x[1])==self.part_of(t[1])),t)
             carries=next((n for n,x in enumerate(h) if x[0]==TOOL),None)
             if t[0]==CONTROL:
                 if t not in h:raise ValueError('The switch of the lift is not in my hand')
@@ -393,7 +414,7 @@ class Shop:
                 if isinstance(to,(list,tuple)) and len(to)==2:         # beside a point, on whatever surface is there
                     x,z=map(float,to);p=next(((max(a,x-.5),max(b,z-.5),min(c,x+.5),min(d,z+.5),y) for a,b,c,d,y in (PLACES[n] for n in ('cart','bench','mat','mat2')) if a<=x<=c and b<=z<=d),(x-.5,z-.5,x+.5,z+.5,0))
                 if not p or to=='room':raise ValueError('Put it on mat, mat2, floor, cart or bench, or a screw into the bag or tray')
-                self.do('put',0,*t,p[0],0,p[1],p[2],0,p[3],p[4])
+                self.do('put',0,*t,p[0],0,p[1],p[2],0,p[3],p[4],bool(s.get('over'))+2*bool(s.get('together')))      # together: only where both can lay it down
         elif do=='drop':self.do('release',{'right':0,'left':1}.get(wish,2))
         elif do=='off':
             f=self.frame()['job'];x=f['screw'];feel=f['on'] and f['tool']>=0 and not TOOLS[f['tool']]['reads'] and f['went']/math.tau>AT_ONCE and car.screws[SCREW_IDS[x]][1]>0;self.do('off')

@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include "../physics/grasp.hpp"
 #include "shop.hpp"
+#include "pair.hpp"
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmisleading-indentation"
 namespace work {
@@ -72,7 +73,8 @@ inline std::atomic<std::uint64_t> moves{1};
 template<class T> struct Kept {T v{};std::uint64_t mark=0;Kept()=default;Kept(const T& x):v(x){}Kept(const Kept&)=default;Kept& operator=(const Kept& o){return *this=o.v;}Kept& operator=(const T& x){v=x;mark=++moves;return *this;}Kept& operator+=(const T& x){return *this=v+x;}Kept& operator-=(const T& x){return *this=v-x;}operator const T&()const{return v;}T operator+()const{return v;}};
 struct Stood:Pose {std::uint64_t mark=0;Stood()=default;Stood(const Pose& p):Pose(p){}Stood(const Stood&)=default;Stood& operator=(const Stood& o){return *this=static_cast<const Pose&>(o);}Stood& operator=(const Pose& p){static_cast<Pose&>(*this)=p;mark=++moves;return *this;}};      // change it as a whole
 enum Where {fitted,lying,carried,away,riding};      // away: not in the room (in the store, or lost); riding: off the car, but still on `root`
-struct Part {
+struct Part {int face=0;      // which of its two broad sides was up when it was last laid down: 1, -1
+ 
  double mass=1;Pose seat;Stood at;Shape s;std::vector<int> needs,users,screws,into;int group=0,twin=-1;Kept<int> root=-1;Kept<Where> where=fitted;V explode{};
  V v{},w{};bool falls=false;double quiet=0;int version=1;};
 enum Head {HEX,NUT,SOCKET,TORX,CROSS};
@@ -291,6 +293,18 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    w={};w.dir=dir;w.free=most;}
   for(int k=0;k<int(parts.size());k++)against(k);
   return w;}
+ // Whether part i stays in its place without a screw and without a hand.
+ bool rests(int i)const{if(!attached(i))return true;if(const int b=base(i);b>=0&&parts[b].where==lying)return true;
+  for(const V lean:{V{0,0,0},V{.5,0,0},V{-.5,0,0},V{0,0,.5},V{0,0,-.5}}){      // neither straight down nor off to a side: an edge that it only touches does not carry it
+   const auto d=way(i,unit(V{lean.x,-1,lean.z}),.05);if(d.free>=.045)return false;
+   for(const auto& t:screws)if(d.stop>=0&&t.of==d.stop&&t.onto==i)return false;}      // what only hangs on the part itself, or links it to the car, carries nothing
+  return true;}
+ // Whether one body is not enough: too heavy for both arms, or it has to be held with one hand while the other works, and is too heavy for that.
+ // One person cannot turn it over in the air: it is longer than the arms are apart.
+ bool too_long(int i)const{const V e=whole(i).hi-whole(i).lo;return std::max({e.x,e.y,e.z})>1.5*is.reach;}
+ // One person cannot lay it down: hands at both edges of the broad side, he crouches, and the arms still end before the floor.
+ bool too_broad(int i)const{const V e=whole(i).hi-whole(i).lo;const double across=e.x+e.y+e.z-std::max({e.x,e.y,e.z})-std::min({e.x,e.y,e.z});return std::hypot(std::max(0.,.5*across+.04-is.half),is.crouch-.05)>is.reach-.03;}
+ bool too_much(int i)const{const double m=whole(i).mass*9.81;return m>is.heft||(mate&&attached(i)&&m>is.heft*.55&&!rests(i));}
  // The way in which a part comes off, from the metal round it; `on`: as if it were already on this base (-1 the car).
  double going(int i)const{return std::clamp(2*whole(i).far+.05,.08,.5);}
  struct Try {V dir,from{};Way w{};};
@@ -334,7 +348,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  bool hangs(int i)const{                                // would it stay without hands?
   if(holder(i).kind==screw)return true;if(const int b=base(i);b>=0&&parts[b].where==lying)return true;       // what is pushed onto a part on the mat has nowhere to fall
   const Way w=way(i,{0,-1,0},.05);return w.free<.045;}
- bool gripped(Thing t)const{return hands[0].holds==t||hands[1].holds==t;}
+ bool gripped(Thing t)const{return i_have(t)||he_has(t);}
  void released(int i){Part& p=parts[i];if(attached(i)&&!hangs(i)&&!holder(i))come_off(i,lying);if(!attached(i)){p.where=lying;p.falls=true;p.quiet=0;p.v=p.w={};}}
  void come_off(int i,Where w){const std::vector<int> all=whole(i).m;const Pose at=pose_of(i);for(int k:all)if(k!=i){parts[k].where=riding;parts[k].root=i;parts[k].version=touch();}
   Part& p=parts[i];p.at=at;p.where=w;p.root=-1;p.version=touch();joints++;}
@@ -373,14 +387,22 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  const std::vector<unsigned char>& floor_map(double beside=.20,bool car=true,bool over=true)const{refresh();
   for(const auto& p:plans)if(p.at==ground_&&p.beside==beside&&p.car==car&&p.over==over)return p.m;
   if(plans.capacity()<9)plans.reserve(9);std::size_t k=0;while(k<plans.size()&&!(plans[k].beside==beside&&plans[k].car==car&&plans[k].over==over))k++;if(k==plans.size())plans.emplace_back();plans[k]={ground_,beside,car,over,draw_floor(beside,car,over)};return plans[k].m;}
- std::vector<unsigned char> draw_floor(double beside,bool car,bool over)const{             // `beside`: how near the feet come to the car; `over`: on his way he steps over what lies low, but he does not stand on it. Cells of 10 cm where feet can stand: 0 free, 1 bent under something, 2 not
+ std::vector<unsigned char> draw_floor(double beside,bool car,bool over,int skip=-1)const{             // `beside`: how near the feet come to the car; `over`: on his way he steps over what lies low, but he does not stand on it. Cells of 10 cm where feet can stand: 0 free, 1 bent under something, 2 not
   std::vector<unsigned char> m(151*121,0);
   auto fill=[&](V lo,V hi,double r,int v){for(int x=std::max(0,int(std::ceil((lo.x-r+7.5)*10)));x<=std::min(150,int((hi.x+r+7.5)*10));x++)for(int z=std::max(0,int(std::ceil((lo.z-r+6)*10)));z<=std::min(120,int((hi.z+r+6)*10));z++)m[x*121+z]=std::max<int>(m[x*121+z],v);};
   for(const auto& b:room)if(b.stands&&b.lo.y<1.6)fill(b.lo,b.hi,.18,2);
-  for(const auto& p:parts){if((!car&&p.where==fitted)||p.where==carried||p.where==away||(p.where==riding&&parts[p.root].where==carried)||!p.s.known())continue;V lo{9,9,9},hi{-9,-9,-9};const Pose o=pose(p);
+  for(const auto& p:parts){if((!car&&p.where==fitted)||p.where==carried||p.where==away||(skip>=0&&(&p==&parts[skip]||(p.where==riding&&p.root==skip)))||(p.where==riding&&parts[p.root].where==carried)||!p.s.known())continue;V lo{9,9,9},hi{-9,-9,-9};const Pose o=pose(p);
    for(int k=0;k<8;k++){const V c=o.at({k&1?p.s.lo.x:p.s.hi.x,k&2?p.s.lo.y:p.s.hi.y,k&4?p.s.lo.z:p.s.hi.z});lo={std::min(lo.x,c.x),std::min(lo.y,c.y),std::min(lo.z,c.z)};hi={std::max(hi.x,c.x),std::max(hi.y,c.y),std::max(hi.z,c.z)};}
    if(over&&p.where==lying&&hi.y<.45)fill(lo,hi,.05,1);else if(lo.y<.6)fill(lo,hi,p.where==fitted?beside:.13,2);else if(lo.y<1.75)fill(lo,hi,.05,1);}
   for(int x=0;x<151;x++)for(int z=0;z<121;z++)if(x<4||x>146||z<4||z>116)m[x*121+z]=2;
+  return m;}
+ // Where a thing that is held between two heights would meet something.
+ std::vector<unsigned char> air_map(double low,double high,int skip)const{std::vector<unsigned char> m(151*121,0);
+  auto fill=[&](V lo,V hi,double r){if(hi.y<low||lo.y>high)return;for(int x=std::max(0,int(std::ceil((lo.x-r+7.5)*10)));x<=std::min(150,int((hi.x+r+7.5)*10));x++)for(int z=std::max(0,int(std::ceil((lo.z-r+6)*10)));z<=std::min(120,int((hi.z+r+6)*10));z++)m[x*121+z]=2;};
+  for(const auto& b:room)fill(b.lo,b.hi,.05);
+  for(int i=0;i<int(parts.size());i++){const auto& p=parts[i];if(i==skip||p.where==carried||p.where==away||(p.where==riding&&(p.root==skip||parts[p.root].where==carried))||!p.s.known())continue;V lo{9,9,9},hi{-9,-9,-9};const Pose o=pose(p);
+   for(int k=0;k<8;k++){const V c=o.at({k&1?p.s.lo.x:p.s.hi.x,k&2?p.s.lo.y:p.s.hi.y,k&4?p.s.lo.z:p.s.hi.z});lo={std::min(lo.x,c.x),std::min(lo.y,c.y),std::min(lo.z,c.z)};hi={std::max(hi.x,c.x),std::max(hi.y,c.y),std::max(hi.z,c.z)};}
+   fill(lo,hi,.05);}
   return m;}
  static int cell(double x,double z){return std::clamp(int(std::lround((x+7.5)*10)),0,150)*121+std::clamp(int(std::lround((z+6)*10)),0,120);}
  static V place(int c){return {(c/121)*.1-7.5,0,(c%121)*.1-6};}
@@ -521,10 +543,11 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  // and whether the way between two places is free.
  Body moved(Body b,double s)const{const V f=ahead(b);b.x+=f.x*s;b.z+=f.z*s;return b;}
  std::vector<Body> trail;                              // where he lay one after the other since he went under: the way back when there is no straight way out
- double out_from_under(const Body& b,const std::vector<unsigned char>& low)const{if(low.empty())return -1;const V feet=foot(b),head_=chest(b)-ahead(b)*.45;      // where he lies already there is room for him
-  const auto free_=[&](V p){if(low[cell(p.x,p.z)]!=2)return true;if(b.lie<.5||body.lie<.5||std::hypot(b.x-body.x,b.z-body.z)>.05)return false;const V e=V{feet.x-head_.x,0,feet.z-head_.z},r{p.x-head_.x,0,p.z-head_.z};const double u=std::clamp(dot(r,e)/std::max(.01,dot(e,e)),0.,1.);return norm(r-e*u)<.3;};
+ double came_in=-1;                                   // how far out he sat down when he went under
+ double out_from_under(const Body& b,const std::vector<unsigned char>& low,double known=9)const{if(low.empty())return -1;const V feet=foot(b),head_=chest(b)-ahead(b)*.45;      // where he lies already there is room for him
+  const auto free_=[&](V p){if(low[cell(p.x,p.z)]!=2)return true;if(b.lie<.5||body.lie<.5||std::hypot(b.x-body.x,b.z-body.z)>.05||std::abs(std::remainder(b.yaw-body.yaw,2*pi))>.1)return false;const V e=V{feet.x-head_.x,0,feet.z-head_.z},r{p.x-head_.x,0,p.z-head_.z};const double u=std::clamp(dot(r,e)/std::max(.01,dot(e,e)),0.,1.);return norm(r-e*u)<.3;};
   for(double s=0;s<4.2;s+=.1){const Body q=moved(b,s);const V f=ahead(b),c=chest(q);bool clear=true;for(double u:{-.45,0.,.49,.9,1.29}){const V p=c+f*(u*is.k);if(!free_(p))return -1;for(double w:{-.2,.2}){const V r=p+V{-f.z,0,f.x}*w;if(!free_(r))return -1;}}
-   for(double u:{-.3,.1,.5,.9,1.3,1.7}){const V p=c+f*u;clear=clear&&metal({p.x,1.2,p.z},.45)>.44&&metal({p.x,.5,p.z},.30)>.29;}if(clear)return s;}
+   for(double u:{-.3,.1,.5,.9,1.3,1.7}){const V p=c+f*u;clear=clear&&metal({p.x,1.2,p.z},.45)>.44&&metal({p.x,.5,p.z},.30)>.29;}if(clear||s>known-1e-6)return s;}
   return -1;}
  bool rolls(const Body& a,const Body& b,int skip)const{if(std::abs(std::remainder(a.yaw-b.yaw,2*pi))>.4)return false;const double l=std::hypot(a.x-b.x,a.z-b.z);const int n=int(l/.12)+1;for(int i=0;i<=n;i++){Body q=b;q.x=a.x+(b.x-a.x)*i/n;q.z=a.z+(b.z-a.z)*i/n;if(inside(q,skip)>=0)return false;}return true;}
  std::vector<V> sought;                                   // places of a thing that he only wants to look at: his hands need not get there, his eyes do
@@ -537,7 +560,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
   std::vector<unsigned char> low;if(t.y<BOARD+is.reach)low=floor_map(.1,false,false);
   const bool only=!sought.empty();
   // The cheap part of what a place costs: the reach, the way there, knees and back. go_: the way there.
-  auto cheap=[&](const Body& b,double& go_)->double{go_=0;
+  auto cheap=[&](const Body& b,double& go_)->double{go_=0;if(mate&&std::hypot(b.x-mate->body.x,b.z-mate->body.z)<.45)return 1e9;
    const double s=only?.45:strain(b,l);if(s>is.reach-.03)return 1e9;
    const bool here=std::hypot(b.x-body.x,b.z-body.z)<.02&&(b.lie>.5)==(body.lie>.5);
    if(b.lie>.5){if(!here){if(body.lie>.5&&rolls(body,b,skip))go_=.35+.35*std::hypot(b.x-body.x,b.z-body.z);else{const double s_=out_from_under(b,low);if(s_<0||!rolls(moved(b,s_),b,skip))return 1e9;const V p=foot(moved(b,s_));const double way_=d[cell(p.x,p.z)];if(way_>1e8)return 1e9;go_=1.8+.35*way_;}}}
@@ -646,8 +669,8 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
     if(!down&&!lies)s->l={go_to(g,with)};
     else if(down&&lies&&rolls(body,g,-1)){trail.push_back(g);s->l={roll(g)};}
     else{if(anchored(0)||anchored(1)){kept=anchored(0)?0:1;return fail(far,{});}const auto low=floor_map(.1,false,false);
-     if(down){double o=out_from_under(body,low);Body from=body;for(int k=int(trail.size())-1;o<0&&k>=0;k--){from=trail[k];s->l.push_back(roll(from));o=out_from_under(from,low);}if(o<0)return fail(blocked,{});const Body e=moved(from,o);Body up=e;const V p=foot(e);up.lie=0;up.x=p.x;up.z=p.z;up.high=.62*is.k;up.lean=.30;Body tall=up;tall.high=1.34*is.k;tall.lean=.05;for(Task t:{Task(roll(e)),Task(turn_over(up)),Task(now([this]{board.with=false;return 1;})),Task(go_to(tall,true))})s->l.push_back(t);}
-     if(lies){const double o=out_from_under(g,low);if(o<0)return fail(blocked,{});trail={g};const Body e=moved(g,o);const V p=foot(e),m=chest(e)+ahead(e)*.25;Body at=e;at.lie=0;at.x=p.x;at.z=p.z;at.high=1.34*is.k;at.lean=.05;Body sit=at;sit.high=.62*is.k;sit.lean=.30;
+     if(down){double o=out_from_under(body,low);Body from=body;for(int k=int(trail.size())-1;o<0&&k>=0;k--){from=trail[k];s->l.push_back(roll(from));o=out_from_under(from,low);}if(o<0&&!trail.empty()&&came_in>=0)o=out_from_under(from,low,came_in);if(o<0)return fail(blocked,{});const Body e=moved(from,o);Body up=e;const V p=foot(e);up.lie=0;up.x=p.x;up.z=p.z;up.high=.62*is.k;up.lean=.30;Body tall=up;tall.high=1.34*is.k;tall.lean=.05;for(Task t:{Task(roll(e)),Task(turn_over(up)),Task(now([this]{board.with=false;return 1;})),Task(go_to(tall,true))})s->l.push_back(t);}
+     if(lies){const double o=out_from_under(g,low);if(o<0)return fail(blocked,{});trail={g};came_in=o;const Body e=moved(g,o);const V p=foot(e),m=chest(e)+ahead(e)*.25;Body at=e;at.lie=0;at.x=p.x;at.z=p.z;at.high=1.34*is.k;at.lean=.05;Body sit=at;sit.high=.62*is.k;sit.lean=.30;
       if(std::hypot(board.x-m.x,board.z-m.z)>.3){Body b=at;const auto map=floor_map();bool ok=false;for(double e_:{DRAWN,-DRAWN}){b.x=board.x+std::sin(board.yaw)*e_;b.z=board.z+std::cos(board.yaw)*e_;b.yaw=e_>0?board.yaw:board.yaw+pi;if(map[cell(b.x,b.z)]!=2){ok=true;break;}}if(ok)s->l.push_back(go_to(b,true));Body low_=b;low_.high=is.k;low_.lean=.35;s->l.push_back(slide(low_));s->l.push_back(now([this]{board.with=true;return 1;}));}
       s->l.push_back(go_to(at,true));s->l.push_back(now([this]{board.with=false;return 1;}));s->l.push_back(slide(sit));s->l.push_back(turn_over(e));s->l.push_back(roll(g));}
      else s->l.push_back(go_to(g,with));}}
@@ -663,7 +686,8 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
   struct State {std::vector<V> path;std::size_t i=0;bool begun=false,moves=false;double there=0;};auto s=std::make_shared<State>();
   return [this,goal,s,with](double dt)->int{
    if(!s->begun){s->begun=true;const double far=std::hypot(goal.x-body.x,goal.z-body.z);s->moves=with||far>.03;
-    if(far>.25){auto map=floor_map();const bool tight_=map[cell(body.x,body.z)]==2;int c=cell(body.x,body.z);std::vector<double> d;
+    if(far>.25){auto map=floor_map();if(mate)for(int i=-3;i<=3;i++)for(int j=-3;j<=3;j++)if(i*i+j*j<10&&std::hypot(mate->body.x+.1*i-goal.x,mate->body.z+.1*j-goal.z)>.15&&std::hypot(mate->body.x+.1*i-body.x,mate->body.z+.1*j-body.z)>.15)map[cell(mate->body.x+.1*i,mate->body.z+.1*j)]=2;      // round the other one
+const bool tight_=map[cell(body.x,body.z)]==2;int c=cell(body.x,body.z);std::vector<double> d;
      for(int r:{5,10,15}){if(tight_)for(int i=-r;i<=r;i++)for(int j=-r;j<=r;j++){auto& m=map[cell(body.x+.1*i,body.z+.1*j)];if(m==2)m=1;}      // out of a tight place, as he came in
       d=distances(map,cell(goal.x,goal.z));if(!tight_||d[c]<1e8)break;}
      if(d[c]>1e8)return fail(blocked,{});
@@ -690,7 +714,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  // It lies on the floor with the car over it: only a raised car gives the hand a way.
  bool beneath(Thing t)const{if(t.kind==part?parts[t.i].where!=lying:t.kind!=screw||screws[t.i].where!=DROPPED)return false;const V p=t.kind==part?pose(t).at(whole(t.i).middle):pose(t).x;
   const int c=cell(p.x,p.z);return p.y<.35&&lift<1.&&floor_map(0,true)[c]>floor_map(0,false)[c];}
- int fail(int n,Thing w,double v=0){if(n==far&&beneath(w))n=low;note=n;who=w;value=n==far?1+kept:v;todo.clear();soon.clear();lead={};flat_=false;return -1;}
+ int fail(int n,Thing w,double v=0){if(n==far&&beneath(w))n=low;note=n;who=w;value=n==far?1+kept:v;todo.clear();soon.clear();lead={};flat_=false;stopped=true;return -1;}
  void say(int n,Thing w={},double v=0){note=n;who=w;value=v;}
  static V hand_point(int h,V p){return {h?-p.x:p.x,p.y,p.z};}
  // Metal in the way of a closed hand and its forearm.
@@ -753,7 +777,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  int thin(int i)const{const Whole& p=whole(i);const V e=p.hi-p.lo;const double l[3]={e.x,e.y,e.z};const int k=l[0]<=l[1]&&l[0]<=l[2]?0:l[1]<=l[2]?1:2;const double a=std::min(l[(k+1)%3],l[(k+2)%3]),b=std::max(l[(k+1)%3],l[(k+2)%3]);return l[k]<.7*a&&a>.7*b&&p.far>.12&&p.far<.45?k:-1;}
  // Where the wrists come to be when both hands hold it at `at`, seen from `out`, the side on which the mechanic is.
  // nearer: how far from its middle towards him, for a thing so wide that nobody reaches over half of it. The wrists carry the moment of that.
- double edge(int i,const Pose& at,V out)const{const Whole& p=whole(i);const V e=p.hi-p.lo,q=inverse(at).turn(out);return std::min(is.wrists/(9.81*std::max(.1,p.mass)),std::max(0.,.5*(std::abs(q.x)*e.x+std::abs(q.y)*e.y+std::abs(q.z)*e.z)-.08));}
+ double edge(int i,const Pose& at,V out)const{const Whole& p=whole(i);const V e=p.hi-p.lo,q=inverse(at).turn(out);return std::min(i==shared?9.:is.wrists/(9.81*std::max(.1,p.mass)),std::max(0.,.5*(std::abs(q.x)*e.x+std::abs(q.y)*e.y+std::abs(q.z)*e.z)-.08));}
  // Something round and heavy that stands on its edge is lifted from below, a hand on each side of its lowest point: how far below its middle, as a share of the way out. One that lies is taken at its sides.
  double from_below(int i,const Pose& at)const{const int k=thin(i);return k>=0&&std::abs(at.turn(k==0?V{1,0,0}:k==1?V{0,1,0}:V{0,0,1}).y)<.5?.5:0;}
  // To the right of it as the hands take it: in the plane of a thing that stands on its edge, however aslant he stands before it.
@@ -895,19 +919,21 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  // Would both hands find a hold on it, for a man who stands like that?
  bool both_hold(Thing t,const Body& b){const Body was=body;body=b;bool ok=false;for(bool wide:{false,true}){bool all=true;for(int k=0;k<2&&all;k++){Pose x;all=grasp(k,t,true,x,wide)&&norm(wrist(x)-shoulder(body,k))<=is.reach+.02;}if((ok=all))break;}body=was;return ok;}
  Task take_hold(Thing t,int h,bool two,int tried,bool wide=false){return [this,t,h,two,tried,wide](double)->int{
-    std::vector<Reach> l;bool near=true;for(int k=0;k<2;k++)if((two||k==h)&&!(hands[k].holds==t)){Pose x;if(!grasp(k,t,two,x,wide))return two&&one_hand(t)?(soon={take_hold(t,h,false,0)},1):fail(far,t);const V w=wrist(x);l.push_back({w,k});near&=norm(w-shoulder(body,k))<=is.reach+.02;}
+    std::vector<Reach> l;bool near=true;for(int k=0;k<2;k++)if((two||k==h)&&!(hands[k].holds==t)){Pose x;if(!grasp(k,t,two,x,wide)){if(mate&&two&&!wide&&both_hold(t,body)){soon={take_hold(t,h,two,0,true)};return 1;}return two&&one_hand(t)?(soon={take_hold(t,h,false,0)},1):fail(far,t);}const V w=wrist(x);l.push_back({w,k});near&=norm(w-shoulder(body,k))<=is.reach+.02;}
     if(!near&&two&&!wide&&both_hold(t,body)){soon={take_hold(t,h,two,0,true)};return 1;}      // not where he thought, but from here he gets his arms over it
-    if(!near){Body b;if(two)bulk={{t.i,pose(t)}};const bool can=tried<=2&&stand(l,b,t.kind==part?t.i:-1);bulk.clear();if(can){soon={walk(b),take_hold(t,h,two,tried+1,wide)};return 1;}if(!two||wide)return two&&one_hand(t)?(soon={take_hold(t,h,false,0)},1):fail(far,t);soon={take_hold(t,h,two,0,true)};return 1;}
+    if(!near){Body b;if(two)bulk={{t.i,pose(t)}};const bool can=tried<=2&&stand(l,b,t.kind==part?t.i:-1)&&!(mate&&two&&b.lie>.5);bulk.clear();if(can){soon={walk(b),take_hold(t,h,two,tried+1,wide)};return 1;}if(!two||wide)return two&&one_hand(t)?(soon={take_hold(t,h,false,0)},1):fail(far,t);soon={take_hold(t,h,two,0,true)};return 1;}
     for(int k=0;k<2;k++)if((two||k==h)&&!(hands[k].holds==t)){auto x=std::make_shared<Pose>();if(!grasp(k,t,two,*x,wide))return fail(far,t);
      soon.push_back(fingers_to(k,open_hand,.12));soon.push_back(reach(k,[this,x,k]{return back_off(*x,k,.10);}));soon.push_back(reach(k,[x]{return *x;}));
      soon.push_back(fingers_to(k,[this,x,k,t]{return fingers_on(*x,k,t);},.22));soon.push_back(now([this,k,t]{attach(k,t);say(done,t);return 1;}));}
     return 1;};}
- void take(int h,Thing t,bool one=false,bool stay=false){ // one: with this hand alone, if it is light enough; stay: only take hold, do not lift it
-  todo.push_back([this,h,t,one,stay](double)->int{
+ void take(int h,Thing t,bool one=false,bool stay=false,bool over=false){ // one: with this hand alone, if it is light enough; stay: only take hold, do not lift it
+  todo.push_back([this,h,t,one,stay,over](double)->int{      // over: to lay it on its other side
    int hands_=1<<h;focus=t.kind==part&&parts[t.i].where==riding?+parts[t.i].root:t.kind==screw&&parts[screws[t.i].of].where!=fitted?std::max(-1,base(screws[t.i].of)):-1;const V c=t.kind==part?pose(t).at(whole(t.i).middle):t.kind==tool?grip_spot(t.i):pose(t).x;const int skip=t.kind==part?t.i:-1;
    if(t.kind==part&&parts[t.i].where==away)return fail(lost,t);
    if(t.kind==screw&&parts[screws[t.i].of].where==away)return fail(lost,t);
-   const bool two=t.kind==part&&needs_two(t.i)&&!(one&&(one_hand(t)||(attached(t.i)&&holder(t.i))));if(two){hands_=3;if(whole(t.i).mass*9.81>is.heft&&!(attached(t.i)&&holder(t.i)))return fail(heavy,t,whole(t.i).mass);}
+   const bool two=t.kind==part&&((mate&&attached(t.i)&&too_much(t.i))||(needs_two(t.i)&&!(one&&(one_hand(t)||(attached(t.i)&&holder(t.i))))));if(two&&mate){const auto only=[this]{while(todo.size()>1)todo.pop_back();};if(he_has(t)&&one){say(done,t);return 1;}if(one&&attached(t.i)){only();soon={he_holds(t)};return 1;}
+    const bool turn_it=over&&parts[t.i].where==lying&&too_long(t.i);if(too_much(t.i)||turn_it){only();soon={we_take(t,turn_it)};if(parts[t.i].where==lying&&!stay)soon.push_back(we_lift(t));else soon.push_back(now([this,t]{say(done,t);return 1;}));return 1;}}
+   if(two){hands_=3;if(whole(t.i).mass*9.81>is.heft&&!(attached(t.i)&&holder(t.i)))return fail(heavy,t,whole(t.i).mass);}
    for(int k=0;k<2;k++)if(hands_>>k&1&&busy_hand(k)&&!(hands[k].holds==t))return fail(full,hands[k].holds);
    job.on=false;std::vector<Reach> l;V out_=c;
    if(two)l=beside_it(t.i,pose(t),V{body.x,c.y,body.z}-c);
@@ -954,12 +980,21 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    if(!*go){if(t.kind!=part||!gripped(t)||attached(t.i))return 1;const double d=above(t.i);if(d<.002||d>.12)return 1;Pose p=pose(t);p.x.y-=d-.001;*go=bring(t,[p]{return p;},1.4);}
    return (*go)(dt);};}
  void release(int h){todo.push_back([this,h](double)->int{
-   const Thing t=hands[h].holds;if(!t)return fail(empty,{});if(job.on&&job.hand==h&&job.tool<0)job.on=false;
+   const Thing t=hands[h].holds;if(!t&&mate&&mate->hands[h].holds&&attached(mate->hands[h].holds.i)){mate->leaves=true;say(done,mate->hands[h].holds);return 1;}      // he goes as soon as it stays without him
+   if(!t)return fail(empty,{});if(t.kind==part&&!attached(t.i)&&both_have(t)){const V c=pose(t).at(whole(t.i).middle);soon={we_put(t,c-V{2.6,0,2.6},c+V{2.6,0,2.6},0)};return 1;}if(job.on&&job.hand==h&&job.tool<0)job.on=false;
+   if(t.kind==part&&both_have(t)){mate->leaves=true;std::vector<int> l;for(int g=0;g<2;g++)if(hands[g].holds==t)l.push_back(g);      // the other one holds it: whichever hands were on it are free for the work
+    soon.clear();for(int g:l)soon.push_back(fingers_to(g,open_hand,.18));soon.push_back(now([this,t,l]{for(int g:l)hands[g].holds={};say(attached(t.i)&&!holder(t.i)?stays:done,t);return 1;}));for(int g:l){soon.push_back(reach(g,[this,g]{return back_off(hands[g].x,g,.10);}));soon.push_back(fingers_to(g,soft_hand,.15));}return 1;}
+
    soon.clear();if(!(hands[1-h].holds==t))soon.push_back(set_down(t));for(auto& x:std::vector<Task>{fingers_to(h,open_hand,.18),now([this,h,t]{note=none;let_go(h);if(note==none)say(t.kind==part&&parts[t.i].falls&&above(t.i)>.03?fell:t.kind==part&&attached(t.i)&&!holder(t.i)?stays:done,t);return 1;}),reach(h,[this,h]{return back_off(hands[h].x,h,.10);}),fingers_to(h,soft_hand,.15)})soon.push_back(x);return 1;});}
  // The top surface under a point.
  double ground(double x,double z,double below=9)const{double y=0;for(const auto& b:room)if(x>b.lo.x&&x<b.hi.x&&z>b.lo.z&&z<b.hi.z&&b.hi.y<=below)y=std::max(y,b.hi.y);return y;}
  V half(const Whole& p,Q q)const{const M m=basis(q);const V h=(p.hi-p.lo)*.5;return {std::abs(m.x.x)*h.x+std::abs(m.y.x)*h.y+std::abs(m.z.x)*h.z,std::abs(m.x.y)*h.x+std::abs(m.y.y)*h.y+std::abs(m.z.y)*h.z,std::abs(m.x.z)*h.x+std::abs(m.y.z)*h.y+std::abs(m.z.z)*h.z};}
  // A free place for a part, on its flattest side, near to where the mechanic stands. area: x, z, x, z and height.
+ // The way across its broad sides, and which of them is up like this.
+ static V across_it(const Whole& p){const V e=p.hi-p.lo;return e.x<=e.y&&e.x<=e.z?V{1,0,0}:e.y<=e.z?V{0,1,0}:V{0,0,1};}
+ int face_up(int i,Q q)const{return dot(Pose{{},q}.turn(across_it(whole(i))),V{0,1,0})<0?-1:1;}
+ // The same, on its other side, once round its long axis.
+ Pose on_the_other_side(int i,const Pose& at)const{const Whole& w=whole(i);const V m=w.middle,e=w.hi-w.lo,along=flat_way(at.turn(e.x>=e.y&&e.x>=e.z?V{1,0,0}:e.y>=e.z?V{0,1,0}:V{0,0,1}));const Q q=normalized(rotation(along,pi)*at.q);Pose o{at.at(m)-basis(q)*m,q};o.x.y+=.05;return comes_to_lie(i,o);}
  bool spot(int i,V lo,V hi,double y,Pose& out_)const{
   const Whole& p=whole(i);const V e=p.hi-p.lo;const V up=e.x<=e.y&&e.x<=e.z?V{1,0,0}:e.y<=e.z?V{0,1,0}:V{0,0,1};
   Q q;{const double c=up.y;if(c>.9)q={};else{const V a=cross(up,{0,1,0});q=rotation(a,pi/2);}}
@@ -970,20 +1005,28 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    for(int k=0;k<int(parts.size())&&ok;k++){if(k==i||parts[k].where!=lying)continue;const Pose& ok_=parts[k].at;const Whole& o=whole(k);const V c=ok_.at(o.middle),g=half(o,ok_.q);if(std::abs(c.x-x)<g.x+h.x+.04&&std::abs(c.z-z)<g.z+h.z+.04&&std::abs(c.y-y)<g.y+2*h.y+.1)ok=false;}
    if(!ok)continue;const double d=std::hypot(x-body.x,z-body.z);if(d<least&&d>.3){least=d;out_={V{x,y+h.y+.002,z}-basis(q)*p.middle,q};}}
   return least<1e8;}
- void put(Thing t,V lo,V hi,double y){                    // on a mat, a bench or the floor
-  todo.push_back([this,t,lo,hi,y](double)->int{
+ void put(Thing t,V lo,V hi,double y,bool over=false,bool only=false){                    // on a mat, a bench or the floor
+  todo.push_back([this,t,lo,hi,y,over,only](double)->int{      // over: on its other side than the last time; only: only where two can lay down what is too broad for one
    if(!gripped(t))return fail(empty,t);if(t.kind==part&&attached(t.i))return fail(sits,t);focus=-1;
+   if(!as_other&&he_is_left_with(t)){if(mate->todo.empty())he_lays(t,lo,hi,y,over);soon={[this,t](double)->int{if(!mate->todo.empty())return 0;if(he_has(t))return fail(far,t);say(done,t);return 1;}};return 1;}
+   if(t.kind==part&&both_have(t)){soon={we_put(t,lo,hi,y,over)};return 1;}
    auto to=std::make_shared<Pose>();Body b=body;std::vector<Reach> l;V c{};
    auto reach_it=[&]{c=t.kind==part?to->at(whole(t.i).middle):to->x;l.clear();if(t.kind==part&&thin(t.i)>=0&&hands[0].holds==t&&hands[1].holds==t){l=beside_it(t.i,*to,V{body.x,c.y,body.z}-c);for(auto& r:l)r.p.y+=.05;}else for(int h=0;h<2;h++)if(hands[h].holds==t)l.push_back({wrist(*to*hands[h].rel)+V{0,.03,0},h});b=body;return near_enough(l,-1)||stand(l,b);};
    if(t.kind==part){                                      // the first place that is free and from which it can be put down: anywhere there, else in one of the corners
-    bool room_=false,got=false;const V m=(lo+hi)*.5;for(int k=0;k<5&&!got;k++){V a=lo,z=hi;if(k){(k&1?z:a).x=m.x;(k<3?z:a).z=m.z;}if(!spot(t.i,a,z,y,*to))continue;room_=true;got=reach_it();}
-    if(!room_)return fail(full,{});if(const Pose p=comes_to_lie(t.i,*to);norm(p.at(whole(t.i).middle)-to->at(whole(t.i).middle))<.5){const Pose was=*to;*to=p;if(reach_it())got=true;else if(got){*to=was;reach_it();*to=p;}}      // it goes down until it lies by itself
+    const bool turn_it=over&&parts[t.i].face&&[&]{Pose p;return !spot(t.i,lo,hi,y,p)||face_up(t.i,p.q)==parts[t.i].face;}();
+    if(turn_it&&too_long(t.i))return fail(far,t);
+    bool room_=false,got=false,kept_=false;Pose first_;const bool both=mate&&!as_other&&!he_has(t)&&too_broad(t.i)&&y<.3;const V m=(lo+hi)*.5;for(int k=0;k<5&&!got;k++){      // both: he comes to lay it down, so there has to be a place for him, too
+    V a=lo,z=hi;if(k){(k&1?z:a).x=m.x;(k<3?z:a).z=m.z;}if(!spot(t.i,a,z,y,*to))continue;room_=true;if(turn_it)*to=on_the_other_side(t.i,*to);got=reach_it()||turn_it;
+      if(got&&both){const Pose now_=pose(t);put_at(t,comes_to_lie(t.i,*to));Body x,z_;const bool can=two_sides(t,false,x,z_);put_at(t,now_);if(!can){if(!kept_){first_=*to;kept_=true;}got=false;}}}      // turned over it lies differently in the hands, see bring_round
+    if(!got&&kept_&&only)return fail(far,t);
+    if(!got&&kept_){*to=first_;got=reach_it()||turn_it;}
+    if(!room_)return fail(full,{});if(const Pose p=turn_it?*to:comes_to_lie(t.i,*to);norm(p.at(whole(t.i).middle)-to->at(whole(t.i).middle))<.5){const Pose was=*to;*to=p;if(reach_it())got=true;else if(got){*to=was;reach_it();*to=p;}}      // it goes down until it lies by itself
     if(!got&&!stand({{c+V{0,.12,0},-1}},b))return fail(far,{});}
    else{if(t.kind==tool)*to=tools[t.i].home;
     else{const int n=t.i;to->x={tray_at.x+(n%34+.5)*.032,tray_at.y+.004,tray_at.z+(n/34+.5)*.032};to->q=frame_yz({1,0,0},{0,1,0});}
     if(!reach_it()&&!stand({{c+V{0,.12,0},-1}},b))return fail(far,{});}
    if(!near_enough(l,-1))soon.push_back(walk(b));
-   soon.push_back(bring_well(t,[to]{Pose p=*to;p.x+=V{0,.10,0};return p;}));soon.push_back(bring(t,[to]{return *to;},1.4));
+   soon.push_back(bring_well(t,[to]{Pose p=*to;p.x+=V{0,.10,0};return p;}));const std::size_t there=soon.size();soon.push_back(bring(t,[to]{return *to;},1.4));
    if(t.kind==part)soon.push_back([this,t,to](double)->int{const V m=whole(t.i).middle;if(norm(parts[t.i].at.at(m)-to->at(m))<.01)return 1;      // his arms end before it lies: he gets down closer to it
     const auto at=wrists_at(t,*to);Body g=body;if(needs_two(t.i))bulk={{t.i,*to}};const bool ok=stand(at,g,t.i);bulk.clear();if(ok){soon={walk(g,true),bring(t,[to]{return *to;})};return 1;}
     if(at.size()==2&&whole(t.i).mass*9.81<.2*is.one_hand)for(int h=0;h<2;h++){g=body;if(!stand({{at[h].p,at[h].hand}},g,t.i))continue;const int o=1-at[h].hand;      // light as it is, one hand goes further down with it than two
@@ -991,10 +1034,12 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
     g=body;const auto low_=floor_map(.20,true,false);double least=strain(g,at);for(double back:{0.,-.12,-.24,.12})for(double by:{0.,.15,-.15})for(double low:{0.,.15,.3,.45,.6})for(double lean:{body.lean,.22,.42})for(double turn_:{0.,.5,-.5,1.,-1.}){Body q=body;q.yaw+=turn_;const V f=ahead(q);q.x+=-f.x*back-f.z*by;q.z+=-f.z*back+f.x*by;q.high=std::max(is.crouch,body.high-low);q.lean=lean;if(low_[cell(q.x,q.z)]==2&&low_[cell(body.x,body.z)]!=2)continue;const double v=std::max(strain(q,at),is.reach-.03)+4*std::max(0.,in_himself(t.i,*to,q))+.02*low+.02*std::hypot(back,by)+.02*std::abs(turn_);if(v<least-1e-6){least=v;g=q;}}
     soon={slide(g),bring(t,[to]{return *to;})};return 1;});
    for(int h=0;h<2;h++)if(hands[h].holds==t){soon.push_back(fingers_to(h,open_hand,.16));soon.push_back(now([this,h,t]{if(!(hands[h].holds==t))return 1;hands[h].holds={};if(!gripped(t)){
-     if(t.kind==part){auto& p=parts[t.i];p.where=lying;p.falls=true;p.quiet=0;p.v=p.w={};}
+     if(t.kind==part){auto& p=parts[t.i];p.face=face_up(t.i,pose(t).q);p.where=lying;p.falls=true;p.quiet=0;p.v=p.w={};}
      if(t.kind==tool){auto& k=tools[t.i];k.at=k.home;k.carried=k.falls=false;k.version=touch();}
      if(t.kind==screw){screws[t.i].where=TRAY;screws[t.i].version=touch();}}say(done,t);return 1;}));}
    for(int h=0;h<2;h++)if(hands[h].holds==t){soon.push_back(reach(h,[this,h]{Pose p=back_off(hands[h].x,h,.12);p.x.y+=.05;return p;}));soon.push_back(fingers_to(h,soft_hand,.12));}
+   if(t.kind==part&&mate&&!as_other&&!he_has(t)&&too_broad(t.i)&&y<.3){const std::vector<Task> rest(soon.begin()+there,soon.end());soon.resize(there);soon.push_back(he_joins(t,*to,only));      // low down the other one takes the other side; if he does not get there, one does what he can
+    soon.push_back([this,t,to,rest](double)->int{if(settled_&&both_have(t))soon={we_lower(t,*to)};else soon=rest;return 1;});}
    return 1;});}
  // Screws go into the bag at the belt and come out of it.
  V bag(int h)const{return frame(body).at({h?.21:-.21,.90,.10});}
@@ -1022,10 +1067,12 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    const Thing t{part,i};if(!gripped(t))return fail(empty,t);if(!attached(i))return fail(off,t);
    if(const Thing w=holder(i))return fail(w.kind==screw?held:sits,w);
    if(lift<.02)for(int k:whole(i).m)if(lowest(k)<.03)return fail(bears,t);
-   const bool two=hands[0].holds==t&&hands[1].holds==t;const double kilos=whole(i).mass;if(kilos*9.81>(two?is.heft:is.heft*.55))return fail(heavy,t,kilos);
+   const bool two=hands[0].holds==t&&hands[1].holds==t;const double kilos=whole(i).mass;const bool us=mate&&(he_has(t)||too_much(i));if(us&&!both_have(t)){for(const auto& h:hands)if(h.holds&&!(h.holds==t))return fail(full,h.holds);soon={we_take(t),[this,i,dir](double)->int{pull(i,dir);soon={todo.back()};todo.pop_back();return 1;}};return 1;}
+   if(!us&&kilos*9.81>(two?is.heft:is.heft*.55))return fail(heavy,t,kilos);
    const Way w=norm(dir)>.5?way(i,unit(dir),going(i)):way_out(i);pull_way[0]=w.dir.x;pull_way[1]=w.dir.y;pull_way[2]=w.dir.z;pull_way[3]=w.free;
    const Pose at=pose_of(i);
    if(!is_out(w,i)){soon={wait(.5),now([this,w]{return fail(blocked,w.stop<0?Thing{}:Thing{part,w.stop},w.free);})};return 1;}
+   if(us){soon={we_pull(i,w,at)};return 1;}
    const V end=at.x+w.end(),mid=at.x+w.dir*w.free;const bool bent=w.after>0;
    soon={now([this,i]{come_off(i,carried);return 1;})};
    // The body goes along when the arms alone do not get there.
@@ -1041,7 +1088,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    auto to=[&](double& x,double y,double v){x+=std::clamp(y-x,-v*dt,v*dt);return std::abs(y-x)<1e-4;};const double d=std::hypot(g.x-body.x,g.z-body.z);body.step+=std::min(d,.6*dt);
    if(d>1e-6){const double s=std::min(1.,.6*dt/d);body.x+=(g.x-body.x)*s;body.z+=(g.z-body.z)*s;}const double y=std::remainder(g.yaw-body.yaw,2*pi);body.yaw+=std::clamp(y,-2.*dt,2.*dt);body.high=knees(g.high,.6,dt);const bool a=std::abs(g.high-body.high)<1e-4,b=to(body.lean,g.lean,.6);return d<1e-3&&std::abs(y)<.02&&a&&b;};}
  void fit(int i){todo.push_back([this,i](double)->int{
-   const Thing t{part,i};if(!gripped(t))return fail(empty,t);if(attached(i))return fail(seated,t);const int own=parts[i].twin<0?i:parts[i].twin;const Part& p=parts[own];
+   const Thing t{part,i};if(!gripped(t))return fail(empty,t);if(attached(i))return fail(seated,t);if(!as_other&&he_is_left_with(t))return fail(far,t);const int own=parts[i].twin<0?i:parts[i].twin;const Part& p=parts[own];
    if(own!=i&&attached(own))return fail(sits,{part,own});
    int n=-1;const int b=target(own,&n);if(b==-3)return fail(nothing,{part,n});if(b==i)return fail(nothing,t);
    {const std::vector<int> l=own==i?whole(i).m:std::vector<int>{own};for(int u:p.users)if(attached(u)&&base(u)==b&&!stays_behind(u,l))return fail(sits,{part,u});}
@@ -1050,6 +1097,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    const std::vector<int> all=own==i?whole(i).m:std::vector<int>{own};Way w;
    {Part& q=parts[own];q.where=b<0?fitted:riding;q.root=b<0?-1:b;for(int k:all)if(k!=own){parts[k].where=q.where;parts[k].root=q.root;}joints++;w=way_out(own);const bool ok=is_out(w,own);for(int k:all)if(k!=own){parts[k].where=riding;parts[k].root=own;}q.where=was;q.root=root_;q.at=lay;joints++;if(!ok)return fail(blocked,w.stop<0?Thing{}:Thing{part,w.stop},w.free);}
    const Pose at=frame_at(b,p.group)*p.seat;const Pose before{at.x+w.end(),at.q},mid{at.x+w.dir*w.free,at.q};const bool bent=w.after>0;
+   if(both_have(t)){minded={at.at(p.s.middle)};soon={we_fit(i,own,b,w,at)};return 1;}
    auto l=wrists_at(t,before);for(const auto& r:wrists_at(t,at))l.push_back(r);
    const bool round=thin(i)>=0&&hands[0].holds==t&&hands[1].holds==t;if(round){l=beside_it(i,at,w.end());for(const auto& r:beside_it(i,before,w.end()))l.push_back(r);}
    // The eyes go to where the screws of it will sit.
@@ -1428,7 +1476,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
   quick=u>.4;}
  void step(double dt){
   const Pose was[2]={hands[0].x,hands[1].x};time+=dt;unload();if(!todo.empty())at_pace(dt);else led(dt);
-  board_along();hold_on();arms();ease_wrists(dt,was);close_again();elbows(dt);fall(dt);look_about(dt);look_on();}
+  board_along();hold_on();arms();ease_wrists(dt,was);close_again();elbows(dt);his_turn(dt);fall(dt);look_about(dt);look_on();}
  // An arm is as long as it is: a free hand comes along with the shoulder, with what it carries; a hand that holds on to something fixed draws the body after it.
  double swing[2]{},swing_to[2]{};int swung=0;
  double covers(V w,V e,V s,const std::vector<std::pair<V,double>>& l,V look)const{Scene o;o.arms={{w,e,.045},{e,s,.055}};return unseen(o,l,look);}
@@ -1444,6 +1492,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    if(!fixed){if(t){Pose at=pose(t);at.x=at.x-g;put_at(t,at);for(auto& k:hands)if(k.holds==t)k.x=at*k.rel;}else hands[h].x.x=hands[h].x.x-g;continue;}
    shift(g);}
  }
+#include "two.hpp"
 };
 V v3(const double* p){return {p[0],p[1],p[2]};}
 Pose p7(const double* p){return {v3(p),normalized({p[3],p[4],p[5],p[6]})};}
@@ -1479,9 +1528,9 @@ EXPORT int work_do(Work* w,int op,int hand,int kind,int i,const double a[8]){
  auto off=[&]{if(w->job.on)w->tool_off();};
  switch(op){
   case 0:off();w->go(work::v3(a),a[3]>0,kind==work::part?i:-1,kind!=work::no);break;
-  case 1:{off();work::Thing n=t;if(a[1]>0&&w->unpack(i))n.i=w->parts[i].twin;w->take(hand,n,a[0]>0);break;}
+  case 1:{off();work::Thing n=t;if(a[1]>0&&w->unpack(i))n.i=w->parts[i].twin;w->take(hand,n,a[0]>0,false,a[2]>0);break;}
   case 2:if(!(w->job.on&&w->job.tool<0))off();if(both&&(w->busy_hand(0)||w->busy_hand(1))){if(w->hands[0].holds==w->hands[1].holds)w->todo.push_back(w->set_down(w->hands[0].holds));for(int h=0;h<2;h++)if(w->busy_hand(h))w->release(h);}else w->release(hand);break;
-  case 3:off();w->put(t,work::v3(a),work::v3(a+3),a[6]);break;
+  case 3:off();w->put(t,work::v3(a),work::v3(a+3),a[6],int(a[7])&1,int(a[7])&2);break;
   case 4:off();w->stow(hand);break;
   case 5:off();w->fetch(hand,i,a[0]>0);break;
   case 6:off();w->pull(i,work::v3(a));break;
@@ -1523,9 +1572,16 @@ EXPORT void work_touches(const Work* w,int h,double o[7]){w->touches(h,o);}
 // body 6, lift, spin 4, two hands of (pose 7, bends 15, across, spread, kind, index), job: on, tool, screw, torque, angle, note, kind, index, value, time, hardest landing, its part, shaken part, by
 // Who works here: height in m, weight in kg.
 EXPORT void work_body(Work* w,double tall,double kilos){const double was=w->is.k;w->is=work::Build{std::clamp(tall,1.4,2.1),std::clamp(kilos,40.,140.)};w->body.high*=w->is.k/was;for(int h=0;h<2;h++)if(!w->hands[h].holds)w->hands[h].x=w->frame(w->body)*w->rest(h);}
+// Somebody who helps with what is too heavy for one: his height, weight, and where he stands by.
+EXPORT void work_second(Work* w,double tall,double kilos,double x,double z,double yaw){work::Body b;b.x=x;b.z=z;b.yaw=yaw;w->second(tall,kilos,b);}
+// Him as he is now: body 6, two hands of (pose 7, bends 15, across, spread, kind, index), swing 2, height; 0 when there is nobody.
+EXPORT double work_lifts(const Work* w){return w->lifts();}
 EXPORT int work_read(Work* w,double* o){int n=0;auto put=[&](double x){o[n++]=x;};const auto& b=w->body;for(double x:{b.x,b.z,b.yaw,b.high,b.lean,b.step,+w->lift})put(x);for(double x:w->spin)put(x);
  for(const auto& h:w->hands){work::out7(h.x,o+n);n+=7;for(const auto& f:h.grip.bend)for(double x:f)put(x);put(h.grip.across);put(h.grip.spread);put(h.holds.kind);put(h.holds.i);}
  for(double x:{double(w->job.on),double(w->job.tool),double(w->job.screw),w->job.torque,w->job.angle,double(w->note),double(w->who.kind),double(w->who.i),w->value,w->time,w->blow,double(w->blown),double(w->shaken),w->shaken_by})put(x);{const work::V e=w->eyes(),g=w->gaze;for(double x:{e.x,e.y,e.z,g.x,g.y,g.z,w->dim,w->view.yaw,w->view.pitch,w->view.dist,w->went,w->easy,w->swing[0],w->swing[1],b.lie,w->board.x,w->board.z,w->board.yaw,w->is.tall,w->is.kilos})put(x);}w->blow=0;w->blown=-1;return n;}
+// The one who helps: x, z, yaw, high, lean, step, lie, height in m, gaze 3, the elbows 2, and the two hands as above. Returns 0 when there is nobody.
+EXPORT int work_read_second(Work* w,double* o){if(!w->mate)return 0;const auto& p=*w->mate;const auto& b=p.body;int n=0;auto put=[&](double x){o[n++]=x;};for(double x:{b.x,b.z,b.yaw,b.high,b.lean,b.step,b.lie,p.is.tall,p.gaze.x,p.gaze.y,p.gaze.z,p.swing[0],p.swing[1]})put(x);
+ for(const auto& h:p.hands){work::out7(h.x,o+n);n+=7;for(const auto& f:h.grip.bend)for(double x:f)put(x);put(h.grip.across);put(h.grip.spread);put(h.holds.kind);put(h.holds.i);}return n;}
 // What changed after `since`: rows of kind, index, where, pose 7, turns, clamp, good (tool: size, ext, set). Returns the rows; the mark of now in out[-1] of the caller's `mark`.
 EXPORT int work_changed(Work* w,int since,int* mark,double* o,int most){int n=0;w->watch();auto row=[&](int k,int i,int where,const grasp::Pose& p,double a,double b,double c){if(n>=most)return;double* r=o+13*n++;r[0]=k;r[1]=i;r[2]=where;work::out7(p,r+3);r[10]=a;r[11]=b;r[12]=c;};
  for(int i=0;i<int(w->tools.size());i++){const auto& t=w->tools[i];if(t.version>since)row(1,i,t.carried,t.at,t.size,t.ext,t.set);}
@@ -1546,16 +1602,18 @@ EXPORT void work_order(Work* w,int i,double left){w->loads.push_back({w->clock()
 EXPORT int work_store(const Work* w,double* o,int most){o[0]=w->passed;o[1]=w->another;int n=0;for(const auto& l:w->loads){if(n>=most)break;o[2+2*n]=l.i;o[3+2*n]=std::max(0.,l.due-w->clock());n++;}return n;}
 EXPORT void work_twin(Work* w,int i,int of){auto& p=w->parts[i];p.twin=of;p.group=0;p.where=work::away;}
 // Whether part i lies in its place without screws and hands, as one sees and feels it: 0 when it would come down.
-EXPORT int work_rests(const Work* w,int i){if(!w->attached(i))return 1;if(const int b=w->base(i);b>=0&&w->parts[b].where==work::lying)return 1;
- for(const phys::V lean:{phys::V{0,0,0},phys::V{.5,0,0},phys::V{-.5,0,0},phys::V{0,0,.5},phys::V{0,0,-.5}}){      // neither straight down nor off to a side: an edge that it only touches does not carry it
-  const auto d=w->way(i,phys::unit(phys::V{lean.x,-1,lean.z}),.05);if(d.free>=.045)return 0;
-  for(const auto& t:w->screws)if(d.stop>=0&&t.of==d.stop&&t.onto==i)return 0;}      // what only hangs on the part itself, or links it to the car, carries nothing
- return 1;}
-// Whether this body can hold fitted part i, with all that sits on it, in its place while it starts the first screw: it lies there by itself, or one hand is enough. o: its weight in kg.
-EXPORT int work_manages(const Work* w,int i,double* o){const double m=w->whole(i).mass;*o=m;return m*9.81<=.55*w->is.heft||work_rests(w,i);}
+EXPORT int work_rests(const Work* w,int i){return w->rests(i);}
+// Whether this body, with its helper when there is one, can hold fitted part i, with all that sits on it, in its place while it starts the first screw: it lies there by itself, or one hand is enough. o: its weight in kg.
+EXPORT int work_manages(const Work* w,int i,double* o){const double m=w->whole(i).mass;*o=m;return m*9.81<=.55*w->is.heft+(w->mate?w->mate->is.heft:0)||work_rests(w,i);}
+// The way of part i, carried by two at height y, from one place to another (x, z, yaw of the line between them): how many corners it has, -1 for none; its length, the places looked at.
+EXPORT int work_pair_way(const Work* w,int i,double y,const double from[3],const double to[3],double aside,double out[3*32],double stats[2]){const auto& p=w->whole(i);const auto e=p.hi-p.lo;const double a=.5*std::max(e.x,e.z),b=.5*std::min(e.x,e.z);const auto feet=w->draw_floor(.2,true,true,i);const auto air=w->air_map(y-.5*e.y,y+.5*e.y,i);
+ const double r=aside?.7*a:a+pair_::ROOM,s=aside?std::copysign(b+pair_::ROOM,aside):0;const pair_::Floor f{feet,air,a,b,{{r,s},{-r,s}}};pair_::Place s0{from[0],from[1],from[2]},s1{to[0],to[1],to[2]};if(!f.settle(s0,.8))return -2;if(!f.settle(s1,.8))return -3;const auto l=f.way(s0,s1);stats[0]=0;stats[1]=f.looked;double x=from[0],z=from[1];int n=0;for(const auto& q:l){stats[0]+=std::hypot(q.x-x,q.z-z);x=q.x;z=q.z;if(n<32){out[3*n]=q.x;out[3*n+1]=q.z;out[3*n+2]=q.yaw;}n++;}return l.empty()?-1:n;}
+EXPORT void work_maps(const Work* w,double lo,double hi,int i,unsigned char* a,unsigned char* b){const auto f=w->draw_floor(.2,true,true,i);const auto m=w->air_map(lo,hi,i);std::copy(f.begin(),f.end(),a);std::copy(m.begin(),m.end(),b);}      // for looking at them
 EXPORT double work_takes(const Work* w,int i,int on){return w->takes(i,on>0);}
 // How high the lowest point of a fitted part is above the floor when the car stands on it.
 EXPORT double work_low(const Work* w,int i){return w->lowest(i)-w->lift;}
+EXPORT int work_broad(const Work* w,int i){return w->mate&&w->too_broad(i);}      // his arms end before it lies: it takes two to lay it down
+EXPORT int work_dragged(const Work* w){return w->job.drag>.3;}      // the last screw turned hard before its head was down
 EXPORT int work_swapped(Work* w){const int i=w->swapped;w->swapped=-1;return i;}
 EXPORT double work_gap(const Work* w,int i,const double p[3]){return w->parts[i].s.gap(w->pose(w->parts[i]).back(work::v3(p)));}
 EXPORT double work_metal(const Work* w,const double p[3],int skip){return w->metal(work::v3(p),.5,skip);}
