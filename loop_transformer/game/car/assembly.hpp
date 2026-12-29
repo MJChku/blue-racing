@@ -5,6 +5,7 @@
 //   damage.cpp     what crashes do to the parts
 //   workshop.cpp   whole jobs, planned as the same steps an owner takes in the garage
 //   wear.cpp       how fast each part ages, what that does to the car, and the service book
+//   inspect.cpp    what a mechanic would find, and the measured set-up sheet (stand.cpp)
 //   internals.cpp  sizes of the parts inside the engine, what gauges read on them, and what that does
 #pragma once
 #include "holding.hpp"
@@ -189,6 +190,7 @@ public:
     OilOut oil_supply(double temperature, double litres, const std::array<double, 13>& gaps, bool dry) const;
     Films bearings(double litres, std::array<double, 5> charge, double temperature, bool dry, std::array<double, 5> late) const;       // charge in Pa at the inlet valves and the wait of the spark in rad, at BEARING_RPM
     std::vector<std::pair<int, Num>> matched(int part) const; double best_shim(const std::string& valve) const;          // settings that suit the parts next to this one
+    Json inspect();                                                    // inspect.cpp: what a mechanic would find: {ready, problems, sheet}
     // ---------- spec.cpp ----------
     Json live() const; void relive(const Json&);                       // all that a save leaves out or rounds, for a car that goes from one language to the other in the middle of a race
     std::shared_ptr<const Spec> spec(), spec_aged(); double engine_health();

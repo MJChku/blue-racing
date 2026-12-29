@@ -178,8 +178,7 @@ class Car(Look):
         """Tell the parts what the drive did to them: wear, heat, hits and broken joints. Once per stint. Returns the damage in words."""
         return load(lib.car_settle(self._c,room and room._r,fuel))
     def faults(self):
-        a=self.assembly;twin=native.Parts(a);s=twin.ask('spec')
-        return [dict(part=p.get('part'),text=p['text']) for p in a.inspect(spec={k:s[v] for k,v in SPEC.items()},joints=twin.ask('joints'),brief=True)['problems']]
+        return [dict(part=p.get('part'),text=p['text']) for p in sight.seen(sight.still(self.assembly)).inspect()['problems'] if p['level']=='stop']
     def refresh(self,world):ok(lib.car_refresh(self._c,world._w))
     def many(self,n):
         return tuple(self.raw[n])
@@ -363,7 +362,7 @@ def fill(entries):
     return list(_pool.map(one,entries))
 
 native.WORK[:]=[None,lambda room,a,*_:a.view(),lambda room,a,kind,text,_:room.log(a,kind,text),None,lambda room,a,*_:room.closed(a),lambda room,a,_,__,begin:a.pilot.log.notes.moment(a,room,bool(begin))]
-def learnt(car):learn(pack(car.spec()),{spot(k):v for k,v in car.installed_joints().items()},felt(STANDARD))
+def learnt(car):car=sight.seen(sight.still(car));learn(pack(car.spec()),{spot(k):v for k,v in car.installed_joints().items()},felt(STANDARD))
 
 def wire(value):
     return json.dumps(value,separators=(',',':'),allow_nan=False).encode()

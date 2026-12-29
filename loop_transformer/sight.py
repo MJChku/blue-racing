@@ -13,16 +13,22 @@ GAP=.5                                    # mm that a head has to stand off befo
 class Still(Assembly):
     """A car as it stood at one moment, for whoever only looks. The garage writes it down (still) and lets others at the car again; what takes time comes after that,
     from this copy, with the numbers worked out in C++. Every answer is the one that the car itself would have given at that moment."""
-    def ready(self,text):self.twin=native.Parts(text);self.door=threading.Lock();self.told_state=self.found=None;return self
+    def ready(self,text):self.twin=native.Parts(text);self.door=threading.RLock();self.told_state=self.found=self.numbers=None;return self
     def state(self):
         with self.door:
             if self.told_state is None:self.told_state=self.twin.ask('state')
             return self.told_state
+    def solved(self):
+        """(spec(), installed_joints()), worked out once for all who ask."""
+        with self.door:
+            if self.numbers is None:
+                n=self.twin.ask('still');self.numbers={k:n['spec'][v] for k,v in engine.SPEC.items()},n['joints']
+            return self.numbers
+    def spec(self):return self.solved()[0]
+    def installed_joints(self):return self.solved()[1]
     def inspect(self):
         with self.door:
-            if self.found is None:
-                n=self.twin.ask('still');oil=n.get('oil');self.gallery=oil and {k:oil[v] for k,v in engine.OIL_OUT.items()}
-                self.found=super().inspect(spec={k:n['spec'][v] for k,v in engine.SPEC.items()},joints=n['joints'])
+            if self.found is None:self.found=self.twin.ask('inspect')
             return self.found
 def still(car):
     """All that the car is at this moment, as a text. Quick, so it may be asked while everybody waits; seen() makes a car of it."""

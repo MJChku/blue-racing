@@ -53,10 +53,8 @@ Json answer(Assembly& a, const Json& q) {
     if (k == "supply") { const auto s = a.supply(), c = a.current(); return Json::Items{s[0], s[1], s[2], c[0], c[1], c[2]}; }
     if (k == "health") return a.engine_health();
     if (k == "spec") { const auto s = a.spec(); return one(*s); }
-    if (k == "still") {                                                // what an inspection starts from: the spec, the joints, and the oil supply of its films
-        Json q2 = Json::object({{"ask", "joints"}}), j = Json::object(); const auto s = a.spec(); j["spec"] = one(*s); j["joints"] = answer(a, q2);
-        if (a.gallery) j["oil"] = one(*a.gallery); return j;
-    }
+    if (k == "inspect") return a.inspect();
+    if (k == "still") return Json::object({{"spec", answer(a, Json::object({{"ask", "spec"}}))}, {"joints", answer(a, Json::object({{"ask", "joints"}}))}});
     if (k == "pit") {                                                  // the work of the pit crew: order, litres in the tank, litres needed
         PitWork w(a, x[0], x[1].number(), x[2].number()); while (!w.step()) {} return Json::Items{w.car->save(), words(w.jobs), w.add, w.seconds, words(w.left)};
     }

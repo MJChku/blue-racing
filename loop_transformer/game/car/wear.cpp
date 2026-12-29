@@ -91,6 +91,9 @@ struct Lifes {
     void by_kind(const Weep& w, bool burst) { const Tables& t = tables(); const auto k = t.kinds.find(w.kind); if (k != t.kinds.end()) for (const int i : k->second) sealing.push_back({i, w.fluid == 4 ? 4+t.parts[size_t(i)].corner : w.fluid, w.hole, burst}); }
 };
 const Lifes& lifes() { static const Lifes l; return l; }
+}
+bool lasting(const std::string& kind) { return lifes().life.count(kind) || kind == "valve"; }
+namespace {
 const Fluid* fluid(std::string_view i) { for (const Fluid& f : FLUIDS) if (i == f.id) return &f; return nullptr; }
 const char* plain(std::string_view i) { return i == "engine_oil_type" ? "Engine oil" : i == "gear_oil_type" ? "Gearbox oil" : nullptr; }          // their names in the service book
 bool measured(const std::string& k) { return k == "tyre" || k == "pad_inner" || k == "pad_outer" || k == "disc"; }          // wear in the engine, by friction work and temperature
@@ -350,7 +353,7 @@ bool Assembly::half_used(int i) const { const std::string& k = part(i).kind; ret
 Json Assembly::wear_found() const {                                    // warnings for the parts that are worn past what the manual allows, one for each kind, and for old fluids
     std::vector<std::pair<std::string, std::vector<int>>> out; Json said = Json::list(); const Lifes& l = lifes();
     for (size_t i = 0; i < worn.size(); i++) {
-        const std::string& k = t.parts[i].kind; if (worn[i] < .5 || !on[i] || (!l.life.count(k) && k != "valve") || worn[i] < std::max(.5, l.renew(k)) || harm[i]) continue;
+        const std::string& k = t.parts[i].kind; if (worn[i] < .5 || !on[i] || !lasting(k) || worn[i] < std::max(.5, l.renew(k)) || harm[i]) continue;
         auto f = std::find_if(out.begin(), out.end(), [&](const auto& x) { return x.first == k; }); if (f == out.end()) { out.push_back({k, {}}); f = out.end()-1; } f->second.push_back(int(i));
     }
     for (auto& [k, ids] : out) {

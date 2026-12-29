@@ -50,7 +50,7 @@ def fill(text,n):
 # ---------- the numbers ----------
 def numbers(car,part=None):
     """Everything a text may ask for, from the car itself: its specification for the engine, its sheet and its catalogue."""
-    s={k:np.ravel(np.asarray(v,float)) for k,v in car.spec().items()};f=lambda k,i=0:float(s[k][i]);sheet=car.inspect()['sheet'];mass=float(sheet['total_mass']);v100=100/3.6;air=lambda v:.6*v*v
+    car=looked_at(written_down(car));s={k:np.ravel(np.asarray(v,float)) for k,v in car.spec().items()};f=lambda k,i=0:float(s[k][i]);sheet=car.inspect()['sheet'];mass=float(sheet['total_mass']);v100=100/3.6;air=lambda v:.6*v*v
     line=[f('pedal_force')*f('pedal_ratio')*x/f('master_area',a) for a,x in enumerate((f('balance_bar'),1-f('balance_bar')))];grip=max(s['pad_mu'][:5]);turn=2*grip*line[0]*2*f('piston_area')*f('pad_radius')
     load=[float(x)*G for x in sheet['corner_weight']];stroke,bore,rod=2*THROW,BORE,ROD;top=f('limiter');w=top*math.pi/30;heat=.5*mass*v100**2;n=int(f('gears'));down=sum(sheet['downforce_250'])
     out=dict(mass=mass,front_share=100*sheet['front_share'],rear_share=100-100*sheet['front_share'],height=1000*sheet['cg'][1],power=sheet['power_kw'],torque_most=sheet['torque_nm'],
@@ -106,7 +106,7 @@ class Plain:
     """Cars on an endless flat road. The wheel is held so that they run straight, as a person would."""
     def __init__(self,water=0.):self.world=World();self.cars=[];self.water=[water/1000]*4;self.t=0.
     def add(self,car,s,v):
-        spec=car.spec();joints=car.installed_joints();weak=car.unsupported(spec,joints)
+        car=looked_at(written_down(car));spec=car.spec();joints=car.installed_joints();weak=car.unsupported(spec,joints)
         if weak:raise ValueError('This car cannot drive. '+'. '.join(p['text'] for p in weak[:3]))
         i=self.world.car_add(spec,s,0.,v)
         for j,x in joints.items():self.world.car_joint(i,j,x)
@@ -230,8 +230,8 @@ class Recorder:
     TENTH=.1
     def __init__(self,a,room):
         threading.Thread(target=sight,daemon=True).start()       # it takes a second the first time, which the end of a race does not have
-        self.start=a.s;s=a.assembly.spec();self.ratio=math.degrees(float(s['steer_ratio'][0]));self.long=float(np.ptp(np.reshape(s['hull'],(2,3))[:,2]))
-        self.a=a;self.room=room;self.open=None;self.moments=[];self.visible=moment.visible(a.assembly);self.share=float(a.assembly.inspect()['sheet']['brake_front'])
+        car=looked_at(written_down(a.assembly));self.start=a.s;s=car.spec();self.ratio=math.degrees(float(s['steer_ratio'][0]));self.long=float(np.ptp(np.reshape(s['hull'],(2,3))[:,2]))
+        self.a=a;self.room=room;self.open=None;self.moments=[];self.visible=moment.visible(car);self.share=float(car.inspect()['sheet']['brake_front'])
     @property
     def rows(self):
         n=lib.diary_notes(self._d,None);a=np.empty((n,19));lib.diary_notes(self._d,a.ctypes.data);out=[]

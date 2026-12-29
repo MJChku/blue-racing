@@ -65,7 +65,8 @@ SHEET=('total_mass','power_kw','torque_nm','downforce_250','brake_front','front_
 def plan(car,build):
     """What an order changes on this car, and why. The work is done on a copy, so the list, the torques and the time are those of the real job."""
     from assembly import Assembly
-    variants,settings=target(build);copy=Assembly(car.save());was=car.inspect()['sheet'];r=copy.do_build(dict(id=build));now=copy.inspect()
+    from sight import seen,still
+    variants,settings=target(build);copy=Assembly(car.save());was=seen(still(car)).inspect()['sheet'];r=copy.do_build(dict(id=build));now=seen(still(copy)).inspect()
     parts,knobs,screws={},{},Counter();stem=lambda i:i.split('.')[0]
     changed=[i for i in PARTS if car.variant[i]!=variants[i]]
     for i in changed:parts.setdefault((stem(i),car.variant[i],variants[i]),[]).append(i)
