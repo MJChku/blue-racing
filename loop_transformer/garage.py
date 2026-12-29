@@ -15,7 +15,7 @@ from parts.holding import fittings
 from talk import Talk
 from bay import Hands
 from parts.handtools import PLACES,listed
-import sight
+import mechanic,sight
 
 HOME=Path(__file__).resolve().parents[1]/'.cache'/'garage'
 MOST_BUILDS=20
@@ -28,7 +28,8 @@ KEY='garage-'                            # how an agent's key starts; it opens o
 @lru_cache(1)
 def drawings():
     """The catalogue as JSON, built once per process in a thread: placing the screws takes seconds and must not hold up the server."""
-    pool=ThreadPoolExecutor(1);job=pool.submit(lambda:json.dumps(dict(catalogue(),joined=held(),fittings=fittings(),handtools=listed(),places=PLACES,order=list(PARTS)),separators=(',',':')).encode());pool.shutdown(wait=False);return job
+    pool=ThreadPoolExecutor(1);job=pool.submit(lambda:json.dumps(dict(catalogue(),joined=held(),fittings=fittings(),handtools=listed(),places=PLACES,order=list(PARTS)),separators=(',',':')).encode());pool.shutdown(wait=False)
+    threading.Thread(target=lambda:(job.exception(),mechanic.ready()),daemon=True).start();return job      # and then what the bay needs
 
 @lru_cache(1)
 def packed():

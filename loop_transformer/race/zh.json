@@ -2052,7 +2052,8 @@
 "Wings":"空气套件",
 "Ask for a job, or write to the mechanic":"请技师干活，或者给技师写信",
 "So far":"到目前为止",
-"The game does not answer at the moment. I keep trying.":"游戏暂时没有回应。我会继续尝试。"
+"The game does not answer at the moment. I keep trying.":"游戏暂时没有回应。我会继续尝试。",
+"Every movement takes as long as in a real garage: a wheel about ten minutes, a bent front corner a few hours. You need not wait that long. With 2× to 16× below the picture the mechanic walks and works that much faster, and the clock counts the full time. What you turn yourself follows your hand.":"每个动作都和真实车间一样花时间：一个车轮大约十分钟，撞弯的前角要几个小时。你不用等那么久。用画面下方的 2× 到 16×，技师会走得、干得快那么多倍，时钟仍按完整时间计算。你自己拧的，跟着你的手走。"
 },
 "next":{
 "Tighten: {part}":"拧紧：{part}",
@@ -3368,7 +3369,15 @@
 "I am through, after # minutes of work and # minutes of waiting for parts. All that I saw broken is new.":"我做完了，干活 # 分钟，等零件 # 分钟。我看到坏的都换新了。",
 "It is done, after # minutes of work and # minutes of waiting for parts.":"做完了，干活 # 分钟，等零件 # 分钟。",
 "It is done, after # minutes of work and # minutes of waiting for parts. Tightened by feel, because no torque wrench fits there: #.":"做完了，干活 # 分钟，等零件 # 分钟。有 {#3} 颗螺丝是凭手感拧紧的，因为扭力扳手放不进去。",
-"I do not get the {part} off. {rest}. The old one stays.":"{part}我拆不下来。{rest}。旧的先留着。"
+"I do not get the {part} off. {rest}. The old one stays.":"{part}我拆不下来。{rest}。旧的先留着。",
+"A little damaged, but it holds, and I left it: {list}.":"有点小损伤，但还撑得住，我没有换：{list}。",
+"The {part} stays on the car. I only take its screws out of the {part2}.":"{part}留在车上，我只松开它连着{part2}的螺丝。",
+"Change the upright, front left":"更换立柱，左前",
+"Change the upright, front right":"更换立柱，右前",
+"Change the upright, rear left":"更换立柱，左后",
+"Change the upright, rear right":"更换立柱，右后",
+"Change the toe link, rear left":"更换前束拉杆，左后",
+"Change the toe link, rear right":"更换前束拉杆，右后"
 },
 "starter":{
 "The engine has stopped.":"发动机熄火了。",

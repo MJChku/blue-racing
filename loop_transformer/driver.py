@@ -310,18 +310,23 @@ def plan(skill,effort,top):
 @lru_cache(maxsize=96)
 def dry_plan(lat,stop,trail,damp,effort,top):
     skill=Skill();skill.lat,skill.stop,skill.trail,skill.damp=lat,stop,trail,damp
-    limit=[]
     lean=[tilt(i,LINE[i],skill.corner(20.)/G) for i in range(len(ARC))]
-    for k,c,b,fly in zip(ARC,CREST,lean,FLY):
-        k=max(abs(k),1e-4)/b;v=min(100.,math.sqrt(effort*skill.corner(30.)/k))      # near the answer from the start, so that five rounds are enough
-        for _ in range(5):v=.5*v+.5*math.sqrt(effort*skill.corner(v)*clip(1+v*v*c/G,.45,1.25)/k) if v<140 else 100.
-        limit.append(clip(min(v,fly),7.,top))
-    n=len(limit)
-    for i in range(2*n-1,-1,-1):
-        i%=n;b=limit[(i+1)%n];v=min(limit[i],b+4)
+    def corner(v):                                      # Skill.corner() for all stations at once
+        x=v*v;at=[a*a for a,_ in skill.lat];of=[b for _,b in skill.lat];out=np.full(len(x),of[-1])
+        for k in range(len(at)-1,0,-1):out=np.where(x<at[k],of[k-1]+(of[k]-of[k-1])/(at[k]-at[k-1])*(x-at[k-1]),out)
+        return np.maximum(.6,skill.damp*skill.lean*np.where(x<at[0],of[0],out))
+    k=np.maximum(np.abs(ARC),1e-4)/np.array(lean);v=np.minimum(100.,np.sqrt(effort*skill.corner(30.)/k));c=np.array(CREST)      # near the answer from the start, so that five rounds are enough
+    for _ in range(5):v=np.where(v<140,.5*v+.5*np.sqrt(effort*corner(v)*np.clip(1+v*v*c/G,.45,1.25)/k),100.)
+    limit=np.clip(np.minimum(v,FLY),7.,top).tolist();n=len(limit)
+    for step in range(2*n-1,-1,-1):
+        i=step%n;b=limit[(i+1)%n];v=min(limit[i],b+4);was=limit[i]
+        if v<=b:                                         # nothing to brake for
+            if step<n-1:break
+            continue
         used=min(1.,b*b*abs(ARC[i])/(effort*skill.corner(b)*lean[i]))
         slow=max(1.5,skill.brakes(b)*(BRAKE[0]+BRAKE[1]*effort)*(1-trail*used**TRAIL[1])*math.sqrt(1-.92*used*used)*clip(1+b*b*CREST[i]/G,.45,1.15)+G*SLOPE[i])
         limit[i]=min(v,math.sqrt(b*b+2*slow*STEP))
+        if step<n-1 and limit[i]==was:break              # from here on the second round finds what the first one left
     return tuple(limit)
 
 # ---------- control ----------

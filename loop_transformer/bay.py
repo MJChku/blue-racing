@@ -43,7 +43,7 @@ class Bay:
     def pictures(self,since,boxed):
         """What the page has not seen yet; everything when it comes new or too late."""
         out=dict(speed=self.speed,busy=self.shop.busy,agent=bool(self.work) or time.monotonic()-self.agent_at<THINKS,now=self.number,paused=self.paused,stage=self.stage if self.work else '')
-        if self.work and self.real and self.real<.85*self.speed:out['real']=round(self.real,1)      # what the page may say is what is reached
+        if (self.work or self.shop.busy) and self.real and self.real<.85*self.speed:out['real']=round(self.real,1)      # what the page may say is what is reached
         if self.shop.boxed!=boxed:out.update(boxed=self.shop.boxed,boxes=[dict(b,at=k) for k,b in self.shop.boxes.items() if k not in self.shop.van],
             van=[dict(self.shop.boxes[k],left=round(t)) if k>=0 else dict(part='car',left=round(t)) for k,t in self.shop.van.items()],passed=round(self.shop.passed,1),clock=round(self.shop.passed+self.shop.frame()['time'],1))
         if self.last:out['said']=self.last
@@ -55,8 +55,9 @@ class Bay:
         """A person's hands, up to now."""
         now=time.monotonic();dt=min(now-self.at,3. if self.shop.busy else .12);self.at=now      # a step under way keeps to the clock on a slow computer too
         if self.work or dt<=0:return
-        dt*=self.speed if self.shop.busy else 1.;was=self.shop.busy
-        while dt>1e-6:d=min(dt,STEP);self.shop.step(d);dt-=d;f=self.shoot()
+        dt*=self.speed if self.shop.busy else 1.;was=self.shop.busy;f=None
+        while dt>1e-6 and time.monotonic()<now+.25:d=min(dt,STEP);self.shop.step(d);dt-=d;f=self.shoot()      # and no longer than that: the page waits for the answer
+        if was and f:self.pace(f['time'])
         if was and not self.shop.busy:self.finish(self.shoot(True))
     def finish(self,f):
         """A step of a person is over: say what was noticed."""
@@ -107,7 +108,9 @@ class Hands:
     def same(self,b,owner):
         """The car may have been out since: on the road, in the paint shop, or exchanged. The bay lock is held."""
         with self.lock:car=self.counted(owner)
-        if car is not b.car:b.car=car;b.shop.sync(car)
+        if car is not b.car:
+            if b.old:self.worked(owner,b.old,b.car.save());b.old=None
+            b.car=car;b.shop.sync(car)
         return car
     def commit(self,b,owner,who,final=False):
         """Write what the hands did into the car. The bay lock is held."""

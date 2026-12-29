@@ -4,7 +4,7 @@ This file hands the catalogue to the solver, turns the words of an agent and the
 hands have done into the car (assembly.py), and says what hands and eyes notice. It decides nothing: what comes off, what is in the way and how a
 screw turns are laws of the solver.
 """
-import ctypes as C, json, math, re, time
+import ctypes as C, json, math, re, threading, time
 from functools import lru_cache
 from pathlib import Path
 import numpy as np
@@ -23,7 +23,7 @@ _lib=engine._lib
 for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
                  ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),
                  ('changed',I,[V,I,C.POINTER(I),P,I]),('way',I,[V,I,P]),('room',I,[V,I,I,D,P]),('gap',D,[V,I,P]),('metal',D,[V,P,I]),('spot',I,[V,I,P,P]),('twin',None,[V,I,I]),('swapped',I,[V]),
-                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('low',D,[V,I])]:
+                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('low',D,[V,I])]:
     _f=getattr(_lib,'work_'+_n);_f.restype,_f.argtypes=_r,_a
 def _p(a):return a.ctypes.data_as(P)
 def row(*x):return np.array([float(v) for v in np.hstack(x)])
@@ -78,6 +78,10 @@ def drawings():
 def standard():
     """A car as delivered, only to have one on the bench: its screws come from the real one, see Shop.hold."""
     return engine.pack(Assembly().spec())
+_first=threading.Lock()
+def ready():
+    """What every bay needs and what is the same for all of them. It takes seconds, so the server does it before somebody opens the garage."""
+    with _first:drawings();standard()
 
 # ---------- words ----------
 NOTES='none done far blocked held sits heavy full empty nothing wrong stalls spins clicks out broke stretched fell shut stays loose lost under home seated ends off beyond slips stiff low bears'.split()
@@ -96,7 +100,7 @@ def delivery(i):
 class Shop:
     """One garage: the car on the lift, the room, and one mechanic."""
     def __init__(self,car,kept=None):
-        self.trying,self.no_room=None,set();d=drawings();self.w=_lib.work_new(_p(row(*[PARTS['hub.'+c]['pos'] for c in CORNERS])));self.owner_of={}
+        ready();self.trying,self.no_room=None,set();d=drawings();self.w=_lib.work_new(_p(row(*[PARTS['hub.'+c]['pos'] for c in CORNERS])));self.owner_of={}
         for b in PLACES['room']:_lib.work_box(self.w,_p(row(b)))
         for n in ('box','mat','mat2','floor','back'):_lib.work_yard(self.w,_p(row(PLACES[n])))
         for i in IDS:r,f,c=d[i];_lib.work_part(self.w,_p(r),_p(f),len(f),_p(c),len(c))
@@ -447,8 +451,8 @@ class Shop:
         return x
     def shows(self,i,car):
         """What eyes learn of a part from where the mechanic stands: whether it is open to them at all, its damage in a word, its wear, and the screws that are not in or stand off."""
-        open_=_lib.work_shown(self.w,AT[i])>SEEN;h=car.harm.get(i)       # what stands before it hides its faults
-        return open_,sight.hurt(h) if h and h['kind']!='repaired' and h['amount']>=.03 else None,car.worn.get(i,0.),[f for f in PARTS[i]['fasteners'] if car.on[i] and (lambda v,s:v[3]<=0 or v[0]<s['turns'])(sight.screw(f,car.screws[f]),SCREWS[f])]
+        open_=bool(_lib.work_shows(self.w,AT[i],SEEN));h=car.harm.get(i)       # what stands before it hides its faults
+        return open_,sight.hurt(h) if h and h['kind']!='repaired' and h['amount']>=.005 else None,car.worn.get(i,0.),[f for f in PARTS[i]['fasteners'] if car.on[i] and (lambda v,s:v[3]<=0 or v[0]<s['turns'])(sight.screw(f,car.screws[f]),SCREWS[f])]
     def effort(self,i):
         """About how long it takes to get a part off, in s."""
         return _lib.work_takes(self.w,AT[i],0)

@@ -23,14 +23,23 @@ class Jobs(Case):
         self.assertEqual([f for f in SCREWS if car.screws[f][2]<.9*SCREWS[f]['torque'] and before['screws'].get(f,[0,0,SCREWS[f]['torque']])[2]>=.9*SCREWS[f]['torque']],[])
         self.assertTrue(car.inspect()['ready']);l=self.heard();self.assertEqual(l[0],job['name']);self.assertTrue(l[-1].startswith('It is done'),l);self.assertGreater(len(l),6)
     def test_a_bent_corner_is_found_by_looking(self):
-        """He says what he sees and orders that; a corner without damage gets no parts."""
+        """He says what he sees and orders that, also what is clearly cracked; a little crack holds. A corner without damage gets no parts."""
         said=[];car=Assembly();shop=Shop(car);n='upright.fl';c=n.split('.')[-1];hurt=[i for i in PARTS if i.endswith('.'+c) and BOOK.box.get(i) and i.startswith('rim')]
         def do(s):
             try:return shop.perform(s,car)
             except ValueError as e:return dict(ok=False,said=str(e),note='refused')
         p=jobs.Planner(shop,lambda:car,do,said.append);p.change=lambda parts,new,region,lost:said.append(('change',list(parts),list(lost)))
-        self.assertTrue(p.mend(n));self.assertIn('nothing bent',said[-1]);car.harm[hurt[0]]=dict(kind='bent',amount=.4);car.harm['canard_lower.l']=dict(kind='cracked',amount=.4)
-        p.mend(n);self.assertEqual(said[-1],('change',hurt,[]));self.assertIn('I see damage',said[-2])
+        self.assertTrue(p.mend(n));self.assertIn('nothing bent',said[-1]);car.harm[hurt[0]]=dict(kind='bent',amount=.4);car.harm['canard_lower.l']=dict(kind='cracked',amount=.4);car.harm['canard_upper.l']=dict(kind='cracked',amount=.1)
+        p.mend(n);self.assertEqual((said[-1][0],set(said[-1][1]),said[-1][2]),('change',{*hurt,'canard_lower.l'},[]));self.assertIn('I see damage',said[-2])
+    def test_nothing_stays_open_unsaid(self):
+        """A brake disc with everything that hangs on it: at the end every screw is in again, also that of the hose that stayed on the car. One that is missing is named."""
+        car=Assembly();shop=Shop(car);said=[]
+        def do(s):
+            try:r=shop.perform(s,car)
+            except ValueError as e:return dict(ok=False,said=str(e),note='refused')
+            shop.write(car);return r
+        p=jobs.Planner(shop,lambda:car,do,said.append,jobs.experience());self.assertTrue(p.change(['disc.rr'],False),said[-3:]);self.assertEqual([f for f in SCREWS if car.screws[f][0]<=0 or car.screws[f][3]<=0],[]);self.assertTrue(car.inspect()['ready'])
+        p.used={'brake_hose.rr.banjo'};car.screws['brake_hose.rr.banjo'][0]=0.;self.assertEqual(p.gaps(),['brake_hose.rr']);self.assertIn('not with all its screws',said[-1])
     def test_a_repair_takes_nothing_off_twice(self):
         """Wheel and tyre broken, liner and trim torn off: everything goes on in one order, the wheel once off, once on, the car once up and once down."""
         car=Assembly();off={'wheel_arch.lf','arch.fl'};said=[];n=dict(off={},on={},down=0);up=[0.]

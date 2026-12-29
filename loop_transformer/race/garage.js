@@ -338,20 +338,44 @@ export async function createGarage(host,view,post,noise=null){
   return blocks.some(b=>{let lo=0,hi=end;for(const [k,n] of [['x',0],['y',1],['z',2]]){const up=n===1&&b!==CART&&blocks!==POSTS?height:0,u=(b[n]+up-from[k])/(d[k]||1e-9),w=(b[n+3]+up-from[k])/(d[k]||1e-9);lo=Math.max(lo,Math.min(u,w));hi=Math.min(hi,Math.max(u,w))}return lo<hi})}
  const inside=(e,o)=>{stand(e,o);o.x=clamp(o.x,-6.2,6.2);o.z=clamp(o.z,-4.9,5.3);return o}
  // The nearest stand and the longest lens from which all points lie in the part of the picture that the panels leave free.
- function frame_(points,yaw,pitch){
+ function frame_(points,yaw,pitch,near=2.2,widest=76){
   const box=new T.Box3().setFromPoints(points),e={yaw,pitch,dist:2.2,fov:34,at:box.getCenter(V())},w=(vw-free.r)*.45,h=(vh-free.t-free.b)*.45,q=V(),x=V(),y=V(),z=V()
-  const fits=()=>{inside(e,q);z.copy(q).sub(e.at).normalize();x.set(z.z,0,-z.x).normalize();y.copy(z).cross(x);const lens=vh/2/Math.tan(e.fov*Math.PI/360);return points.every(o=>{const d=a.copy(o).sub(q),n=-d.dot(z);return n>.35&&Math.abs(d.dot(x))*lens/n<w&&Math.abs(d.dot(y))*lens/n<h})}
-  for(;e.fov<=76;e.fov+=4)for(e.dist=2.2;e.dist<7.6;e.dist+=.2)if(fits())return e
-  e.fov=76;e.dist=7.4;return e}
+  const fits=()=>{inside(e,q);z.copy(q).sub(e.at).normalize();x.set(z.z,0,-z.x).normalize();y.copy(z).cross(x);const lens=vh/2/Math.tan(e.fov*Math.PI/360);e.sees=o=>{const d=a.copy(o).sub(q),n=-d.dot(z);return n>.35&&Math.abs(d.dot(x))*lens/n<w&&Math.abs(d.dot(y))*lens/n<h};return points.every(e.sees)}
+  for(;e.fov<=widest;e.fov+=4)for(e.dist=near;e.dist<7.6;e.dist+=.2)if(fits())return e
+  e.fov=widest;e.dist=7.4;e.whole=fits();return e}
+ // From 16x on the camera follows nobody. It stands on a tripod further back and has all the places in view where the mechanic was in the last seconds, and the corner of the car between them; only when the work moves on it goes slowly after it.
+ // The film runs a second behind the work, so it is known where he will be next.
+ let trail=[],tri=null,noted=0
+ function tripod(p,dt,l){
+  if(!settled||!tri){trail=[];tri=null;settled=false}      // the first picture from the tripod is a cut
+  if(!trail.length){noted=0;for(const [x,z] of [[-1.7,-2.6],[1.7,-2.6],[1.7,2.6],[-1.7,2.6]])trail.push({t:clock,x,z,top:1.8})}      // at first: anywhere round the car
+  for(const q of [p,...mech.film.queue.map(x=>x.pose)]){const o=trail.at(-1);if(q.time<=noted)continue;noted=q.time;if(o&&Math.hypot(q.body[0]-o.x,q.body[1]-o.z)<.3&&clock+1-o.t<.3){o.top=Math.max(o.top,q.lie>.5?.6:Math.min(2.02,q.body[3]+.47));continue}
+   trail.push({t:clock+1,x:q.body[0],z:q.body[1],top:q.lie>.5?.6:Math.min(2.02,q.body[3]+.47)})}
+  while(trail.length>4&&(clock-trail[0].t>4||trail.length>400))trail.shift()
+  if(!tri||clock>=tri.next||measure){
+   const lens_=vw-free.r<vh-free.t-free.b?100:76,mid=V();for(const q of trail)mid.add(a.set(q.x,q.top*.5,q.z));mid.divideScalar(trail.length);const from=V(),every=n=>trail.filter((q,i)=>i%Math.ceil(trail.length/n)===0||i===trail.length-1),some=every(12)
+   const room_for=(l_,yaw)=>{const o=[V(Math.sign(mid.x||1)*.95,height+.75,clamp(mid.z,-2,2))];for(const q of l_)for(const y of [.02,q.top])for(const s of [-1,1])o.push(V(q.x+s*.3*Math.cos(yaw),y,q.z-s*.3*Math.sin(yaw)));return o}
+   // How much of the mechanic the car leaves free from there, and how tall one is in the picture.
+   const score=(yaw,pitch)=>{const e=frame_(room_for(some,yaw),yaw,pitch,4.2,lens_),far=inside(e,from).distanceTo(mid);let v=0;for(const q of some)if(!e.sees(b.set(q.x,q.top,q.z))||!e.sees(b.set(q.x,.02,q.z)))v-=1.5;else for(const [w,y] of [[.5,q.top-.12],[.3,q.top*.55],[.2,.1]])v+=covered(from,b.set(q.x,y,q.z))?0:covered(from,b,POSTS)?.7*w:w;return v/some.length+1.6*Math.min(.4,.9/far/Math.tan(e.fov*Math.PI/360))-.4*Math.abs(pitch-.3)}
+   if(!tri||clock>tri.since+5){let best=null;for(let k=0;k<16;k++)for(const pitch of [.22,.38,.55]){const yaw=k*TAU/16,v=score(yaw,pitch)-(tri?.14*Math.abs(round_(tri.yaw,yaw)-tri.yaw)/Math.PI:0);if(!best||v>best.v)best={yaw,pitch,v}}
+    tri=!tri||best.v>score(tri.yaw,tri.pitch)+(lens_>76?1:.3)?{...best,since:clock}:{...tri,since:clock-4}}
+   // On a narrow screen not all of it fits: then what comes is worth more than what was.
+   for(let l_=every(40);;l_=l_.slice(Math.ceil(l_.length/4))){tri.e=frame_([...l.map(x=>x[1]),...room_for(l_,tri.yaw)],tri.yaw,tri.pitch,4.2,lens_);if(tri.e.whole!==false||l_.length<5)break}
+   tri.next=clock+.4;looks=null}
+  const out_=l.some(([,q])=>{a.copy(q).project(camera);return a.x<-1||a.x>1-2*free.r/vw||a.y>1-2*free.t/vh||a.y<-1}),k=settled?1-Math.exp(-dt*(out_||vw-free.r<vh-free.t-free.b?4:1.8)):1,e=tri.e
+  want.yaw=settled?want.yaw+clamp((round_(want.yaw,e.yaw)-want.yaw)*k,-.4*dt,.4*dt):e.yaw;for(const n of ['pitch','dist','fov'])want[n]+=(e[n]-want[n])*k;want.at.lerp(e.at,k);if(!settled){for(const n of ANGLES)eye[n]=want[n];eye.at.copy(want.at);settled=true}
+ }
  function watch(p,dt){
+  if(speed>=(vw-free.r<vh-free.t-free.b?8:16)&&(busy||agentBusy)&&!paused)return tripod(p,dt,people(p));if(tri){tri=null;trail=[];looks=null}
   const works=busy||agentBusy||p.job.on||p.hands.some(h=>h.kind);rests=works?0:rests+dt;const l=people(p),still=rests>4||!settled&&!works
   if(clock>=nextLook||!settled||measure){
-   nextLook=clock+.4;const mid=l.reduce((o,[w,q])=>o.addScaledVector(q,1/l.length),V()),face=p.body[2],from=V()
+   nextLook=clock+(speed>2?.2:.4);const mid=l.reduce((o,[w,q])=>o.addScaledVector(q,1/l.length),V()),face=p.body[2],from=V()
    const score=(yaw,pitch)=>{const e={yaw,pitch,dist:still?6:4,at:mid};inside(e,from);let v=0;for(const [w,q] of l)v+=covered(from,q)?0:covered(from,q,POSTS)?.6*w:w
     const turn=Math.cos(yaw-face);return v-1.6*Math.max(0,-.2-turn)-.8*Math.max(0,turn-.75)-1.2*Math.max(0,3-from.distanceTo(mid))-Math.abs(pitch-.24)}
    let best=null;for(let k=0;k<24;k++)for(const pitch of [.10,.24,.42]){const yaw=k*TAU/24,v=score(yaw,pitch)-(still?.45*(4.6*Math.abs(Math.sin(yaw))+2*Math.abs(Math.cos(yaw))):0)-.5*(looks?Math.abs(round_(looks.yaw,yaw)-looks.yaw)/Math.PI:0);if(!best||v>best.v)best={yaw,pitch,v}}
-   if(!looks||!settled||still!==looks.still||best.v>score(looks.yaw,looks.pitch)+1.5)looks=best;looks.still=still
-   const points=l.map(x=>x[1]);if(still)for(const q of BODY){const s=p.body[1]<0?-1:1;points.push(V(q.x,q.y+height,s*Math.max(-.4,s*q.z)))};Object.assign(looks,{e:frame_(points,looks.yaw,looks.pitch)})}
+   if(!looks||!settled||still!==looks.still||best.v>score(looks.yaw,looks.pitch)+(speed>2?3:1.5))looks=best;looks.still=still
+   const points=l.map(x=>x[1]);if(!still&&speed>2)for(const {pose:q} of mech.film.queue.filter((x,i,o)=>i===o.length-1||i===o.length>>1))points.push(V(q.body[0],Math.min(2.02,q.body[3]+.5),q.body[1]),V(q.body[0],.02,q.body[1]))      // and where he will be in a moment
+   if(still)for(const q of BODY){const s=p.body[1]<0?-1:1;points.push(V(q.x,q.y+height,s*Math.max(-.4,s*q.z)))};Object.assign(looks,{e:frame_(points,looks.yaw,looks.pitch)})}
   // Whoever has walked out of the picture is fetched back quickly.
   const lost=!still&&l.some(([,q])=>{a.copy(q).project(camera);return a.x<-.97||a.x>.97-2*free.r/vw||a.y>.97-2*free.t/vh||a.y<-.97}),pace=(still?1.8:lost?7:3)*Math.sqrt(speed)
   const e=looks.e,k=settled?1-Math.exp(-dt*pace):1;want.yaw=settled?want.yaw+(round_(want.yaw,e.yaw)-want.yaw)*k:e.yaw;for(const n of ['pitch','dist','fov'])want[n]+=(e[n]-want[n])*k;want.at.lerp(e.at,settled?1-Math.exp(-dt*pace*1.3):1)
@@ -414,7 +438,7 @@ export async function createGarage(host,view,post,noise=null){
   const live=!!(step||d.lead||stop)
   try{
    const h=(await post(d)).hands;if(!active)return
-   unheard=0;see=h.now;speed=h.speed;real=h.real||0;mech.film.speed=real||speed;busy=h.busy&&!h.agent||!!pending;const was=agentBusy;agentBusy=h.agent||was&&mech.film.queue.length>6;paused=!!h.paused;stage=h.stage||'';if(was!==agentBusy)talk.fetchNew()
+   unheard=0;see=h.now;speed=h.speed;real=h.real||0;mech.film.hurry=speed>=16;mech.film.speed=real?Math.max(real,speed/4):speed;busy=h.busy&&!h.agent||!!pending;const was=agentBusy;agentBusy=h.agent||was&&mech.film.queue.length>6;paused=!!h.paused;stage=h.stage||'';if(was!==agentBusy)talk.fetchNew()
    boxesOf(h);if(h.takes)takes=h.takes;if(h.all)mech.film.whole(h.all,h.pose);else mech.film.add(h.film)
    if(h.said&&h.said.n!==saidN){const first=!saidN;saidN=h.said.n;if(!first&&h.said.text){note(h.said.text,BAD.has(h.said.note)?'bad':h.said.note==='clicks'?'click':'');if(h.said.note==='clicks')navigator.vibrate?.(18);if(/ends|stalls|stretched/.test(h.said.note))navigator.vibrate?.([8,30,8])}}
    if(was!==agentBusy)drawBar();nextAsk=now+(live||h.busy||h.agent||grab?45:320)
@@ -513,7 +537,7 @@ export async function createGarage(host,view,post,noise=null){
  let barKey=''
  function drawBar(){
   if(windy){barKey='';ui.tools.replaceChildren(...tunnel.tools((yaw,pitch)=>{frameCar();want.yaw=yaw;want.pitch=pitch;home=false}));measure=dirty=true;return}
-  const p=mech.pose;if(!p)return;if(agentBusy&&ui.clock){ui.clock.textContent=hours(clockNow());if(ui.real){ui.real.hidden=!(real&&!paused);ui.real.textContent=real?`really ${Math.round(real)}×`:''}}const things=p.hands.map(h=>h.kind?mech.thing(h.kind,h.i):null),key=JSON.stringify([mode_,SCREWS.reduce((n,f)=>n+(f.thing?.where===5),0),p.hands.map(h=>[h.kind,h.i]),things.map(t=>t&&t.kind===TOOL?[t.a,t.b,t.c]:t?.where),p.job.on,p.job.tool,p.job.screw,way,agentBusy,paused,stage,speed,agentBusy?0:Math.floor(clockNow()/60),knob?.id,knob?.value,screw?.id]);if(key===barKey||ui.tools.contains(document.activeElement)&&/INPUT|SELECT/.test(document.activeElement.tagName))return;barKey=key
+  const p=mech.pose;if(!p)return;if(agentBusy&&ui.clock)ui.clock.textContent=hours(clockNow());if(ui.real){ui.real.hidden=!real||paused;ui.real.textContent=real?`really ${Math.round(real)}×`:''}const things=p.hands.map(h=>h.kind?mech.thing(h.kind,h.i):null),key=JSON.stringify([mode_,SCREWS.reduce((n,f)=>n+(f.thing?.where===5),0),p.hands.map(h=>[h.kind,h.i]),things.map(t=>t&&t.kind===TOOL?[t.a,t.b,t.c]:t?.where),p.job.on,p.job.tool,p.job.screw,way,agentBusy,paused,stage,speed,agentBusy?0:Math.floor(clockNow()/60),knob?.id,knob?.value,screw?.id]);if(key===barKey||ui.tools.contains(document.activeElement)&&/INPUT|SELECT/.test(document.activeElement.tagName))return;barKey=key
   const l=[],row=(name,...kids)=>l.push(el('div',{class:'g-hold'},el('b',{text:name}),...kids))
   const pace=()=>el('span',{class:'g-modes',role:'group','aria-label':'Speed of the picture'},...SPEEDS.map(s=>button(s+'×',()=>{wantSpeed=s;nextAsk=0},{'aria-pressed':String(s===speed),'aria-label':s===1?'Real time':s+' times faster'})),speed>4?ui.real=el('span',{class:'g-soft',hidden:true,title:'As fast as this computer can work it out'}):(ui.real=null))
   if(agentBusy)l.push(el('div',{class:'g-hold'},el('b',{text:stage||'The mechanic is at work'}),ui.clock=el('span',{class:'g-soft',text:hours(clockNow()),title:'Workshop clock'}),pace(),button(paused?'Go on':'Pause',()=>{wantPause=!paused;nextAsk=0}),button('Stop',stopHands)))
@@ -812,7 +836,7 @@ export async function createGarage(host,view,post,noise=null){
  let nextHover=0
  async function open(done,{part=null,at=null}={}){
   exit=done;mark=(await post({op:'since'})).mark;const s=await post({op:'state'});touchedNews=0;ready=s.inspect;mine=s.mine||[];see=null;boxed=-1;saidN=0;pending=null;halt=false;apply(s.state)
-  const h=(await post({op:'hands',see:null,boxed:-1})).hands;see=h.now;boxed=h.boxed??-1;saidN=h.said?.n||0;boxesOf(h);takes=h.takes||{};mech.film.speed=speed=h.speed;agentBusy=h.agent;mech.film.whole(h.all,h.pose)
+  const h=(await post({op:'hands',see:null,boxed:-1})).hands;see=h.now;boxed=h.boxed??-1;saidN=h.said?.n||0;boxesOf(h);takes=h.takes||{};mech.film.speed=speed=h.speed;mech.film.hurry=speed>=16;agentBusy=h.agent;mech.film.whole(h.all,h.pose)
   renderer.shadowMap.autoUpdate=false;active=true;vw=0;host.hidden=false;document.body.classList.add('in-garage');canvas.style.touchAction='none';ui.panel.classList.toggle('down',!wide());moving=dirty=true;settled=false;measure=true;barKey='';const b=mech.pose.body;gaze.yaw=gaze.y=Math.atan2(-b[0],-b[1]);gaze.pitch=gaze.x=-.22
   drawBar();drawNow();fit();for(const n of ANGLES)eye[n]=want[n];eye.at.copy(want.at)
   if(part&&parts.has(part)){select(parts.get(part),{go:true})}ui.back.focus({preventScroll:true});await talk.fetchNew();if(at){tab=at==='parts'||at==='order'?'part':at;open_();draw()}

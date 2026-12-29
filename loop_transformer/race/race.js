@@ -544,7 +544,7 @@ let over=0;const LINGER=15e3      // ms
 function animate(now){
  const ms=now-last,dt=Math.min(.1,ms/1000),gone=Math.min(5,ms/1000);last=now      // gone: s since the last picture, for sounds that die away in real time on a slow computer too
  const hush=()=>noise.update(dt,[parked],parked,view.eye,'Chase',true)      // nobody hears the track in there
- if(garage?.active){hush();garage.frame(dt);if(car)vision();requestAnimationFrame(animate);return}
+ if(garage?.active){hush();garage.frame(Math.min(.5,ms/1000));if(car)vision();requestAnimationFrame(animate);return}
  if($('learn')?.open){hush();if(car)vision();requestAnimationFrame(animate);return}      // the pages that explain cover the whole picture
  view.pace(ms)   // before drawing, because a resize clears the canvas
  if(replay&&(menu&&!replay.back||replay.key!==key))endReplay()

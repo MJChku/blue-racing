@@ -51,7 +51,7 @@ def corner_parts(b,k,c):
            variants=[('steel','Steel balls',rod_mass('steel',.047,.052,.026)*.75,'',dict(drag=1.)),('ceramic','Ceramic balls',rod_mass('steel',.047,.052,.026)*.62,'Less rolling drag, dearer',dict(drag=.45))])
     b.ring(f'bearing.{c}',f'upright.{c}',[at(-.125),.343,w[2]],[-s,0,0],.056,4,'M10x1.5',35,name='Bearing flange bolt',lock='patch',load=.65,joint=f'hub.{k}',start=.78)
     b.part(f'hub.{c}',f'Hub, {place}',group,rod_mass('chromoly',.028,.11,.016)+rod_mass('chromoly',.074,.011,.03),[at(-.035),.343,w[2]],
-           dict(shape='group',parts=[dict(shape='shaft',radius=.027,length=.11,axis='x',joints='none',at=[-.03*s,0,0],finish='steel'),dict(shape='disc',radius=.074,inner=.028,width=.011,axis='x',finish='steel')]),[f'bearing.{c}'],explode=away(.70),body=wh)
+           dict(shape='group',parts=[dict(shape='disc',radius=.027,inner=.0112,width=.11,axis='x',at=[-.03*s,0,0],finish='steel'),dict(shape='disc',radius=.074,inner=.028,width=.011,axis='x',finish='steel')]),[f'bearing.{c}'],explode=away(.70),body=wh)
     b.screw(f'hub.{c}',f'bearing.{c}',[at(-.121),.343,w[2]],[-s,0,0],'M30x1.5',24,name='Hub nut',grade='8.8',head='nut',lock='pin',load=.45,joint=f'hub.{k}',id=f'hub.{c}.nut')
     # The disc runs outboard of the upright and of the ends of the lower links and the tie rod, 28 mm inside the centre plane of the wheel; bell, caliper and pads stand by it.
     ro=.19 if front else .18;width=.034 if front else .030;dx=-.028

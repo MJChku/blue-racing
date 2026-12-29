@@ -220,6 +220,10 @@ class Assembly(Wear,Damage,Workshop,Internals,Slack):
         if broke:out['message']=f"The screw broke at about {s['ultimate']*s['nut']*s['diameter']*1e-3:.0f} N·m, before the wrench clicked"
         elif v[3]<1:out['message']='The screw has stretched'
         return out
+    def stays_behind(self,n,l):
+        """Part n stays where it is when those of l go: its other end is open, and screws hold it to something else."""
+        own=[f for f in PARTS[n]['fasteners'] if SCREWS[f]['onto']!=n];in_=[f for f in own if SCREWS[f]['onto'] in l];tight=lambda f:self.screws[f][0]>0 and self.screws[f][3]>0
+        return not any(map(tight,in_)) and any(map(tight,own)) and not all(map(tight,own))
     def do_remove(self,op):
         i=op.get('id')
         if i in SCREWS:
@@ -234,7 +238,7 @@ class Assembly(Wear,Damage,Workshop,Internals,Slack):
         riders=[n for n in dict.fromkeys([*RIDES.get(i,()),*op.get('with',())]) if self.on[n]]
         for p in [i,*riders]:
             for n in USERS.get(p,[]):
-                if self.on[n] and n not in riders:raise ValueError(f"Remove {PARTS[n]['name'].lower()} first")
+                if self.on[n] and n not in riders and not self.stays_behind(n,[i,*riders]):raise ValueError(f"Remove {PARTS[n]['name'].lower()} first")
         tight=[f for f in PARTS[i]['fasteners'] if SCREWS[f]['onto']!=i and self.screws[f][0]>0 and self.screws[f][3]>0]   # a screw that only goes into the part itself comes along with it
         if tight:raise ValueError(f"{len(tight)} screw{'s' if len(tight)>1 else ''} still in: {SCREWS[tight[0]]['name'].lower()}")
         for n in [i,*riders]:
@@ -264,9 +268,9 @@ class Assembly(Wear,Damage,Workshop,Internals,Slack):
         if new is not None and (i,new) not in VARIANT:raise ValueError('No such version of this part')
         root=op.get('onto')                                        # a part off the car, on the bench, that this one goes on
         for n in PARTS[i]['needs']:
-            if not (self.on[n] if root is None else n==root or self.kit.get(n)==root):raise ValueError(f"Fit {PARTS[n]['name'].lower()} first")
+            if not (self.on[n] if root is None else n==root or self.kit.get(n)==root or self.on[n] and any(SCREWS[f]['onto'] in (root,*(k for k,r in self.kit.items() if r==root)) for f in PARTS[i]['fasteners'])):raise ValueError(f"Fit {PARTS[n]['name'].lower()} first")
         for n in USERS.get(i,[]):
-            if self.on[n]:raise ValueError(f"Remove {PARTS[n]['name'].lower()} first")
+            if self.on[n] and not self.stays_behind(n,[i,*(k for k,r in self.kit.items() if r==i)]):raise ValueError(f"Remove {PARTS[n]['name'].lower()} first")
         # The same part goes back on, worn and damaged as it is, unless a new one is asked for, another version is chosen, or the old one is lost.
         if op.get('new') or new not in(None,self.variant[i]) or self.harm.get(i,{}).get('kind')=='lost':
             self.anew(i,new)

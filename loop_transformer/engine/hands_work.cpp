@@ -121,7 +121,8 @@ struct Work {
   Whole& w=*wholes[i];if(w.of==i&&w.made==joints)return w;w=Whole{};w.of=i;w.made=joints;w.in.assign(parts.size(),0);w.add(i);
   if(attached(i)){const int b=base(i);
    for(std::size_t k=0;k<w.m.size();k++)for(int u:parts[w.m[k]].users){if(!attached(u)||base(u)!=b||w.has(u))continue;bool only=true;
-    for(int n:parts[u].needs)if(!w.has(n))only=false;for(int j:parts[u].screws)if(tight(screws[j])&&screws[j].onto!=u&&!w.has(screws[j].onto))only=false;if(only)w.add(u);}}
+    for(int n:parts[u].needs)if(!w.has(n))only=false;for(int j:parts[u].screws)if(screws[j].onto!=u)only=true;      // what is screwed on sits on what its screws hold it to; with those out it comes along
+    for(int j:parts[u].screws)if(tight(screws[j])&&screws[j].onto!=u&&!w.has(screws[j].onto))only=false;if(only)w.add(u);}}
   else for(int k=0;k<int(parts.size());k++)if(parts[k].where==riding&&parts[k].root==i)w.add(k);
   bool first=true;
   for(int k:w.m){const Part& q=parts[k];w.mass+=q.mass;w.rel.push_back(k==i?Pose{}:inverse(parts[i].seat)*q.seat);w.back.push_back(transpose(basis(w.rel.back().q)));if(!q.s.known())continue;
@@ -232,10 +233,12 @@ struct Work {
     if(waits(best.stop)){double far_=0;for(const auto& [d,o,w]:all){if(!waits(w.stop)&&w.free>far_){far_=w.free;best=w;}}}}}
   return best;}
  bool is_out(const Way& w,int i)const{return w.after>0||w.free>=std::min(going(i),w.clear+.02);}
+ // Whether part u stays where it is when those of `l` go: its other end is open, and screws hold it to something else.
+ bool stays_behind(int u,const std::vector<int>& l)const{bool was=false,held=false;for(int j:parts[u].screws){const int o=screws[j].onto;if(o==u)continue;const bool in=std::find(l.begin(),l.end(),o)!=l.end();if(in&&tight(screws[j]))return false;was=was||!tight(screws[j]);held=held||(!in&&tight(screws[j]));}return was&&held;}
  // What still holds a part: a screw through it, or another part that sits on it and on something else.
  Thing holder(int i)const{
   for(int j:parts[i].screws)if(screws[j].onto!=i&&tight(screws[j])&&attached(screws[j].onto)+(screws[j].onto==base(i)))return {screw,j};
-  const Whole& w=whole(i);const int b=base(i);for(int m:w.m)for(int u:parts[m].users)if(attached(u)&&base(u)==b&&!w.has(u))return {part,u};
+  const Whole& w=whole(i);const int b=base(i);for(int m:w.m)for(int u:parts[m].users)if(attached(u)&&base(u)==b&&!w.has(u)&&!stays_behind(u,w.m))return {part,u};
   return {};}
  bool hangs(int i)const{                                // would it stay without hands?
   if(holder(i).kind==screw)return true;if(const int b=base(i);b>=0&&parts[b].where==lying)return true;       // what is pushed onto a part on the mat has nowhere to fall
@@ -245,7 +248,8 @@ struct Work {
  void come_off(int i,Where w){const std::vector<int> all=whole(i).m;const Pose at=pose_of(i);for(int k:all)if(k!=i){parts[k].where=riding;parts[k].root=i;parts[k].version=touch();}
   Part& p=parts[i];p.at=at;p.where=w;p.root=-1;p.version=touch();joints++;}
  // On what a part would go: the base that all it needs share; -3 when they do not, or are not there. who: what is missing.
- int target(int own,int* who_=nullptr)const{int b=-1;bool first=true;for(int n:parts[own].needs){int k=base(n);if(parts[n].where==carried||parts[n].where==lying)k=n;if(k==-2||(!first&&k!=b)){if(who_)*who_=n;return -3;}b=k;first=false;}return b;}
+ int target(int own,int* who_=nullptr)const{int b=-1;bool first=true;for(int n:parts[own].needs){int k=base(n);if(parts[n].where==carried||parts[n].where==lying)k=n;if(!first&&k!=b&&k!=-2&&std::min(k,b)==-1){const int l=std::max(k,b);for(int j:parts[own].screws)if(const int o=screws[j].onto;o!=own&&(o==l||base(o)==l)){k=b=l;break;}}      // half of it lies here: there it can be screwed on
+  if(k==-2||(!first&&k!=b)){if(who_)*who_=n;return -3;}b=k;first=false;}return b;}
  // The frame of the car as that base has it, for a part of this group.
  Pose frame_at(int b,int g)const{return b<0?group(g):parts[b].at*inverse(parts[b].seat);}
 
@@ -351,11 +355,21 @@ struct Work {
   return false;}
  double unseen(const Scene& o,const std::vector<std::pair<V,double>>& l,V eye,double most=9)const{double v=0;for(const auto& [p,w]:l)if(hidden(o,p,eye)){v+=w;if(v>=most)break;}return v;}
  // How much of a part the eyes see from here, through all that stands around it: the share of looks at its surface that meet this part first. The head leans a little for it, as it does at work.
- double shown(int i)const{const Shape& s=parts[i].s;if(s.skin.empty())return 1;const Pose at=pose(parts[i]);const V c=at.at(s.middle);const std::size_t step=std::max<std::size_t>(1,s.skin.size()/60);int all=0,seen=0;const Scene o=between(c,eye(body),s.far+.2);
+ // `most`: only whether it is more than that share, which is known sooner; then 1 or 0.
+ double shown(int i,double most=-1)const{const Shape& s=parts[i].s;if(s.skin.empty())return 1;const Pose at=pose(parts[i]);const V c=at.at(s.middle);const std::size_t step=std::max<std::size_t>(1,s.skin.size()/60);int all=0,seen=0;const Scene o=between(c,eye(body),s.far+.2);
   auto met=[&](const Solid& q,V from,V u,double l){const double t0=dot(q.c-from,u);if(norm(q.c-from-u*std::clamp(t0,0.,l))>q.s->far+.01)return 9.;double a,b;if(!q.span(from,u,.05,a,b))return 9.;double t=std::max(0.,t0-q.s->far-.01);while(t+.045<a)t+=.045;for(;t<l+.004&&t<=b;){const V x=q.back(from+u*t);if(q.s->beside(x,.05)){t+=.045;continue;}const double g=q.s->gap(x,.10);if(g<.004)return t;t+=std::clamp(g-.003,.003,.095);}return 9.;};
-  for(std::size_t k=0;k<s.skin.size();k+=step){all++;const V p=at.at(s.skin[k]);for(V n:{V{},V{.13,0,0},V{-.13,0,0},V{0,.06,.08}}){const V e=beside_eye(body,n),d=p-e;const double l=norm(d);const V u=d*(1/l);double own=l;for(const Solid& q:o.things)if(q.who==i)own=std::min(own,met(q,e,u,l));
+  const int points=int((s.skin.size()+step-1)/step);
+  for(std::size_t k=0;k<s.skin.size();k+=step){if(most>=0){if(double(seen)/points>most)return 1;if(double(seen+points-all)/points<=most)return 0;}all++;const V p=at.at(s.skin[k]);for(V n:{V{},V{.13,0,0},V{-.13,0,0},V{0,.06,.08}}){const V e=beside_eye(body,n),d=p-e;const double l=norm(d);const V u=d*(1/l);double own=l;
+    // What stops the last look before the box round the part stops this one too, wherever the part itself begins.
+    if(o.last>=0){double begin=l;for(const Solid& q:o.things)if(double a,b;q.who==i&&q.span(e,u,.05,a,b))begin=std::min(begin,a);if(met(o.things[o.last],e,u,begin-.004)<9)continue;}
+    for(const Solid& q:o.things)if(q.who==i)own=std::min(own,met(q,e,u,l));
     bool free_=o.last<0||met(o.things[o.last],e,u,own-.004)>=9;for(int j=0;j<int(o.things.size())&&free_;j++){const Solid& q=o.things[j];if(q.who!=i&&j!=o.last&&met(q,e,u,own-.004)<9){free_=false;o.last=j;}}if(free_){seen++;break;}}}
-  return double(seen)/all;}
+  if(most>=0)return double(seen)/all>most;return double(seen)/all;}
+ // The same question is asked more than once while nothing moves.
+ struct Asked {double time=-1,most=0;std::uint64_t mark=0;Body from{};bool on=false,yes=false;int tool=-1;Thing held[2]{};};mutable std::vector<Asked> asked;
+ bool shows(int i,double most)const{if(asked.size()!=parts.size())asked.assign(parts.size(),{});Asked& a=asked[i];const Asked now{time,most,moves,body,job.on,false,job.tool,{hands[0].holds,hands[1].holds}};
+  const bool same=a.time==now.time&&a.most==most&&a.mark==now.mark&&a.on==now.on&&a.tool==now.tool&&a.held[0]==now.held[0]&&a.held[1]==now.held[1]&&a.from.x==body.x&&a.from.z==body.z&&a.from.yaw==body.yaw&&a.from.high==body.high&&a.from.lean==body.lean&&a.from.lie==body.lie;
+  if(!same){a=now;a.yes=shown(i,most)>0;}return a.yes;}
  std::vector<Rod> my_arms(const Body& b)const{std::vector<Rod> l;for(int h=0;h<2;h++){const V w=wrist(hands[h].x),s=shoulder(b,h),e=elbow(w,s,h,swing[h]);l.push_back({w,e,.045});l.push_back({e,s,.055});l.push_back({w,hands[h].x.at({0,.03,0}),.034});}return l;}
  V beside_eye(const Body& b,V n)const{const V f=ahead(b);return eye(b)+V{-f.z,0,f.x}*n.x+V{0,n.y,0}+f*n.z;}
  V eyes()const{const V e=beside_eye(body,nod),d=unit(gaze-e);const double low=std::clamp(-d.y,0.,1.);return e+ahead(body)*(.075*low)-V{0,.03*low,0};}      // the head bends down to what lies low
@@ -422,13 +436,18 @@ struct Work {
   double least=1e9;const auto map=floor_map(),toes=floor_map(.08,true,false);const auto& d=ways(map,toes,cell(body.x,body.z));
   // Who works stands closer than who walks past: with the toes at the sill.
   std::vector<unsigned char> low;if(t.y<BOARD+REACH)low=floor_map(.1,false,false);
-  auto cost=[&](const Body& b)->double{
-   const bool only=!sought.empty();const double s=only?.45:strain(b,l);if(s>REACH-.03)return 1e9;
-   const bool here=std::hypot(b.x-body.x,b.z-body.z)<.02&&(b.lie>.5)==(body.lie>.5);double go_=0;
+  const bool only=!sought.empty();
+  // The cheap part of what a place costs: the reach, the way there, knees and back. go_: the way there.
+  auto cheap=[&](const Body& b,double& go_)->double{go_=0;
+   const double s=only?.45:strain(b,l);if(s>REACH-.03)return 1e9;
+   const bool here=std::hypot(b.x-body.x,b.z-body.z)<.02&&(b.lie>.5)==(body.lie>.5);
    if(b.lie>.5){if(!here){if(body.lie>.5&&rolls(body,b,skip))go_=.35+.35*std::hypot(b.x-body.x,b.z-body.z);else{const double s_=out_from_under(b,low);if(s_<0||!rolls(moved(b,s_),b,skip))return 1e9;const V p=foot(moved(b,s_));const double way_=d[cell(p.x,p.z)];if(way_>1e8)return 1e9;go_=1.8+.35*way_;}}}
    else if(!here){const int c=cell(b.x,b.z);if(toes[c]==2||d[c]>1e8)return 1e9;go_=.35+.35*d[c]+(body.lie>.5?1.5:0);}
    const Hips k=b.lie>.5?Hips{0,0,0}:hips(b.high,b.lean);if(k.y>.951)return 1e9;
-   double v=go_+.8*k.knees+1.1*std::max(0.,b.lean-.1)+2*std::max(0.,s-.52)+2*std::max(0.,.30-s);if(v>=least)return v;
+   return go_+.8*k.knees+1.1*std::max(0.,b.lean-.1)+2*std::max(0.,s-.52)+2*std::max(0.,.30-s);};
+  // And all of it. It is given up as soon as it comes to `least`.
+  auto cost=[&](const Body& b,double v,double go_,double least)->double{if(v>=least)return v;
+   const bool here=std::hypot(b.x-body.x,b.z-body.z)<.02&&(b.lie>.5)==(body.lie>.5);
    const V c0=chest(b),f=ahead(b),hip=this->hip(b);
    v+=25*std::max(0.,.13-metal(b.lie>.5?crown(b):c0+V{0,.24,0}+f*.06,.13,skip));if(v>=least)return v;
    for(double q:{0.,.45,.8}){const V p=c0+(hip-c0)*q;v+=20*std::max(0.,.14-metal(p,.14,skip))+20*std::max(0.,.12-walls(p,.12));if(v>=least)return v;}
@@ -438,19 +457,36 @@ struct Work {
    const V e=eye(b);v+=25*std::max(0.,.12-metal(e,.12,skip));if(only)v+=4*std::max(0.,.40-norm(e-t))+.8*std::max(0.,norm(e-t)-.7);if(see)v+=2.4*std::max(0.,.60-dot(phys::unit(e-*see),facing_))+4*std::max(0.,.42-norm(e-*see));      // the head stays out of the metal, and looks at a screw from in front if it can
    if(v>=least)return v;const int dark=darkness(b,see?*see:t,skip);if(dark)v+=(see?.4:.25)+.06*std::min(8,dark);
    if(v<least&&!goals_.empty()){before_me.arms.clear();for(const auto& r:l)if(r.hand>=0){const V s=shoulder(b,r.hand),e=elbow(r.p,s,r.hand);before_me.arms.push_back({r.p,e,.045});before_me.arms.push_back({e,s,.055});}
-    double w=1e9;for(V n:{V{0,0,0},V{.10,0,0},V{-.10,0,0},V{0,.06,-.08}})w=std::min(w,2*norm(n)+(only?20:6)*unseen(before_me,goals_,beside_eye(b,n)));v+=w;}
+    double w=1e9;for(V n:{V{0,0,0},V{.10,0,0},V{-.10,0,0},V{0,.06,-.08}}){const double k=only?20:6,most=(std::min(w,least-v)-2*norm(n))/k+1e-9;if(most<=0)continue;const double u=unseen(before_me,goals_,beside_eye(b,n),most);if(u<most)w=std::min(w,2*norm(n)+k*u);}v+=w;}      // no longer than it can still be the best
    if(!only)for(const auto& r:l){if(v>=least)return v;bool way_=false;for(int h=0;h<2&&!way_;h++)if((r.hand<0||r.hand==h)&&norm(r.p-shoulder(b,h))<REACH)way_=barred(b,r.p,h,skip)<0;if(!way_)v+=9;}      // an arm does not go through metal, however well he would see
    return v;};
   // Bent so far ahead that he would fall over his toes he needs something before the hips or under the chest to lie on.
   auto rests=[&](const Body& b){const V c=chest(b),h=hip(b);for(double q:{.25,.45,.65,.85})if(metal(c+(h-c)*q,.17,skip)<.16)return true;return false;};
-  auto consider=[&](const Body& b){if(b.lean>.65&&!rests(b))return;const double v=cost(b);if(v<least){least=v;best=b;}};
+  auto consider=[&](const Body& b){if(b.lean>.65&&!rests(b))return;double go_;const double v=cost(b,cheap(b,go_),go_,least);if(v<least){least=v;best=b;}};
   consider(body);const double aside=aim>1||l[0].hand<0?0:l[0].hand?-.12:.12;       // the shoulder of the working hand before the work
   double wide=0;for(std::size_t i=0;i<aim;i++)wide=std::max(wide,std::hypot(l[i].p.x-t.x,l[i].p.z-t.z));wide=std::max(0.,wide-.18);      // hands further apart than the shoulders reach outwards too, and he has to be that much closer
   // First with the work before him. If that way goes through metal: beside him too, and with the chest far ahead over a sill or into an opening.
-  for(double beside:{0.,.32,-.32}){if(beside!=0&&least<2.5)break;
-  for(double high:{1.42,1.32,1.2,1.1,.92,.74,.60,.48})for(double lean:{.05,.22,.42,.62,.80})if((high>.65||lean>.3)&&(lean<.5||least>2.5)&&(lean<.7||high>.95))for(int k=0;k<24;k++)for(double r:sought.empty()?std::vector<double>{.26,.38,.50}:std::vector<double>{.30,.50,.75,1.0}){
-   Body b=body;b.lie=0;b.yaw=k*pi/12;b.high=high;b.lean=lean;const V f=ahead(b);const double up=t.y-high,r2=!sought.empty()?r:std::min(r,std::sqrt(std::max(.004,(REACH-.045)*(REACH-.045)-up*up-wide*wide)));const double by=aside+beside;b.x=t.x-f.x*(r2+lean)+f.z*by;b.z=t.z-f.z*(r2+lean)-f.x*by;
-   if(std::abs(up)<(sought.empty()?.57:1.1))consider(b);}}
+  // The best is the first of the cheapest in this order: high before low, upright before bent. To find it soon, those that look cheap are worked out first, and most others then need no second look.
+  // Far bent ones count only as long as nothing before them came down to `good`.
+  constexpr double good=2.5;struct Try {Body b;double v,go_;int at;bool bent;};std::vector<Try> all;std::vector<int> soon;
+  for(double beside:{0.,.32,-.32}){if(beside!=0&&least<good)break;
+   const bool open_=least>good;all.clear();soon.clear();int count_=0,first=-1;      // first: which of these is the best one so far, -1 one from before
+   for(double high:{1.42,1.32,1.2,1.1,.92,.74,.60,.48})for(double lean:{.05,.22,.42,.62,.80})if((high>.65||lean>.3)&&(lean<.5||open_)&&(lean<.7||high>.95))for(int k=0;k<24;k++)for(double r:sought.empty()?std::vector<double>{.26,.38,.50}:std::vector<double>{.30,.50,.75,1.0}){
+    Body b=body;b.lie=0;b.yaw=k*pi/12;b.high=high;b.lean=lean;const V f=ahead(b);const double up=t.y-high,r2=!sought.empty()?r:std::min(r,std::sqrt(std::max(.004,(REACH-.045)*(REACH-.045)-up*up-wide*wide)));const double by=aside+beside;b.x=t.x-f.x*(r2+lean)+f.z*by;b.z=t.z-f.z*(r2+lean)-f.x*by;
+    count_++;if(std::abs(up)>=(sought.empty()?.57:1.1))continue;double go_;const double v=cheap(b,go_);if(v<least)all.push_back({b,v,go_,count_,lean>=.5});}
+   // A tie goes to the one that comes first.
+   const auto limit=[&](const Try& q){return first>=0&&q.at<first?std::nextafter(least,1e10):least;};
+   const auto full=[&](Try& q,double most){return q.b.lean>.65&&!rests(q.b)?1e9:cost(q.b,q.v,q.go_,most);};
+   const auto take=[&](const Try& q,double v){if(v<limit(q)){least=v;best=q.b;first=q.at;}};
+   for(int i=0;i<int(all.size());i++)if(!all[i].bent)soon.push_back(i);
+   std::stable_sort(soon.begin(),soon.end(),[&](int i,int j){return all[i].v<all[j].v;});
+   std::vector<double> known(all.size(),-1);for(int i:soon){if(all[i].v>least)break;const double most=limit(all[i]),v=full(all[i],most);if(v<most){known[i]=v;take(all[i],v);}}
+   // Most often no bent one is better than that, and then their order does not matter either.
+   bool better=false;if(open_){soon.clear();for(int i=0;i<int(all.size());i++)if(all[i].bent&&all[i].v<limit(all[i]))soon.push_back(i);std::stable_sort(soon.begin(),soon.end(),[&](int i,int j){return all[i].v<all[j].v;});for(int i:soon){const double most=limit(all[i]);if(full(all[i],most)<most){better=true;break;}}}
+   if(better)for(int i=0;i<int(all.size());i++){Try& q=all[i];const double just=std::nextafter(good,9.);
+    if(q.bent){const double most=std::max(just,limit(q)),v=q.v<most?full(q,most):1e9;if(v<most)take(q,v);if(v<just){int j=i;while(j+1<int(all.size())&&all[j+1].bent&&all[j+1].b.high==q.b.high&&all[j+1].b.lean==q.b.lean){Try& u=all[++j];const double m=limit(u);const double w=u.v<m?full(u,m):1e9;take(u,w);}break;}}
+    else if(q.v<just&&(known[i]>=0?known[i]:full(q,just))<just){break;}}
+  }
   // Under the car, on his back on the roller board.
   if(least>2&&t.y>BOARD+.05&&t.y<BOARD+REACH-.045)for(int k=0;k<24;k++)for(double along:{.32,.18,.04,-.10})for(double by:{0.,.2,-.2}){Body b=body;b.lie=1;b.high=BOARD;b.lean=0;b.yaw=k*pi/12;const V f=ahead(b);b.x=t.x-f.x*along+f.z*(aside+by);b.z=t.z-f.z*along-f.x*(aside+by);consider(b);}
   if(least<1e8)return true;
@@ -838,7 +874,7 @@ struct Work {
    const Thing t{part,i};if(!gripped(t))return fail(empty,t);if(attached(i))return fail(seated,t);const int own=parts[i].twin<0?i:parts[i].twin;const Part& p=parts[own];
    if(own!=i&&attached(own))return fail(sits,{part,own});
    int n=-1;const int b=target(own,&n);if(b==-3)return fail(nothing,{part,n});if(b==i)return fail(nothing,t);
-   for(int u:p.users)if(attached(u)&&base(u)==b)return fail(sits,{part,u});
+   {const std::vector<int> l=own==i?whole(i).m:std::vector<int>{own};for(int u:p.users)if(attached(u)&&base(u)==b&&!stays_behind(u,l))return fail(sits,{part,u});}
    // How it would come off again is how it goes on.
    const Where was=parts[own].where;const int root_=parts[own].root;const Pose lay=parts[own].at;focus=b;
    const std::vector<int> all=own==i?whole(i).m:std::vector<int>{own};Way w;
@@ -1251,6 +1287,7 @@ EXPORT int work_barred(const Work* w,int h){const auto t=w->hands[h].holds;retur
 // How far the middle of forearm and upper arm of hand h is from metal, m (below zero: in it), and in which part.
 EXPORT void work_sleeve(const Work* w,int h,double o[4]){const auto s=w->shoulder(w->body,h),a=w->wrist(w->hands[h].x),e=w->elbow(a,s,h,w->swing[h]);const auto t=w->hands[h].holds;const int skip=t.kind==work::part?t.i:-1;for(int k=0;k<2;k++){double d=.1;int who=-1;const auto p=k?e:a,q=k?s:e;for(int i=0;i<=8;i++){int n=-1;const double g=w->metal(p+(q-p)*(i/8.),.1,skip,-1,&n);if(g<d){d=g;who=n;}}o[k]=d;o[2+k]=who;}}
 // The same place by place: rows of x, y, z, weight, what is before it (-1 nothing, -2 a tool, -3 an arm, else the part).
+EXPORT int work_shows(const Work* w,int i,double most){return w->shows(i,most);}
 EXPORT int work_before(const Work* w,double* o){int n=0;for(const auto& [p,k]:w->goals(w->minded)){auto s=w->between(p,w->eyes(),.05);s.arms=w->my_arms(w->body);int who=-1;w->hidden(s,p,w->eyes(),.03,&who);for(double x:{p.x,p.y,p.z,k,double(who)})*o++=x;n++;}return n;}
 EXPORT void work_touches(const Work* w,int h,double o[7]){w->touches(h,o);}
 // body 6, lift, spin 4, two hands of (pose 7, bends 15, across, spread, kind, index), job: on, tool, screw, torque, angle, note, kind, index, value, time, hardest landing, its part, shaken part, by

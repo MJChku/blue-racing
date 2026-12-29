@@ -98,6 +98,12 @@ class Slack:
     def read_screws(self,screws,driven=False):
         """The rows of the engine into this car. Returns the ids that changed, and of those the ones that were in and are not any more."""
         old=self.given[:,H.STATE_AT];new=np.flatnonzero((np.abs(screws-old)>1e-12).any(1)&(np.abs(screws-old)>1e-6*np.abs(old)).any(1));f=spread_of(self.seed);fell=set();out=[]
+        # Most of the time some have only used up a little more of their life: nothing sits otherwise than before.
+        sits=(screws[new]!=old[new])[:,np.arange(screws.shape[1])!=3].any(1) if driven and len(new) else np.ones(len(new),bool)
+        for n,used in zip(new[~sits].tolist(),screws[new[~sits],3].tolist()):
+            if self.screws[IDS[n]][3]>0:self.tired[IDS[n]]=min(1.,used);out.append(IDS[n])
+        if len(new) and not sits.any():self.given[:,H.STATE_AT]=screws;self.cache=None;return out,fell
+        new=new[sits]
         for n in new.tolist():
             q,v=IDS[n],self.screws[IDS[n]];turns,clamp,good,used,bed,done,*marks=screws[n].tolist();s=SCREWS[q]
             if v[3]>0 and (turns<=0 or good<=0):fell.add(q)

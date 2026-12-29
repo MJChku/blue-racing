@@ -324,6 +324,7 @@ int car_hold(World* w,int i,const double* const tables[10],const int counts[10])
  if(!w || i<0 || std::size_t(i)>=w->cars.size() || !w->cars[i].active || !tables || !counts)return -1;
  try{Holdings a;if(!read_holdings(a,tables,counts))return -1;
   auto& car=w->cars[i];for(const auto& p:car.setup->pieces)if(p.part>=int(a.h.pieces.size()))return -1;
+  a.wait=.05*(i%8);                                    // not all cars look after their screws in the same step
   car.held=std::move(a);car.air_pushes();car.held.h.survey();car.held.h.plan();car.aero_age=0;car.drain();for(auto& s:car.seen)for(auto& e:s)e={};car.hold_joints(true);return 0;}catch(...){return -1;}
 }
 int car_seat(World* w,int i,int j,const double seat[4]){
