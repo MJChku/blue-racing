@@ -300,7 +300,7 @@ import('./learn.js').then(m=>m.attach(d=>post('/garage',{owner:pilot(),...d}),op
  openMenu(true);const who=document.querySelector('[name=who][value=person]');if(!who.checked)who.click();$('test').scrollIntoView({block:'center'});$('test').focus()}))
 // Why the car cannot start, or what the last race did to it, with two ways to put it right.
 let carePart=null
-function showCare(why,part){carePart=part;$('careFix').hidden=false;text('careText',why);$('care').hidden=false;$('careOpen').parentElement.hidden=false}
+function showCare(why,part){carePart=part;$('careFix').hidden=$('careMend').hidden=false;text('careText',why);$('care').hidden=false;$('careOpen').parentElement.hidden=false}
 function endCare(){$('care').hidden=true;if(car)sessionStorage.setItem('careDone',raceId())}
 const raceId=()=>key+':'+state?.race
 async function refused(e){
@@ -308,11 +308,13 @@ async function refused(e){
  if(!part){const {inspect}=await post('/garage',{owner:pilot(),op:'inspect'}).catch(()=>({}));carePart=inspect?.problems?.find(x=>x.part)?.part}
 }
 $('careOpen').onclick=()=>openGarage(carePart)
+// The mechanic starts at once, and the owner watches.
+$('careMend').onclick=async()=>{const b=$('careMend');b.disabled=true;try{await openGarage(null,'talk');await post('/garage',{owner:pilot(),op:'job',do:'repair'})}catch(e){text('careText',e.message)}finally{b.disabled=false}}
 // Another car as delivered. It costs everything that was built on this one, so it is asked twice.
 $('careFix').onclick=async()=>{
  const b=$('careFix');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='This one is taken away then. Order?';setTimeout(()=>{delete b.dataset.sure;b.textContent='Order another car'},5000);return}
  delete b.dataset.sure;b.disabled=$('careOpen').disabled=true
- try{await post('/garage',{owner:pilot(),op:'order',id:'car'});text('careText','Another car is ordered. It comes to your garage by the clock there, and the van takes this one away. Under Car and builds the garage lets that time pass.');b.hidden=true;if(car)sessionStorage.setItem('careDone',raceId())}
+ try{await post('/garage',{owner:pilot(),op:'order',id:'car'});text('careText','Another car is ordered. It comes to your garage by the clock there, and the van takes this one away. Under Car and builds the garage lets that time pass.');b.hidden=$('careMend').hidden=true;if(car)sessionStorage.setItem('careDone',raceId())}
  catch(e){text('careText',$('careText').textContent+' No car was ordered. '+e.message)}finally{b.disabled=$('careOpen').disabled=false;b.textContent='Order another car'}
 }
 async function enter(op){

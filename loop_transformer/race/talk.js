@@ -19,7 +19,7 @@ export function createTalk({el,button,post,note,draw,invite}){
   const groups=new Map();for(const j of jobs){if(!groups.has(j.group))groups.set(j.group,[]);groups.get(j.group).push(j)}
   chosen||=jobs[0]?.id||'';const pick=el('select',{'aria-label':'Job for the mechanic',onchange:e=>{chosen=e.target.value;draw(true)}},...[...groups].map(([g,l])=>el('optgroup',{label:g},...l.map(j=>el('option',{value:j.id,text:j.name})))));pick.value=chosen
   const j=jobs.find(j=>j.id===chosen)
-  return [el('h4',{text:'Ask for a job'}),j?pick:null,j?el('p',{class:'g-soft',text:'About '+j.minutes+' minutes on the workshop clock, with the wait for the parts. You see every step, and you can make it faster, pause it or stop it.'}):null,
+  return [el('div',{class:'g-row'},button('Repair the damage',()=>ask({do:'repair'}),{class:'g-main'})),el('p',{class:'g-soft',text:'After a crash. The mechanic looks for the damage and repairs what is possible, step by step.'}),el('h4',{text:'Ask for a job'}),j?pick:null,j?el('p',{class:'g-soft',text:'About '+j.minutes+' minutes on the workshop clock, with the wait for the parts. You see every step, and you can make it faster, pause it or stop it.'}):null,
    el('div',{class:'g-row'},j?button('Do this job',()=>ask({id:chosen}),{class:'g-main'}):null,button('Look the car over',()=>ask({do:'look'})),button('Put back what is off',()=>ask({do:'finish'})))]
  }
  const WHO={you:'You',agent:'Mechanic',garage:'Garage'}

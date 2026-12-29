@@ -227,7 +227,8 @@ class Assembly(Wear,Damage,Workshop,Internals,Slack):
             if v[0]>0 and v[3]>0:raise ValueError('Unscrew it first')
             v[:]=[0.,0.,0.,v[3]];return self.changed(screws=[i])
         if i not in PARTS:raise ValueError('No such part')
-        if self.kit.pop(i,None):return self.changed(parts=[i])      # it comes off something that is off the car itself
+        if self.kit.pop(i,None):                                    # it comes off something that is off the car itself, with what sits on it
+            l=[n for n in op.get('with',()) if n in self.kit];self.kit.update(dict.fromkeys(l,i));return self.changed(parts=[i,*l])
         if not self.on[i]:raise ValueError('It is already off')
         # Riders stay mounted on it and come off with it. `with`: what the hands of the mechanic took along, see engine/hands_work.cpp.
         riders=[n for n in dict.fromkeys([*RIDES.get(i,()),*op.get('with',())]) if self.on[n]]

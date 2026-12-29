@@ -220,13 +220,13 @@ class Hands:
         if d.get('id') is not None:
             if not asked:raise ValueError('The mechanic does not know this job yet')
             kind,parts=asked['do'],asked['parts']
-        elif kind in ('change','refit') and not any(set(parts)==set(j['parts']) for j in jobs.experience()['jobs']):raise ValueError('The mechanic does not know this job yet')      # only what was seen to run to the end
-        if kind not in ('change','refit','look','finish') or not isinstance(parts,list) or not all(i in PARTS for i in parts):raise ValueError('There is no such job')
+        elif kind in ('change','refit','mend') and not any(set(parts)==set(j['parts']) for j in jobs.experience()['jobs']):raise ValueError('The mechanic does not know this job yet')      # only what was seen to run to the end
+        if kind not in ('change','refit','look','finish','mend','repair') or not isinstance(parts,list) or not all(i in PARTS for i in parts):raise ValueError('There is no such job')
         b=self.bay(owner)
         with b.lock:
             if b.work:raise ValueError('My hands are still busy with the last steps')
             b.shop.stop();b.clear();self.commit(b,owner,'agent' if agent else 'you');b.results=[];b.told_up_to=0;b.work=dict(steps=[],halt=False);b.stage=''
-        text=(asked or {}).get('name') or dict(look='Look the car over',finish='Put back what is off').get(kind) or 'Change: '+', '.join(PARTS[i]['name'].lower() for i in parts)
+        text=(asked or {}).get('name') or dict(look='Look the car over',finish='Put back what is off',repair='Repair the damage').get(kind) or 'Change: '+', '.join(PARTS[i]['name'].lower() for i in parts)
         if not agent:self.post(owner,'you',text,job=True)
         threading.Thread(target=self.perform_job,args=(b,owner,kind,parts),daemon=True).start();return dict(started=text)
     def perform_job(self,b,owner,kind,parts):
@@ -245,6 +245,8 @@ class Hands:
             try:
                 if kind=='look':p.look()
                 elif kind=='finish':p.finish()
+                elif kind=='mend':p.mend(parts[0])
+                elif kind=='repair':p.repair()
                 else:p.change(parts,kind=='change')
             except Halt:
                 off=[i for i in PARTS if not b.car.on[i]];say('I stop here, as you said.'+(f" Off the car: {', '.join(PARTS[i]['name'].lower() for i in off[:12])}{f' and {len(off)-12} more' if len(off)>12 else ''}." if off else ''))

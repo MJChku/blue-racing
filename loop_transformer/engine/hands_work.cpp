@@ -328,6 +328,7 @@ struct Work {
  // On the board: the same man `s` metres further to his feet; how far he has to roll that way until he has free air over him and can sit up, -1 when he meets something;
  // and whether the way between two places is free.
  Body moved(Body b,double s)const{const V f=ahead(b);b.x+=f.x*s;b.z+=f.z*s;return b;}
+ std::vector<Body> trail;                              // where he lay one after the other since he went under: the way back when there is no straight way out
  double out_from_under(const Body& b,const std::vector<unsigned char>& low)const{if(low.empty())return -1;const V feet=foot(b),head_=chest(b)-ahead(b)*.45;      // where he lies already there is room for him
   const auto free_=[&](V p){if(low[cell(p.x,p.z)]!=2)return true;if(b.lie<.5||body.lie<.5||std::hypot(b.x-body.x,b.z-body.z)>.05)return false;const V e=V{feet.x-head_.x,0,feet.z-head_.z},r{p.x-head_.x,0,p.z-head_.z};const double u=std::clamp(dot(r,e)/std::max(.01,dot(e,e)),0.,1.);return norm(r-e*u)<.3;};
   for(double s=0;s<4.2;s+=.1){const Body q=moved(b,s);const V f=ahead(b),c=chest(q);bool clear=true;for(double u:{-.45,0.,.49,.9,1.29}){const V p=c+f*u;if(!free_(p))return -1;for(double w:{-.2,.2}){const V r=p+V{-f.z,0,f.x}*w;if(!free_(r))return -1;}}
@@ -411,10 +412,10 @@ struct Work {
   return [this,goal,with,s](double dt)->int{
    if(!s->begun){s->begun=true;Body g=goal;const bool down=body.lie>.5,lies=g.lie>.5;if(lies){g.lie=1;g.high=BOARD;g.lean=0;}
     if(!down&&!lies)s->l={go_to(g,with)};
-    else if(down&&lies&&rolls(body,g,-1))s->l={roll(g)};
+    else if(down&&lies&&rolls(body,g,-1)){trail.push_back(g);s->l={roll(g)};}
     else{if(anchored(0)||anchored(1)){kept=anchored(0)?0:1;return fail(far,{});}const auto low=floor_map(.1,false,false);
-     if(down){const double o=out_from_under(body,low);if(o<0)return fail(blocked,{});const Body e=moved(body,o);Body up=e;const V p=foot(e);up.lie=0;up.x=p.x;up.z=p.z;up.high=.62;up.lean=.30;Body tall=up;tall.high=1.34;tall.lean=.05;s->l={roll(e),turn_over(up),now([this]{board.with=false;return 1;}),go_to(tall,true)};}
-     if(lies){const double o=out_from_under(g,low);if(o<0)return fail(blocked,{});const Body e=moved(g,o);const V p=foot(e),m=chest(e)+ahead(e)*.25;Body at=e;at.lie=0;at.x=p.x;at.z=p.z;at.high=1.34;at.lean=.05;Body sit=at;sit.high=.62;sit.lean=.30;
+     if(down){double o=out_from_under(body,low);Body from=body;for(int k=int(trail.size())-1;o<0&&k>=0;k--){from=trail[k];s->l.push_back(roll(from));o=out_from_under(from,low);}if(o<0)return fail(blocked,{});const Body e=moved(from,o);Body up=e;const V p=foot(e);up.lie=0;up.x=p.x;up.z=p.z;up.high=.62;up.lean=.30;Body tall=up;tall.high=1.34;tall.lean=.05;for(Task t:{Task(roll(e)),Task(turn_over(up)),Task(now([this]{board.with=false;return 1;})),Task(go_to(tall,true))})s->l.push_back(t);}
+     if(lies){const double o=out_from_under(g,low);if(o<0)return fail(blocked,{});trail={g};const Body e=moved(g,o);const V p=foot(e),m=chest(e)+ahead(e)*.25;Body at=e;at.lie=0;at.x=p.x;at.z=p.z;at.high=1.34;at.lean=.05;Body sit=at;sit.high=.62;sit.lean=.30;
       if(std::hypot(board.x-m.x,board.z-m.z)>.3){Body b=at;const auto map=floor_map();bool ok=false;for(double e_:{DRAWN,-DRAWN}){b.x=board.x+std::sin(board.yaw)*e_;b.z=board.z+std::cos(board.yaw)*e_;b.yaw=e_>0?board.yaw:board.yaw+pi;if(map[cell(b.x,b.z)]!=2){ok=true;break;}}if(ok)s->l.push_back(go_to(b,true));Body low_=b;low_.high=1.0;low_.lean=.35;s->l.push_back(slide(low_));s->l.push_back(now([this]{board.with=true;return 1;}));}
       s->l.push_back(go_to(at,true));s->l.push_back(now([this]{board.with=false;return 1;}));s->l.push_back(slide(sit));s->l.push_back(turn_over(e));s->l.push_back(roll(g));}
      else s->l.push_back(go_to(g,with));}}

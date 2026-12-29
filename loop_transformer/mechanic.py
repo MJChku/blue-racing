@@ -262,10 +262,14 @@ class Shop:
         if _lib.work_do(self.w,OPS[op],hand,kind,i,_p(x))<0:raise ValueError('I do not know how to do that')
     def lead(self,move=(0,0,0),twist=0.,way=0.):_lib.work_lead(self.w,_p(row(move)),float(twist),float(way))
     def thing(self,what,new=False):
-        """(kind, number) of a tool, part or screw by its id. `new`: the one that came from the store."""
+        """(kind, number) of a tool, part or screw by its id. `new`: the one that came from the store; 'old': the one that was exchanged."""
         if what in SCREW_AT:return SCREW,SCREW_AT[what]
         if what in TOOL_AT:return TOOL,TOOL_AT[what]
         if what in PARTS:
+            if new=='old':
+                k=next((k for k,b in self.boxes.items() if b['part']==what and not b['new']),None)
+                if k is None:raise ValueError('It is not here')
+                return PART,k
             if new:
                 k=next((k for k,b in self.boxes.items() if b['part']==what and b['new']),None)
                 if k is None:raise ValueError(f"There is no new {PARTS[what]['name'].lower()} here. Order it first")
@@ -314,7 +318,7 @@ class Shop:
             at,_,t=point(s.get('at'));self.do('go',0,*t,*at,1);return lambda f:self.see(t,car)
         elif do=='take':
             self.fell=None
-            t=self.thing(s.get('what'),bool(s.get('new')));n=self.free_hand(t[0],wish)
+            t=self.thing(s.get('what'),s.get('new'));n=self.free_hand(t[0],wish)
             if t[0]==SCREW:self.do('fetch',n,SCREW,t[1],1 if s.get('new') else 0)
             else:
                 size=self.size_of(t[1],s) if t[0]==TOOL else None

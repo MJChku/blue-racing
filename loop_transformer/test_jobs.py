@@ -2,7 +2,8 @@
 import re,time,unittest
 from pathlib import Path
 import jobs
-from assembly import PARTS,SCREWS
+from assembly import Assembly,PARTS,SCREWS
+from mechanic import BOOK,Shop
 from test_garage_agent import Case,OWNER,OTHER
 
 class Jobs(Case):
@@ -21,6 +22,15 @@ class Jobs(Case):
         self.assertTrue(all(car.on[i] and car.worn[i]<.01 for i in job['parts']));self.assertTrue(all(car.on.values()));self.assertEqual(self.garage.presence(OWNER),'none')
         self.assertEqual([f for f in SCREWS if car.screws[f][2]<.9*SCREWS[f]['torque'] and before['screws'].get(f,[0,0,SCREWS[f]['torque']])[2]>=.9*SCREWS[f]['torque']],[])
         self.assertTrue(car.inspect()['ready']);l=self.heard();self.assertEqual(l[0],job['name']);self.assertTrue(l[-1].startswith('It is done'),l);self.assertGreater(len(l),6)
+    def test_a_bent_corner_is_found_by_looking(self):
+        """He says what he sees and orders that; a corner without damage gets no parts."""
+        said=[];car=Assembly();shop=Shop(car);n='upright.fl';c=n.split('.')[-1];hurt=[i for i in PARTS if i.endswith('.'+c) and BOOK.box.get(i) and i.startswith('rim')]
+        def do(s):
+            try:return shop.perform(s,car)
+            except ValueError as e:return dict(ok=False,said=str(e),note='refused')
+        p=jobs.Planner(shop,lambda:car,do,said.append);p.change=lambda parts,new,region,lost:said.append(('change',list(parts),list(lost)))
+        self.assertTrue(p.mend(n));self.assertIn('nothing bent',said[-1]);car.harm[hurt[0]]=dict(kind='bent',amount=.4);car.harm['canard_lower.l']=dict(kind='cracked',amount=.4)
+        p.mend(n);self.assertEqual(said[-1],('change',hurt,[]));self.assertIn('I see damage',said[-2])
     def test_stop_leaves_the_car_as_it_is_and_says_so(self):
         self.ask(id=next(j['id'] for j in jobs.experience()['jobs'] if any('tyre' in i for i in j['parts'])));self.until(lambda:not all(self.garage.car(OWNER).on.values()))
         self.garage.request(dict(owner=OWNER,op='hands',stop=True));self.until(lambda:not self.at_work(),20);self.assertIn('Off the car',self.heard()[-1]);self.assertFalse(all(self.garage.car(OWNER).on.values()))
@@ -28,6 +38,10 @@ class Jobs(Case):
         for d in (dict(id='engine'),dict(parts=['block']),dict(do='paint'),dict(parts='no list')):
             with self.assertRaises(ValueError):self.ask(**d)
         self.assertTrue(all(j['minutes']>0 and all(i in PARTS for i in j['parts']) for j in jobs.experience()['jobs']))
+    def test_repair_on_a_sound_car_finds_nothing(self):
+        """One press, no AI: he looks, finds nothing broken, and leaves the car as it is."""
+        self.ask(do='repair');self.until(lambda:not self.at_work());said=' '.join(self.heard());self.assertIn('Repair the damage',said);self.assertIn('Nothing is off the car',said)
+        car=self.garage.car(OWNER);self.assertTrue(all(car.on.values()));self.assertTrue(car.inspect()['ready'])
     def test_one_job_at_a_time(self):
         self.ask(do='look')
         with self.assertRaisesRegex(ValueError,'still busy'):self.ask(do='look')
