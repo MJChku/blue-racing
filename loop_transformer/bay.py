@@ -296,7 +296,7 @@ class Hands:
         b=self.bay(owner)
         with b.lock:
             f=b.shop.frame();_,rows=b.shop.changed(0);lies=[(IDS[int(r[1])],r) for r in rows if r[0]==PART and r[1]<len(PARTS) and int(r[2]) in (1,2)]
-            on=lambda r:next((n for n,(a,z,c,e,h) in ((n,p) for n,p in PLACES.items() if n in ('mat','mat2','cart','bench','floor','back')) if a<=r[3]<=c and z<=r[5]<=e),'floor')
+            on=lambda r:next((n for n,(a,z,c,e,h) in ((n,p) for n,p in PLACES.items() if n in ('mat','mat2','cart','bench','floor','back','scrap')) if a<=r[3]<=c and z<=r[5]<=e),'floor')
             return dict(lift=round(f['lift'],2),holds=self.holds(b),lying=[dict(id=i,place='in the hands' if r[2]==2 else on(r)) for i,r in lies],boxes=[dict(part=x['part'],variant=x['variant'],new=x['new']) for k,x in b.shop.boxes.items() if k not in b.shop.van],
                 coming=[dict(part=b.shop.boxes[k]['part'] if k>=0 else 'car',minutes=round(t/60)) for k,t in b.shop.van.items()],
                 screws=[SCREW_IDS[int(r[1])] for r in rows if r[0]==SCREW and int(r[2])!=0],working=bool(b.work))

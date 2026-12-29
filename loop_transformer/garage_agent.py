@@ -48,7 +48,7 @@ TIPS=[
  ('wear service maintenance worn old kilometres','oil_level coolant brake_fluid_* belt_tension plug_gap.*','`service_book` says what is due. Old oil and a full oil filter wear the whole engine faster, so they come first; then plugs, air filters and brake fluid. Measure with the hands (compression, oil_metal, wheel_play, tread, pad_depth ...); new parts come from `order`.'),
  ('drift lock steering angle','rack rack_stop diff tyre.r*','The drift rack with rack_stop at 0 gives more steering lock, a locked differential turns both rear wheels together.')]
 # Things of the room that the hands use, with the names that a step takes.
-THINGS=dict(control='the switch of the car lift, on its post. "take" it, then "lift" the car up or down, and "put" it back',mat='mat on the floor on the left of the car, for parts',mat2='mat on the floor on the right of the car, for parts',cart='tool cart in front of the car, tools and small parts lie on it',bench='work bench at the back wall',floor='the free floor',bag='bag at the belt for screws',tray='tray for screws on the trolley behind the left mat')
+THINGS=dict(control='the switch of the car lift, on its post. "take" it, then "lift" the car up or down, and "put" it back',mat='mat on the floor on the left of the car, for parts',mat2='mat on the floor on the right of the car, for parts',cart='tool cart in front of the car, tools and small parts lie on it',bench='work bench at the back wall',floor='the free floor',scrap='the free floor along the right wall, for big old parts',bag='bag at the belt for screws',tray='tray for screws on the trolley behind the left mat')
 def sizes(t):
     """The words for the heads and sizes that a tool fits: hex 10 is a bit, 10 a socket or a spanner."""
     out={'gauge'} if t['gauge'] else {'socket','sockets','bit','bits','extension'} if t['extensions'] else {'spanner','key'}
@@ -342,7 +342,7 @@ HANDS='''Work with your two hands. `steps` is a list of up to 80 steps, done in 
 {"do":"off"} take the tool off the screw
 {"do":"pull","part":ID} pull the part that you hold off the car
 {"do":"fit","part":ID} put the part that you hold in its place
-{"do":"put","what":ID,"where":"mat"|"mat2"|"floor"|"cart"|"bench"|"bag"|"tray"|"tool"} put it down; tools and "control" go back to their place. A screw in one hand and the tool that fits it in the other: "tool" sets the screw into it, for holes that no fingers reach; then "on" starts it with the tool
+{"do":"put","what":ID,"where":"mat"|"mat2"|"floor"|"scrap"|"cart"|"bench"|"bag"|"tray"|"tool"} put it down; tools and "control" go back to their place. A screw in one hand and the tool that fits it in the other: "tool" sets the screw into it, for holes that no fingers reach; then "on" starts it with the tool
 {"do":"drop","hand":"left"|"right"} let go; without "hand" with both
 {"do":"lift","height":0 to 1.75} with "control" in your hand
 {"do":"shake","part":ID} take hold of a part, shake it, feel for play and let go; a part that you hold already stays in the hand

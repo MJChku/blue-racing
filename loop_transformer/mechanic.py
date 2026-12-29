@@ -23,7 +23,7 @@ _lib=engine._lib
 for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
                  ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),
                  ('changed',I,[V,I,C.POINTER(I),P,I]),('way',I,[V,I,P]),('room',I,[V,I,I,D,P]),('gap',D,[V,I,P]),('metal',D,[V,P,I]),('spot',I,[V,I,P,P]),('twin',None,[V,I,I]),('swapped',I,[V]),
-                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('low',D,[V,I])]:
+                 ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('low',D,[V,I])]:
     _f=getattr(_lib,'work_'+_n);_f.restype,_f.argtypes=_r,_a
 def _p(a):return a.ctypes.data_as(P)
 def row(*x):return np.array([float(v) for v in np.hstack(x)])
@@ -85,7 +85,7 @@ def ready():
 
 # ---------- words ----------
 NOTES='none done far blocked held sits heavy full empty nothing wrong stalls spins clicks out broke stretched fell shut stays loose lost under home seated ends off beyond slips stiff low bears'.split()
-SURFACES=('mat','mat2','floor','back','cart','bench')      # to put things on
+SURFACES=('mat','mat2','floor','back','scrap','cart','bench')      # to put things on
 SCREW_WHERE='in the car,in the tray,in the hand,in the socket,on the floor,in the bag'.split(',')
 OPS=dict(go=0,take=1,release=2,put=3,stow=4,fetch=5,pull=6,fit=7,set_on=8,turn=9,socket=10,scale=11,lift=12,shake=13,hold=14,off=15,wait=16,rub=17,load=18)
 TOOL,PART,SCREW,CONTROL=1,2,3,4
@@ -102,7 +102,7 @@ class Shop:
     def __init__(self,car,kept=None):
         ready();self.trying,self.no_room=None,set();d=drawings();self.w=_lib.work_new(_p(row(*[PARTS['hub.'+c]['pos'] for c in CORNERS])));self.owner_of={}
         for b in PLACES['room']:_lib.work_box(self.w,_p(row(b)))
-        for n in ('box','mat','mat2','floor','back'):_lib.work_yard(self.w,_p(row(PLACES[n])))
+        for n in ('box','mat','mat2','floor','back','scrap'):_lib.work_yard(self.w,_p(row(PLACES[n])))
         for i in IDS:r,f,c=d[i];_lib.work_part(self.w,_p(r),_p(f),len(f),_p(c),len(c))
         for i,p in PARTS.items():
             for n in p['needs']:_lib.work_need(self.w,AT[i],AT[n])
@@ -141,7 +141,7 @@ class Shop:
         """True on the car, the part it still sits on when that is off, or False."""
         return True if car.on[i] else car.kit.get(i,False)
     def lay(self,k,where):
-        for n in (where,'mat','mat2','floor','back'):
+        for n in (where,'mat','mat2','floor','back','scrap'):
             at=row(np.zeros(7))
             if _lib.work_spot(self.w,k,_p(row(PLACES[n])),_p(at)):_lib.work_set_part(self.w,k,1,_p(at));return
         _lib.work_set_part(self.w,k,3,None)
@@ -449,6 +449,9 @@ class Shop:
                 links=[u for u in USERS.get(n,()) if car.on[u] and len(joints(u))>1];seen.update(links)
                 if links:x+=max(max(joints(u).values()) for u in links);todo+=[o for u in links for o in joints(u) if o!=n]
         return x
+    def eyes_over(self,l):
+        """Works out which of these parts show, all at once, for the questions to shows() that follow."""
+        l=[AT[i] for i in dict.fromkeys(l)];_lib.work_show(self.w,(I*len(l))(*l),len(l),SEEN)
     def shows(self,i,car):
         """What eyes learn of a part from where the mechanic stands: whether it is open to them at all, its damage in a word, its wear, and the screws that are not in or stand off."""
         open_=bool(_lib.work_shows(self.w,AT[i],SEEN));h=car.harm.get(i)       # what stands before it hides its faults

@@ -51,7 +51,7 @@ def _tools():
 PLACES=dict(
  room=[tuple(b['lo']+b['hi']) for b in DATA['room']['boxes'] if b.get('stands')]+[(CART['x'],0,CART['z'],CART['x']+CART['w'],CART['y'],CART['z']+CART['d'])],
  # x, z, x, z, height of a surface to put things on
- mat=(1.98,-1.70,4.6,3.10,.012),mat2=(-4.62,-2.85,-1.98,3.05,.012),box=(2.45,2.0,4.6,3.10,.012),floor=(-4.5,3.4,.4,5.5,0),back=(-5.4,-5.2,1.1,-3.0,0),cart=(CART['x'],CART['z'],CART['x']+CART['w'],CART['z']+CART['d'],CART['y']),bench=(-6.1,-5.95,.0,-5.34,.95))
+ mat=(1.98,-1.70,4.6,3.10,.012),mat2=(-4.62,-2.85,-1.98,3.05,.012),box=(2.45,2.0,4.6,3.10,.012),floor=(-4.5,3.4,.4,5.5,0),back=(-5.4,-5.2,1.1,-3.0,0),scrap=(4.64,-5.0,6.74,5.5,0),cart=(CART['x'],CART['z'],CART['x']+CART['w'],CART['z']+CART['d'],CART['y']),bench=(-6.1,-5.95,.0,-5.34,.95))
 TOOLS=_tools()
 def listed():
     """The tools for a list on a page or for an agent."""

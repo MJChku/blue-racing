@@ -1,7 +1,7 @@
 """Whole jobs of the mechanic (jobs.py): asked for in words, done by the same hands step by step, and honest when they do not work."""
-import re,time,unittest
+import re,time,unittest,unittest.mock
 from pathlib import Path
-import jobs
+import jobs,mechanic
 from assembly import Assembly,PARTS,SCREWS
 from mechanic import BOOK,Shop
 from test_garage_agent import Case,OWNER,OTHER
@@ -56,6 +56,35 @@ class Jobs(Case):
             return r
         self.assertTrue(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience()).repair(),said);self.assertTrue(all(car.on.values()));self.assertFalse(car.harm);self.assertTrue(car.inspect()['ready'])
         self.assertEqual(({i:k for i,k in n['off'].items() if k>1},{i:k for i,k in n['on'].items() if k>1},n['down']),({},{},1),said);self.assertIn('All that I saw broken is new',said[-1])
+    def test_a_full_workshop_does_not_hold_him_for_ever(self):
+        """Where no place is left for a part he asks each place once, puts it down where he stands, and goes on with his hands free."""
+        l=[];car=Assembly();shop=Shop(car);i=next(i for i in PARTS if PARTS[i]['group']=='body' and len(PARTS[i]['fasteners'])==3 and not any(i in p['needs'] for p in PARTS.values()))
+        def do(s):
+            try:r=shop.perform(s,car)
+            except ValueError as e:r=dict(ok=False,said=str(e),note='refused')
+            shop.write(car);l.append((s['do'],s.get('what'),s.get('where'),r['ok'],shop.frame()['note']));return r
+        small={n:(p[0],p[1],p[0]+.01,p[1]+.01,p[4]) for n,p in mechanic.PLACES.items() if n not in ('room','cart')}
+        with unittest.mock.patch.dict(mechanic.PLACES,small):
+            p=jobs.Planner(shop,lambda:car,do,lambda t:None,jobs.experience());p.change([i],False);p.free()
+        asked=[x[2] for x in l if x[0]=='put' and x[1]==i];self.assertGreater(len(asked),4);self.assertLess(len(asked),40)
+        self.assertEqual([h['kind'] for h in shop.frame()['hands']],[0,0]);self.assertLess(len(l),400)
+    def test_what_somebody_else_left_open_is_closed(self):
+        """Screws left over in the bag belong to a job that nobody finished: a repair puts them back, with the torque they need."""
+        said=[];car=Assembly();i=next(i for i in PARTS if PARTS[i]['group']=='body' and len(PARTS[i]['fasteners'])==3 and not any(i in p['needs'] for p in PARTS.values()));f=PARTS[i]['fasteners'][0];car.screws[f][:]=[0,0,0,1];shop=Shop(car)
+        def do(s):
+            try:r=shop.perform(s,car)
+            except ValueError as e:r=dict(ok=False,said=str(e),note='refused')
+            shop.write(car);return r
+        self.assertTrue(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience()).finish(),said)
+        self.assertGreater(car.screws[f][2],.9*SCREWS[f]['torque']);self.assertTrue(any('left over' in t for t in said),said)
+    def test_every_place_is_free_floor(self):
+        """The places for parts keep clear of each other and of what stands in the workshop, and the corner for old parts takes the biggest panels."""
+        names=('mat','mat2','floor','back','scrap');P=mechanic.PLACES
+        for k,a in enumerate(names):
+            for b in [P[n] for n in names[k+1:]]+[(r[0],r[2],r[3],r[5]) for r in P['room'] if r[1]<.3]:
+                a_=P[a];self.assertFalse(min(a_[2],b[2])-max(a_[0],b[0])>.16 and min(a_[3],b[3])-max(a_[1],b[1])>.16,(a,b))
+        s=P['scrap'];big=sorted((BOOK.box[i][0] for i in PARTS if max(BOOK.box[i][0])>1.9 and min(BOOK.box[i][0])>.4),key=max);self.assertTrue(big)
+        self.assertGreater(s[2]-s[0],max(b[0] for b in big));self.assertGreater(s[3]-s[1],1.5*sum(b[2] for b in big))
     def test_stop_leaves_the_car_as_it_is_and_says_so(self):
         self.ask(id=next(j['id'] for j in jobs.experience()['jobs'] if any('tyre' in i for i in j['parts'])));self.until(lambda:not all(self.garage.car(OWNER).on.values()))
         self.garage.request(dict(owner=OWNER,op='hands',stop=True));self.until(lambda:not self.at_work(),20);self.assertIn('Off the car',self.heard()[-1]);self.assertFalse(all(self.garage.car(OWNER).on.values()))

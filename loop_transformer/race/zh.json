@@ -3366,6 +3366,8 @@
 "On the car, but not with all its screws: {list}.":"装上了，但螺丝不全：{list}。",
 "Still broken: {list}.":"仍然是坏的：{list}。",
 "A little cracked, but it holds, and I left it: {list}.":"有点裂纹，但还撑得住，我没有换：{list}。",
+"There are screws left over in my bag: #. They go back where they belong.":"我的袋子里还多出 # 颗螺丝，得把它们装回该在的地方。",
+"I have to stop here, after # minutes of work and # minutes of waiting for parts. The car is not finished.":"我只能做到这里，干活 # 分钟，等零件 # 分钟。车还没有修好。",
 "I am through, after # minutes of work and # minutes of waiting for parts.":"我做完了，干活 # 分钟，等零件 # 分钟。",
 "I am through, after # minutes of work and # minutes of waiting for parts. All that I saw broken is new.":"我做完了，干活 # 分钟，等零件 # 分钟。我看到坏的都换新了。",
 "It is done, after # minutes of work and # minutes of waiting for parts.":"做完了，干活 # 分钟，等零件 # 分钟。",
