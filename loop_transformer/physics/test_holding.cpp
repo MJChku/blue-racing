@@ -146,16 +146,19 @@ static void swinging(){
  // A free base of 10 kg, 8 kg of it a plate on four slack screws; a blow, then nothing. Momentum and spin stay, and no energy comes from nowhere.
  auto run=[](bool heard,double clamp,double& top,double& drift,double& spin){
   auto h=plate(clamp,true,8);if(clamp<=0)for(auto& s:h.screws)s.turns=s.seat-.3;h.pieces[1].patience=1e9;auto& b=h.bases[0];const M I=diag({.3,.4,.3});b.at={0,.01,0};
-  Body o;o.set_mass(10,I);const V kick{.8,.6,-1},twist{.036,-.032,.054};V last{},lastw{};top=drift=spin=0;double start=1;
-  for(int i=0;i<20000;i++){const M back=transpose(o.R);if(i){b.a=back*((o.v-last)/.0005);b.alpha=back*((o.w-lastw)/.0005);}b.w=back*o.w;last=o.v;lastw=o.w;if(!i)o.impulse(kick,twist);
-   b.mass=heard?10:0;b.inertia=I;if(!h.planned)h.plan();h.move(.0005);o.impulse(o.R*(b.force*.0005),o.R*(b.moment*.0005));
-   const auto& p=h.pieces[1];const V go=o.v*10+o.R*(p.v*8),r=o.R*(p.c+p.x-b.at),all=o.L+cross(r,o.R*(p.v*8))+o.R*(p.I*p.w);
+  Body o;o.set_mass(10,I);const V kick{.8,.6,-1},twist{.036,-.032,.054};V last{},lastw{},gave{},turned{};top=drift=spin=0;double start=1;
+  for(int i=0;i<20000;i++){const M back=transpose(o.R);if(i){b.a=back*((o.v-last)/.0005);b.alpha=back*((o.w-lastw)/.0005);b.own=back*(gave/.0005);b.own_turn=back*(turned/.0005);}b.w=back*o.w;last=o.v;lastw=o.w;if(!i)o.impulse(kick,twist);
+   b.mass=heard?10:0;b.inertia=I;if(!h.planned)h.plan();h.move(.0005);gave=o.v;turned=o.w;o.impulse(o.R*(b.force*.0005),o.R*(b.moment*.0005));gave=o.v-gave;turned=o.w-turned;
+   const auto& p=h.pieces[1];
+   o.p+=o.v*.0005;o.q=normalized(Q{1,o.w.x*.00025,o.w.y*.00025,o.w.z*.00025}*o.q);o.sync();
    // Kinetic energy of the plate and of the 2 kg that are left of the base without it.
-   const V w=back*o.w,v=back*o.v,c=p.c-b.at,rest=v+cross(w,c*-4.),mine=v+cross(w,p.c+p.x-b.at)+p.v,g=w+p.w;M own=I;const V i0=p.i;
+   const M now=transpose(o.R);const V w=now*o.w,v=now*o.v,c=p.c-b.at,rest=v+cross(w,c*-4.),mine=v+cross(w,p.c+p.x-b.at)+p.v,g=w+p.w;M own=I;const V i0=p.i;
    own.x.x-=i0.x+(8+32)*(c.y*c.y+c.z*c.z);own.y.y-=i0.y+(8+32)*(c.x*c.x+c.z*c.z);own.z.z-=i0.z+(8+32)*(c.x*c.x+c.y*c.y);
    const double e=dot(rest,rest)+.5*dot(w,own*w)+4*dot(mine,mine)+.5*dot(g,p.I*g);if(i==1)start=e;if(i>1)top=std::max(top,e/start);if(i>1 && !(e<1e6*start))break;
+   // Momentum of plate and rest where they are now, and spin about their middle.
+   const V go=o.R*(rest*2+mine*8),all=o.R*(cross(p.x*-.8,rest*2+mine*8)+cross(c*-4.,rest*2)+own*w+cross(p.c+p.x-b.at,mine*8)+p.I*g);
    if(i>1){drift=std::max(drift,norm(go-kick)/norm(kick));spin=std::max(spin,norm(all-twist)/norm(twist));}
-   o.p+=o.v*.0005;o.q=normalized(Q{1,o.w.x*.00025,o.w.y*.00025,o.w.z*.00025}*o.q);o.sync();}
+   }
  };
  for(double clamp:{0.,300.,12e3}){double top,drift,spin,wild,off,turn;run(true,clamp,top,drift,spin);run(false,clamp,wild,off,turn);
   std::cout<<"  8 of 10 kg on a free base, screws at "<<clamp<<" N: energy after a blow at most "<<top<<" times what it brought, momentum off by "<<drift<<", spin by "<<spin<<"; heard a step late "<<wild<<", "<<off<<", "<<turn<<"\n";
@@ -164,10 +167,10 @@ static void swinging(){
 static void light(){
  // The table of the base says less than its loose piece weighs: 6 kg with 8 kg of plate on it. It cannot be right, but it has to stay calm.
  auto h=plate(0,true,8);for(auto& s:h.screws)s.turns=s.seat-.3;h.pieces[1].patience=1e9;auto& b=h.bases[0];const M I=diag({.03,.04,.03});b.at={0,.01,0};b.mass=6;b.inertia=I;
- Body o;o.set_mass(6,I);V last{},lastw{};double top=0;
- for(int i=0;i<8000;i++){const M back=transpose(o.R);if(i){b.a=back*((o.v-last)/.0005);b.alpha=back*((o.w-lastw)/.0005);}b.w=back*o.w;last=o.v;lastw=o.w;if(!i)o.impulse({.8,.6,-1},{.01,-.01,.01});
+ Body o;o.set_mass(6,I);V last{},lastw{},gave{},turned{};double top=0;
+ for(int i=0;i<8000;i++){const M back=transpose(o.R);if(i){b.a=back*((o.v-last)/.0005);b.alpha=back*((o.w-lastw)/.0005);b.own=back*(gave/.0005);b.own_turn=back*(turned/.0005);}b.w=back*o.w;last=o.v;lastw=o.w;if(!i)o.impulse({.8,.6,-1},{.01,-.01,.01});
   if(!h.planned)h.plan();
-  h.move(.0005);o.impulse(o.R*(b.force*.0005),o.R*(b.moment*.0005));o.p+=o.v*.0005;o.q=normalized(Q{1,o.w.x*.00025,o.w.y*.00025,o.w.z*.00025}*o.q);o.sync();
+  h.move(.0005);gave=o.v;turned=o.w;o.impulse(o.R*(b.force*.0005),o.R*(b.moment*.0005));gave=o.v-gave;turned=o.w-turned;o.p+=o.v*.0005;o.q=normalized(Q{1,o.w.x*.00025,o.w.y*.00025,o.w.z*.00025}*o.q);o.sync();
   top=std::max(top,norm(o.v)+.1*norm(o.w)+norm(h.pieces[1].v));if(!(top<1e3))break;}
  std::cout<<"  8 kg of plate on a base of 6 kg, .24 m/s of blow: at most "<<top<<" m/s\n";check(top<4*.2357*2,"a base lighter than what hangs on it stays calm");
 }
@@ -285,6 +288,27 @@ static void remembering(){
   h.wake();h.move(.0005);}
  std::cout<<"  "<<plans<<" plans with up to "<<free<<" bodies: kept neighbours and shares are those of a fresh search\n";check(plans>50 && free>2,"enough has happened");
 }
+static void flying(){
+ // A piece that comes off a body that spins at 26 turns a second, and is slowed down or thrown about meanwhile, flies on straight, as fast as it went, and spins on with the angular momentum and the energy that it had.
+ for(double sway:{0.,4000.})for(double h:{.0005,.001,.002}){Holding g;g.size(2,0);g.signals.assign(1,{});for(auto& p:g.pieces)p.there=true;g.pieces[0].fixed=true;auto& p=g.pieces[1];p.mass=.5;p.centre={.3,.1,.2};p.inertia=V{1,2,2.5}*1e-3;
+  auto& b=g.bases[0];b.w={50,150,-40};p.loose=true;g.plan();const V w0{20,-60,30};p.w=w0;M turned{};
+  const V v0=cross(b.w,p.centre),L0=diag(p.inertia)*(b.w+w0);const double e0=.5*dot(b.w+w0,L0);double worst=0,most=0;V first{};
+  for(int i=0;i<int(.2/h+.5);i++){if(!g.planned)g.plan();b.alpha=V{-1,-2,1}*(i?sway*std::cos(300*h*i):0.);b.w+=b.alpha*h;g.move(h);turned=turned*basis(rotation(b.w,norm(b.w)*h));
+   const V way=(turned*(p.c+p.x)-p.centre)/(h*(i+1));if(i==0)first=way;worst=std::max(worst,norm(way-first)/norm(v0));
+   const V l=transpose(p.R)*(transpose(turned)*L0);const double e=.5*(l.x*l.x/p.i.x+l.y*l.y/p.i.y+l.z*l.z/p.i.z);most=std::max(most,std::abs(.5*dot(b.w+p.w,p.R*(diag(p.i)*(transpose(p.R)*(b.w+p.w))))/e-1));
+   check(.5*dot(L0,L0)/p.i.z<=e*1.0001 && e<=.5*dot(L0,L0)/p.i.x*1.0001,"spins with what it has");}
+  std::cout<<"  off a body that spins"<<(sway>0?" and is shaken":"")<<", steps of "<<h*1e3<<" ms: "<<norm(first)/norm(v0)<<" of its pace, "<<worst*100<<" % off the straight way after "<<norm(v0)*.2<<" m, its energy within "<<most*100<<" % ("<<e0<<" J)\n";check(worst<1e-6 && std::abs(norm(first)/norm(v0)-1)<.02 && dot(first,v0)>.98*norm(first)*norm(v0) && most<1e-6,"straight on");}
+}
+static void heap(){
+ // Forty bricks thrown in a heap on a floor that jumps up and down: what lies on the floor can be pushed by it and not pulled, in no step, however many faces touch at once.
+ constexpr int n=40;Holding h;h.size(n+1,0);h.signals.assign(1,{});h.pieces[0].fixed=h.pieces[0].there=true;h.shapes={{0,Bulk::box,{0,-.05,0},{3,.05,3},{}}};
+ for(int k=1;k<=n;k++){auto& p=h.pieces[k];p.there=p.loose=true;p.mass=1+k%3;p.patience=1e9;const V a{.1,.03+.01*(k%2),.05};p.centre={.13*(k%3)-.13,.05+.085*((k-1)/3),.03*(k%2)};p.inertia=V{a.y*a.y+a.z*a.z,a.x*a.x+a.z*a.z,a.x*a.x+a.y*a.y}*(p.mass/3);h.shapes.push_back({k,Bulk::box,p.centre,a,{}});}
+ double worst=0,least=0,all=0;int touching=0;for(const auto& p:h.pieces)all+=p.mass;all-=h.pieces[0].mass;
+ for(int i=0;i<3000;i++){auto& b=h.bases[0];b.a=V{3*std::sin(i*.03),9.81+25*std::sin(i*.05),0};if(!h.planned)h.plan();h.move(.0005);
+  const double push=b.force.y-all*b.a.y;least=std::min(least,push);worst=std::max(worst,push);touching+=push<-1;}      // the floor is told what differs from bricks that go with it
+ std::cout<<"  a heap on a jumping floor: pushed with up to "<<-least<<" N, pulled with "<<worst<<" N, touching in "<<touching<<" of 3000 steps\n";check(touching>300,"the heap comes down again");
+ check(worst<.01*3/.0005,"no floor pulls more than what move() lets pass, a centimetre a second for the heaviest brick in one step");
+}
 static void breathing(){
  // A hollow of 1 m3 with a hole of 1 cm2 follows the pressure outside; shut, a wall that sweeps 1 l in raises it by 1.4 p dV / V.
  Opening hole[1]={{1e-4,-500}};double p=0;for(int i=0;i<200000;i++)p=breathe(p,hole,1,0,1,.0005,1.2);near(p,-500,1,"pressure inside follows");
@@ -354,4 +378,4 @@ static void borne(){
   std::cout<<"  slack caps came down "<<cap*1e3<<" mm, the shaft "<<low*1e3<<"\n";check(p.there && low>0 && low<cap+1e-4,"the shaft comes to lie in its caps, no lower");}
  {auto h=make();h.pieces[2].there=h.pieces[3].there=false;h.planned=false;h.plan();check(h.pieces[1].loose,"without caps it is free");go(h,.2);near(-h.pieces[1].x.y,.5*9.81*.04,.02,"and falls");}
 }
-int main(){junker();screw();turning();switching();resting();woken();lightest();poking();remembering();leaning();housed();leaving();dragging();overlapping();bouncing();swinging();light();denting();metal();names();hinge();passing();pinched();lever();stretching();tiring();borne();breathing();cost();std::cout<<"holding scenes passed\n";}
+int main(){junker();screw();turning();switching();resting();woken();lightest();poking();remembering();leaning();housed();leaving();dragging();overlapping();bouncing();swinging();light();denting();metal();names();hinge();passing();pinched();lever();stretching();tiring();borne();flying();heap();breathing();cost();std::cout<<"holding scenes passed\n";}

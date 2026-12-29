@@ -37,9 +37,12 @@ static void loose_obstacles(const Spec& s){
  owner.strewing=true;owner.place(w.track->at(72),0,0);target.place(w.track->at(120),0,0);
  for(int i=0;i<4;i++)owner.joints[J_engine_mount+i].broken=true;
  auto& motor=owner.motor;motor.p={9.725,.56,72};motor.v={10,0,0};motor.L={};motor.sync();
- w.loose_contacts(owner);
- near(motor.v.x,-1.2,1e-8,"normal casting rebound from band");
- near(motor.p.x,9.72,2e-9,"casting remains on approach side");
+ // Its walls break at 250 kN: it is braked by that at most, over the way m v^2 / 2 F and the time m v / F, and what is crushed gives next to nothing back.
+ {const double h=w.clock.step,F=250e3,m=motor.mass,way=.5*m*100/F,time=m*10/F;double hardest=0,deepest=motor.p.x,stood=0;
+  for(int i=0;i<int(3*time/h);i++){const double was=motor.v.x;w.loose_contacts(owner);hardest=std::max(hardest,(was-motor.v.x)/h*m);if(motor.v.x>0)stood=(i+1)*h;motor.p=motor.p+motor.v*h;deepest=std::max(deepest,motor.p.x);}
+  std::printf("casting on the band: %.0f kN, crushed %.0f mm of %.0f in %.1f ms of %.1f, then %.2f m/s\n",hardest*1e-3,(deepest-9.725)*1e3,way*1e3,stood*1e3,time*1e3,motor.v.x);
+  check(hardest<F*1.001,"a casting pushes no harder than its walls bear");near(deepest-9.725,way,.15*way,"crushed way of a casting");near(stood,time,.15*time,"time that a casting takes to stop");check(motor.v.x<=0 && motor.v.x>-1.2,"it hardly springs back");}
+ std::fill_n(owner.motor_touch,3,ContactRegion{});std::fill_n(owner.motor_set,3,0.);
  motor.p={9.725,1.3,72};motor.v={10,0,0};w.loose_contacts(owner);
  near(motor.v.x,10,0,"casting clears upper edge");
  // Strike a different car at its side with a detached panel. The collision

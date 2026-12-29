@@ -334,7 +334,9 @@ static void beam_rim(World& w,Car& c,int i,const Road& r,V n,const BeamLoads& lo
  int key=station*2+(r.y>0);
  auto post=std::find_if(w.posts.begin(),w.posts.end(),[&](const RailPost& p){return p.id==key;});
  if(post==w.posts.end()){w.posts.push_back({key,{}});post=w.posts.end()-1;}
- if(post->broken())return;
+ if(post->broken()){t.casing_stroke=t.metal_stroke={};return;}
+ // Nor does one that is wholly behind the metal, on the other side of the rail: it came through a gap or over the top. One that still presses on the front does not get there.
+ if(t.casing_stroke.depth<=0 && t.metal_stroke.depth<=0 && dot(s.centre-base,n)+wide*lean+high*std::sqrt(1-lean*lean)<-.08-post->section.set){t.casing_stroke=t.metal_stroke={};return;}
  int spans=2*int(w.track->stations.size());
  double deflection=0;for(auto& load:loads)deflection+=load.displacement(key,x,spans);
  auto rail=rail_law(x,1);double beam_rate=rail.unload;

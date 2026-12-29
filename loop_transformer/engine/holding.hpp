@@ -42,7 +42,7 @@ struct Holdings {
  std::array<std::vector<int>,16> panel;          // pieces of each of the 16 surfaces that the car reports
  std::vector<int> touched;                       // pieces with a push that comes from a contact
  struct Lent {bool on=false;double mass=0;M inverse_{};V v{},w{},L{};V dv{},dw{};};Lent lent[2];      // of the shell and the engine, see Car::shed()
- V before_v[6]{},before_w[6]{};bool started=false;double wait=0,fresh=0,owed=0,shaken=0;V blow[2]{},air{};      // owed: s that the parts are behind the shell, shaken: m/s2 of shell or engine in the last hundredth of a second, blow: N s on each door in that time
+ V before_v[6]{},before_w[6]{},after_v[6]{},after_w[6]{};bool started=false;double wait=0,fresh=0,owed=0,shaken=0;V blow[2]{},air{};      // before, after: the push of the loose parts in the last step; owed: s that the parts are behind the shell, shaken: m/s2 of shell or engine in the last hundredth of a second, blow: N s on each door in that time
  std::size_t given=0;      // pushes that came with the parts; behind them stand those of the air, see air_pushes()
  std::vector<JointState> last;
  std::array<Grip,4> grips{};bool regrip=false,asleep=false;double calm=0;std::vector<std::pair<V,Q>> still;      // the car on the bench, see bench.cpp

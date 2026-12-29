@@ -85,7 +85,9 @@ bool Car::hold_wear(){                                   // whether a screw or a
    const auto& s=a.h.screws[int(k.lock)];const double nut=s.holds()?s.clamp*phys::rubs(s):0.,load=std::max(high,shear)*k.share;
    Screw t;t.d=k.diameter;t.pitch=k.pitch;const double by=e.slip>0?e.slip:0.;if(by>0 && nut<load*k.pitch/(2*pi))k.turned+=phys::turned_back(t,by,1.);}
  }
- for(const auto& k:a.knobs)if(const int p=a.h.screws[int(k.lock)].part;k.turned>=k.room && a.h.pieces[p].there)let_go(p);
+ bool lighter=false;for(const auto& k:a.knobs)if(const int p=a.h.screws[int(k.lock)].part;k.turned>=k.room && a.h.pieces[p].there)lighter|=let_go(p);
+ if(lighter)mass_update();
+ if(!a.h.planned){a.h.plan();hold_joints(false);}
  return turned;
 }
 void Car::hold_rest(double seconds){
@@ -172,14 +174,16 @@ void Car::holding(double h,bool on_plate){
  // what comes loose stays within the scatter of the drives.
  const bool wreck=a.h.loose_count>12;int pace=1;
  if(a.owed<parts_step-1e-9 && (impact_window>0 || wreck))return;
- if(wreck){const double g=std::max({norm(body.v-a.before_v[0]),motor.im?norm(motor.v-a.before_v[5]):0.,norm(a.blow[0]+a.blow[1])/body.mass})/a.owed;a.shaken=std::max(g,a.shaken*std::exp(-h/.01));pace=std::max(a.shaken,a.h.driven)>196?2:a.shaken>29?4:8;}
+ if(wreck){const double g=std::max({norm(body.v-a.before_v[0]),motor.im?norm(motor.v-a.before_v[5]):0.,norm(a.blow[0]+a.blow[1])/body.mass})/a.owed;a.shaken=std::max(g,a.shaken*std::exp(-h/.01));pace=a.shaken>196?2:a.shaken>29?4:8;
+  if(a.h.driven>0)pace=std::clamp(int(1/(4*a.h.driven*parts_step)),2,pace);}      // a load that goes to and fro is met at least four times in each turn, but for the quickest
+
  if(a.owed<parts_step*pace-1e-9 && (impact_window>0 || wreck))return;
  h=a.owed;a.owed=0;const V blow[2]={a.blow[0]/h,a.blow[1]/h};a.blow[0]=a.blow[1]={};
  const Body* on[6]={&body,&c[0].b,&c[1].b,&c[2].b,&c[3].b,motor.im?&motor:&body};
  const V centre[6]={cg,c[0].centre,c[1].centre,c[2].centre,c[3].centre,motor.im?setup->engine_pos:cg};
  V v[6];for(int b=0;b<6;b++){v[b]=on[b]->v;a.h.bases[b].at=centre[b];}
- if(a.started)for(int b=0;b<6;b++){const M back=transpose(on[b]->R);auto& x=a.h.bases[b];x.a=back*((v[b]-a.before_v[b])/h-gravity);x.alpha=back*((on[b]->w-a.before_w[b])/h);x.w=back*on[b]->w;}
- for(int b=0;b<6;b++){a.before_v[b]=v[b];a.before_w[b]=on[b]->w;}
+ if(a.started)for(int b=0;b<6;b++){const M back=transpose(on[b]->R);auto& x=a.h.bases[b];x.a=back*((v[b]-a.before_v[b])/h-gravity);x.alpha=back*((on[b]->w-a.before_w[b])/h);x.w=back*on[b]->w;x.own=back*((a.after_v[b]-a.before_v[b])/h);x.own_turn=back*((a.after_w[b]-a.before_w[b])/h);}
+ for(int b=0;b<6;b++){a.before_v[b]=a.after_v[b]=v[b];a.before_w[b]=a.after_w[b]=on[b]->w;}
  if(!a.started){a.started=true;hold_signals(h);a.h.planned=false;return;}
  lids(h);a.fresh+=h;const bool news=a.fresh>=.005-1e-9;if(news){hold_signals(a.fresh);a.fresh=0;}
  if(!a.h.planned){a.h.plan();hold_joints(false);}
@@ -195,7 +199,7 @@ void Car::holding(double h,bool on_plate){
   a.h.part(motor.im && adrift(),turn,at-turn*r,v,transpose(body.R)*(motor.w-body.w),at);}      // off its mounts the engine meets what is round it
  if(!a.h.planned){a.h.plan();hold_joints(false);}
  if(a.h.loose_count || a.h.between.open)hold_move(h,on_plate);
- else{for(auto& b:a.h.bases)b.force=b.moment={};repay(h);for(int k=0;k<2;k++)if(const auto& x=a.h.bases[k?5:0];dot(x.force,x.force)+dot(x.moment,x.moment)>0){Body& o=k?motor:body;o.impulse(o.R*(x.force*h),o.R*(x.moment*h));}}
+ else{a.h.last_h=0;for(auto& b:a.h.bases)b.force=b.moment={};repay(h);for(int k=0;k<2;k++)if(const auto& x=a.h.bases[k?5:0];dot(x.force,x.force)+dot(x.moment,x.moment)>0){Body& o=k?motor:body;o.impulse(o.R*(x.force*h),o.R*(x.moment*h));}for(int b=0;b<6;b++){a.after_v[b]=on[b]->v;a.after_w[b]=on[b]->w;}}
  a.wait+=h;if(a.wait>=.4-1e-9){hold_rest(a.wait);a.wait=0;}
 }
 void Car::repay(double h){                              // what shed() has lent goes back with the push of the loose parts
@@ -226,10 +230,12 @@ void Car::hold_move(double h,bool on_plate){
  for(int k=0;k<2;k++){auto& x=a.h.bases[k?5:0];const Body& o=k?motor:body;const M back=transpose(o.R);x.a=x.a-back*a.lent[k].dv/h;x.alpha=x.alpha-back*a.lent[k].dw/h;}
  a.h.left.clear();a.h.move(h);a.h.ground=nullptr;a.h.above=nullptr;a.h.ground_near=nullptr;repay(h);
  for(int b=0;b<6;b++){const auto& x=a.h.bases[b];if(dot(x.force,x.force)+dot(x.moment,x.moment)>0)on[b]->impulse(on[b]->R*(x.force*h),on[b]->R*(x.moment*h));}
+ for(int b=0;b<6;b++){a.after_v[b]=on[b]->v;a.after_w[b]=on[b]->w;}
  // As long as it is inside the outline of the shell a loose part stays among the others and meets them; a body of its own would fly through its own housing.
- const Box shell=hull();for(int p:std::vector<int>(a.h.left))if(const auto& r=P[p];r.there && r.loose){
+ const Box shell=hull();bool lighter=false;for(int p:std::vector<int>(a.h.left))if(const auto& r=P[p];r.there && r.loose){
   const V at=transpose(body.R)*(on[r.base]->point(a.h.place(p,r.centre)-centre[r.base])-body.p)-shell.centre;if(std::abs(at.x)<shell.half.x && std::abs(at.y)<shell.half.y && std::abs(at.z)<shell.half.z)continue;
-  let_go(p);}
+  lighter|=let_go(p);}
+ if(lighter)mass_update();
  if(!a.h.planned){a.h.plan();hold_joints(false);}
 }
 // The air works at the middle of every panel: outwards, and along it. A curved region of the skin is also pulled across, and turned. A panel that moves on its own gets the air of its new place in hold_move() instead.
@@ -244,21 +250,21 @@ void Car::air_pushes(){
  for(int i=S_air;i<S_skin+64;i++)a.h.signals[i]={};
  a.h.heard_of=~std::size_t(0);a.h.planned=false;
 }
-// Nothing holds this piece any more: it goes its own way as a body of the world, with all that still hangs on it.
-void Car::let_go(int piece){
+// Nothing holds this piece any more: it goes its own way as a body of the world, with all that still hangs on it. Whoever lets go of all that he has to calls mass_update()
+// once, if any of them says so, and plans afresh.
+bool Car::let_go(int piece){
  auto& a=held;auto& P=a.h.pieces;const int b=P[piece].base;const Body& on=b==0?body:b<5?c[b-1].b:motor.im?motor:body;const V hub=b==0?cg:b<5?c[b-1].centre:motor.im?setup->engine_pos:cg;
  const auto all=a.h.company(piece);MassProperties built;V com{},pace{};double mass=0;
- for(int q:all){const auto& p=P[q];mass+=p.mass;built.add(p.mass,p.centre,diag(p.inertia));com+=a.h.place(q,p.centre)*p.mass;pace+=a.h.speed(q,p.centre)*p.mass;}
- if(mass<=0){for(int q:all)P[q].there=false;a.h.planned=false;return;}
+ for(int q:all){const auto& p=P[q];mass+=p.mass;built.add(p.mass,p.centre,diag(p.inertia));com+=a.h.place(q,p.centre)*p.mass;const auto& r=P[p.root];pace+=(a.h.flies(q,transpose(on.R)*on.w)+cross(transpose(on.R)*on.w+a.h.turnpace(q),a.h.place(q,p.centre)-(r.c+r.x)))*p.mass;}
+ if(mass<=0){for(int q:all)P[q].there=false;a.h.planned=false;return false;}
  piece=*std::max_element(all.begin(),all.end(),[&](int x,int y){return P[x].mass<P[y].mass;});const auto& root=P[P[piece].root];      // a door that takes a hinge leaf along is still the door
  com=com/mass;pace=pace/mass;const M I=built.central();Debris d;d.part=piece;d.centre=built.centre();d.inertia={I.x.x,I.y.y,I.z.z};d.counted=b==0;
  const auto& i=d.inertia;const double k=1.5/mass;d.half={std::sqrt(std::max(1e-5,k*(i.y+i.z-i.x))),std::sqrt(std::max(1e-5,k*(i.x+i.z-i.y))),std::sqrt(std::max(1e-5,k*(i.x+i.y-i.z)))};      // the box with the same inertia
- d.b.q=on.q*root.q;d.b.set_mass(mass,diag(d.inertia));d.b.p=on.point(com-hub);d.b.v=on.velocity(d.b.p-on.p)+on.R*pace;const V w=on.w+on.R*a.h.turnpace(piece);d.b.L=d.b.R*(diag(d.inertia)*(transpose(d.b.R)*w));d.b.sync();
+ d.b.q=on.q*root.q;d.b.set_mass(mass,diag(d.inertia));d.b.p=on.point(com-hub);d.b.v=on.v+on.R*pace;const V w=on.w+on.R*a.h.turnpace(piece);d.b.L=d.b.R*(diag(d.inertia)*(transpose(d.b.R)*w));d.b.sync();
  for(const auto& p:setup->pieces)if(p.kind!=Piece::duct && p.kind!=Piece::cover && std::find(all.begin(),all.end(),p.part)!=all.end()){Panel q=p.panel;q.at=q.at-d.centre;d.sails.push_back(q);}
  for(auto& s:a.h.screws)for(int q:all)if(s.part==q || s.host==q){s.turns=s.clamp=0;if(s.good>0)s.good=-1;break;}
  for(int q:all)P[q].there=P[q].loose=false;
- a.h.planned=false;debris.push_back(d);if(d.counted)mass_update();
- a.h.plan();hold_joints(false);
+ a.h.planned=false;debris.push_back(d);return d.counted;
 }
 
 // ---------- the boundary ----------

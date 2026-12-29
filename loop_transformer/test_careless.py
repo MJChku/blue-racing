@@ -55,22 +55,37 @@ class Doors(unittest.TestCase):
         slow,fast=Rig(without(DOOR),35.),Rig(A.Assembly(),35.);a,b=(np.linalg.norm(x.drive(6.,.3,steer=.1)['velocity']) for x in (slow,fast));self.assertLess(a,b-.1)
 class Strike(unittest.TestCase):
     def test_bolts_of_the_wing(self):
-        """The same strike against the rail at 120 km/h and 25 degrees: tight bolts keep the wing in its place, at 30 % of their clamp it slips on its faces, at 5 % it moves as far as its holes allow."""
+        """The same strike against the rail at 120 km/h and 25 degrees, with the bolts of the wing at several clamps.
+
+        What to expect: wing, endplates and flap, m = 7.9 kg, sit on their two posts with four M8 bolts of 20.4 kN each; dry faces with friction .15 hold 4 x 20.4 kN x .15 / m = 158 g.
+        The height of the wing's middle over the faces does not change that: it presses one edge harder by what it takes from the other, and the sum of the clamps stays.
+        The strike gives the wing about 50 g at its peak and more than 20 g for 40 ms. So at full clamp nothing slides: what moves is the give of the metal.
+        At 30 % the faces hold 47 g, as much as the peak: a block may slide by nothing or by millimetres (.02 mm with friction .2, .3 with .15, 7 with .12), and nothing is claimed here.
+        At 10 % (16 g) and 5 % (8 g) a block without bolts would slide 34 cm and more, so the faces slide until the shanks meet the wall of their holes (.2 mm of room all round), and there the shanks hold the wing.
+        How far its middle gets then: that room, and the lean that the room of two bolts allows over the 57 mm between them, at the wing and once more at the foot of the post, on the lever from the post's middle to the wing's."""
+        from parts.holding import HOLE,DRY
         course=Path(__file__).resolve().parents[1]/'loop_benchmark'
         if str(course) not in sys.path:sys.path.insert(0,str(course))
         import wall
-        bolts=[f for p in ('wing','wing_post.l','wing_post.r') for f in A.PARTS[p]['fasteners']];way={}
-        for share in (1.,.3,.05):
+        own=A.PARTS['wing']['fasteners'];bolts=[f for p in ('wing','wing_post.l','wing_post.r') for f in A.PARTS[p]['fasteners']];mass=sum(A.PARTS[p]['mass'] for p in ('wing','endplate.l','endplate.r','gurney'));way={}
+        for share in (1.,.1,.05):
             car=A.Assembly()
             for f in bolts:car.screws[f]=A.seated(A.SCREWS[f],share*A.CLAMP[f])
-            car.cache=car.watched=None;w=E.World(wall.road(25));i=w.car_add(pack(car.spec()),s=wall.START,speed=120/3.6);after=0
+            car.cache=car.watched=None;w=E.World(wall.road(25));i=w.car_add(pack(car.spec()),s=wall.START,speed=120/3.6);after=0;pace=[];seen=[]
             for n,x in car.installed_joints().items():k,_,q=n.partition('.');w.car_joint(i,E.JOINTS[k].start+int(q),x)
             car.board(w,i)
-            for _ in range(900):
-                w.car_input(i,[0.,0.,0.]);w.world_step(.004);after+=bool(after) or any(r[1]==-1 for r in w.world_events())
-                if after>150:break
-            self.assertGreater(after,150);p=w.car_held(i)[1][ROW['wing']];way[share]=np.linalg.norm(p[2:5]);self.assertEqual(p[0],1.)
-        self.assertLess(way[1.],.0006,way);self.assertGreater(way[.3],.001,way);self.assertGreater(way[.05],way[.3],way)
+            for _ in range(1800):
+                w.car_input(i,[0.,0.,0.]);w.world_step(.002);after+=bool(after) or any(r[1]==-1 for r in w.world_events())
+                if after:a=w.car_state(i);pace.append(np.array(a['velocity'])+np.cross(a['angular_velocity'],[0.,1.,-2.1]));p=w.car_held(i)[1];seen.append(p[ROW['wing']][2:5]-p[ROW['wing_post.l']][2:5])
+                if after>300:break
+            self.assertGreater(after,300);self.assertEqual(w.car_held(i)[1][ROW['wing']][0],1.);way[share]=np.linalg.norm(seen,axis=1).max()
+            holds=share*sum(A.CLAMP[f] for f in own)*DRY/mass;peak=np.linalg.norm(np.diff(pace,axis=0)[:,[0,2]],axis=1).max()/.002      # the premise: far over the strike, or far under it
+            self.assertTrue(holds>2*peak if share==1. else holds<.5*peak,(share,holds,peak))
+        room=lambda f:HOLE[int(A.SCREWS[f]['diameter'])];apart=lambda F:max(math.dist(A.SCREWS[a]['pos'],A.SCREWS[b]['pos']) for a in F for b in F)
+        near=[f for f in own if f.startswith('wing.l')];foot=A.PARTS['wing_post.l']['fasteners'];lever=math.dist(BOOK.box['wing'][1][1:],BOOK.box['wing_post.l'][1][1:])      # seen from the side
+        most=room(near[0])+lever*(2*room(near[0])/apart(near)+2*room(foot[0])/apart(foot))
+        self.assertLess(way[1.],.0006,way)
+        for share in (.1,.05):self.assertGreater(way[share],.95*room(near[0]),way);self.assertLess(way[share],most,way)
 class Caps(unittest.TestCase):
     """The bolts of the main bearings and of the rods under the running engine."""
     def test_loads(self):
@@ -124,25 +139,37 @@ class HeldByOthers(unittest.TestCase):
         car=A.Assembly();r=Rig(car);car.tear('spring.fl');r.world.car_adjust(r.i,pack(car.spec()));flat=r.drive(3.,.2)['travel'][0];whole=Rig(A.Assembly()).drive(3.,.2)['travel'][0];self.assertGreater(abs(flat-whole),.02)
 class LeftBehind(unittest.TestCase):
     def test_it_lies_where_it_fell(self):
-        """A door that nothing holds is on the road in the first second, named as what it is, and stays on the ground while the car goes on over hill and dale."""
+        """A door that nothing holds is on the road in the first second with its strap, named as what it is; once it has come to rest it stays there while the car goes on over hill and dale.
+        The latch, a small box that drops 20 cm inside the opening, may come to lie on the sill and ride along for a while: it is on the road or loose in the car, and no longer where it belongs."""
         import tempfile;from pathlib import Path;from arena import Room,Journal;from look import look
         with tempfile.TemporaryDirectory() as t:
-            room=Room(True,Journal(Path(t)/'t.db'),'Dry');a=room.join('T','a'*40,False,assembly=without(DOOR+STRAP+LATCH));room.place(a);room.laps=2;room.run='racing';at=[]
-            while room.t<9:
-                room.step();fell={x['id']:x for x in room.debris() if 'id' in x}
-                if room.t>1:self.assertEqual({i for i in fell if ':' not in i},{'door.l','door_strap.l','door_latch.l'})      # a hinge leaf or the striker, whose bolts are out as well, may roll out with them
-                if room.t>5:at.append(fell['door.l']['pos'])
-            gone={'door.l:upper hinge','door.l:lower hinge','door.l:striker','door_strap.l:arm'}      # the page takes them off the car too
-            self.assertEqual({i for i,x in a.public()['moved'].items() if x==0},gone);self.assertTrue({'door.l','door_strap.l'}<=set(look(a.assembly,True)[1]['off']))
+            room=Room(True,Journal(Path(t)/'t.db'),'Dry');a=room.join('T','a'*40,False,assembly=without(DOOR+STRAP+LATCH));room.place(a);room.laps=2;room.run='racing';at=[];still=0;ends=None
+            while room.t<30 and (ends is None or room.t<ends):
+                room.step();fell={x['id']:x for x in room.debris() if 'id' in x};names={i for i in fell if ':' not in i}
+                if room.t>1:
+                    self.assertEqual(names-{'door_latch.l'},{'door.l','door_strap.l'})      # a hinge leaf or the striker, whose bolts are out as well, may roll out with them
+                    if 'door_latch.l' not in names:h=room.world.car_held(a.car)[1][ROW['door_latch.l']];self.assertTrue(h[1]>.5 and np.linalg.norm(h[2:5])>.05)
+                if 'door.l' not in fell:continue
+                at.append(fell['door.l']['pos'])
+                if ends is None:      # at rest: within 2 mm for half a second. From then on it is watched for four seconds
+                    still=still+1 if len(at)>1 and math.dist(at[-1],at[-2])<1e-4 else 0
+                    if still>=20:ends=room.t+4;at=at[-1:]
+            self.assertIsNotNone(ends,'it never comes to rest')
+            gone={'door.l:upper hinge','door.l:lower hinge','door_strap.l:arm'}      # the page takes them off the car too; the striker falls on the road or into the cabin
+            self.assertEqual({i for i,x in a.public()['moved'].items() if x==0}-{'door.l:striker'},gone);self.assertTrue({'door.l','door_strap.l'}<=set(look(a.assembly,True)[1]['off']))
             self.assertGreater(math.dist(a.public()['pose'][:3],at[-1]),100);self.assertLess(np.ptp(at,0).max(),.02)      # and it does not creep downhill
-    def test_a_forgotten_wing_is_left_in_the_first_bend(self):
-        """Its bolts were never put in: it lies back on the body at once, and in the first bend with bumps it slides off its posts. It may lie on the tail for a while before it falls. With all of them tight it stays."""
+    def test_a_forgotten_wing_slides_off_in_the_first_bend(self):
+        """Its bolts were never put in: it lies on its posts by its weight. In the first bend the driver takes more than 1 g sideways, and dry faces that only lie on each other hold less (friction .5 at most):
+        it slides. Then it either falls off at once or lodges against the tail, some 9 cm on, until a later bend shakes it free; where that is depends on the line of the driver. With all bolts tight it stays."""
         import tempfile;from pathlib import Path;from arena import Room,Journal
         for out in (True,False):
             with tempfile.TemporaryDirectory() as t:
                 room=Room(True,Journal(Path(t)/'t.db'),'Dry');a=room.join('T','a'*40,False,assembly=without(A.PARTS['wing']['fasteners'] if out else []));room.place(a);room.laps=2;room.run='racing';start=a.s
-                while room.t<25 and a.s-start<800:room.step()
-                self.assertEqual([x.get('id') for x in room.debris()],['wing'] if out else [])      # with its endplates and flap on it
+                while room.t<25 and a.s-start<200:room.step()
+                self.assertGreaterEqual(a.s-start,200);off=[x.get('id') for x in room.debris()];p=room.world.car_held(a.car)[1][ROW['wing']]
+                if not out:self.assertEqual(off,[]);self.assertLess(np.linalg.norm(p[2:5]),.001)
+                elif off:self.assertEqual(off,['wing'])      # with its endplates and flap on it
+                else:self.assertGreater(np.linalg.norm(p[2:5]),.05)
 class ComesLoose(unittest.TestCase):
     def test_the_less_torque_the_sooner(self):
         """Cam caps that are only touched to the head lose their screws; at a tenth they hold for the half minute, and at full torque nothing turns."""

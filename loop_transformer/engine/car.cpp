@@ -391,6 +391,13 @@ void Car::aero_step(double h){
  aero_age=int(std::min(clip(.38/std::max(1.,speed),.004,.012),.01/std::max(1e-3,norm(w)))/.0005+1e-9)-1;
  aero(h);
 }
+// An engine that strikes something is not stopped from one instant to the next: sump, cases and covers break at about 250 kN (estimate: walls of 4 mm that yield at
+// 150 MPa, over some .4 m), which is 60 g for its 420 kg. What is crushed stays so;
+// aluminium at 150 MPa over .32 m of wall has given by .7 mm, and only that springs back: 3.7e8 N/m.
+phys::Impact Car::engine_blow(int on,Body& other,V point,V n,double depth,double h){
+ motor_on|=1u<<on;auto& set=motor_set[on];const double gap=depth-set;if(gap<=0){heat+=motor_touch[on].release();return {};}
+ const auto hit=motor_touch[on].apply({motor,nullptr,{},{},point-motor.p},{other,nullptr,{},{},point-other.p},n,gap,3.7e8,8000,on==0?.62:on==1?.35:.45,h,250e3);
+ set+=hit.yielded;heat+=hit.support.heat;phys::Impact out{};out.closing=hit.closing;out.impulse=hit.support.impulse;return out;}
 void Car::tick(double h,bool plate,const Track* track){
  const auto& s=setup->s;V initial=body.v;
  pushed+=transpose(body.R)*(body.v-pushed_v-gravity*h);pushed_v=body.v;   // with the blows since the last step
@@ -425,8 +432,7 @@ void Car::tick(double h,bool plate,const Track* track){
  if(!motor_supported() && motor.im){
   Box casting{{},{.28,.23,.32}};V n=plate?V{0,1,0}:surface_normal(road,motor.p);
   V point=support(casting,motor,-n);int surf;double g=terrain(road,point,surf,plate);
-  if(point.y<g){Body ground;ground.set_mass(0,{});Ledger loss;impact(motor,ground,point,n,.08,.62,loss);
-   separate(motor,ground,n,(g-point.y)*n.y);heat+=loss.heat+loss.deformation;}
+  if(point.y<g){Body ground;ground.set_mass(0,{});engine_blow(0,ground,point,n,(g-point.y)*n.y,h);}else heat+=motor_touch[0].release();
  }
  strewn+=h;strewing=strewn>=parts_step-1e-9 || impact_window<=0;if(strewing){strew(strewn,plate,track);strewn=0;}
  if(fuel_accounted-fuel>.05)mass_update();
@@ -445,14 +451,20 @@ void Car::strew(double h,bool plate,const Track* track){
    b.impulse(b.R*(force*h),b.R*(moment*h));}
   b.v+=gravity*h;b.advance(h);
   // It lies where it fell, however far the car has gone on: the ground is that of its own place.
-  if(track && (!part.placed || norm(b.p-part.over)>.25)){part.ground=track->project(b.p,part.placed?part.ground.s:road.s);part.over=b.p;part.placed=true;}
+  if(track && (!part.placed || norm(b.p-part.over)>.25)){part.ground=track->project(b.p,part.placed?part.ground.s:road.s);part.over=b.p;part.placed=true;part.up={};}
   const Road& here=part.placed?part.ground:road;
-  int surface;if(b.p.y>terrain(here,b.p,surface,plate)+4*norm(a)+.5)continue;      // far above any slope
-  V n=plate?V{0,1,0}:surface_normal(here,b.p);const V low=support({{},a},b,-n);
-  if(low.y<terrain(here,low,surface,plate)+2*norm(a)){
+  // The height is asked again when a point has gone a centimetre along the ground; until then it is the plane that it was there.
+  int surface;const auto moved=[](V p,V q){const double x=p.x-q.x,z=p.z-q.z;return x*x+z*z>1e-4;};const bool fresh=part.up.y==0;
+  if(fresh || moved(b.p,part.under[8])){part.under[8]={b.p.x,terrain(here,b.p,surface,plate),b.p.z};if(b.p.y<=part.under[8].y+4*norm(a)+.5)part.up=plate?V{0,1,0}:surface_normal(here,b.p);else{part.up={};continue;}      // far above any slope
+   if(fresh)for(int k=0;k<8;k++)part.under[k]={1e30,0,0};}
+  if(b.p.y>part.under[8].y+4*norm(a)+.5)continue;
+  const V n=part.up;const auto height=[&](int k,V p){V& q=part.under[k];if(moved(p,q))q={p.x,terrain(here,p,surface,plate),p.z};return q.y-((p.x-q.x)*n.x+(p.z-q.z)*n.z)/n.y;};
+  const auto corner_of=[&](int k){return b.p+b.R*V{k&1?a.x:-a.x,k&2?a.y:-a.y,k&4?a.z:-a.z};};
+  const V down=transpose(b.R)*-n;const int lowest=(down.x>0)+2*(down.y>0)+4*(down.z>0);const V low=corner_of(lowest);
+  if(low.y<height(lowest,low)+2*norm(a)){
    // Every corner stands on the ground below itself, two sweeps over them. With the lowest one alone a flat part would rock from corner to corner and walk downhill.
    Body ground;ground.set_mass(0,{});Ledger loss;double depth[8],deepest=0;V corner[8];
-   for(int k=0;k<8;k++){corner[k]=b.p+b.R*V{k&1?a.x:-a.x,k&2?a.y:-a.y,k&4?a.z:-a.z};depth[k]=(terrain(here,corner[k],surface,plate)-corner[k].y)*n.y;deepest=std::max(deepest,depth[k]);}
+   for(int k=0;k<8;k++){corner[k]=corner_of(k);depth[k]=(height(k,corner[k])-corner[k].y)*n.y;deepest=std::max(deepest,depth[k]);}
    double borne=0;for(int sweep=0;sweep<2;sweep++)for(int k=0;k<8;k++)if(depth[k]>-1e-4)borne+=impact(b,ground,corner[k],n,.16,.65,loss).impulse;
    // Nothing here is round: what tumbles is braked by the edge that it goes over next, by about half a g (accident reconstruction finds .4 to .65 g for vehicles that roll over; for parts an estimate).
    if(const double turns=norm(b.L);turns>0 && borne>0){b.L=b.L*std::max(0.,1-.5*borne*std::cbrt(a.x*a.y*a.z)/turns);b.sync();}
@@ -555,7 +567,7 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
  // The new specification knows nothing of what lies on the road.
  fresh.debris=debris;for(auto& piece:fresh.debris)piece.counted=false;
  fresh.held=held;fresh.held.started=false;fresh.air_pushes();
- if(!fresh.motor_supported() && fresh.motor.mass==motor.mass){fresh.motor=motor;fresh.motor_path=motor_path;}
+ if(!fresh.motor_supported() && fresh.motor.mass==motor.mass){fresh.motor=motor;fresh.motor_path=motor_path;std::copy_n(motor_touch,3,fresh.motor_touch);std::copy_n(motor_set,3,fresh.motor_set);}
  if(b->s.fuel[0]==setup->s.fuel[0]){fresh.fuel=fuel;fresh.mass_update();}
  if(b->s.engine_health[0]==setup->s.engine_health[0])fresh.health=health;
  fresh.life=life;fresh.slip_work=slip_work;fresh.aged_rack=aged_rack;fresh.aged_gear=aged_gear;fresh.clutch_plate=clutch_plate;

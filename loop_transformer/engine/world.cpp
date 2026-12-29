@@ -216,7 +216,7 @@ BeamLoad World::beam(Car& c,V p,V n,double depth,int key,int bay,const BeamLoads
  auto& b=c.body;
  V arm=p-b.p,velocity=b.velocity(arm);double vn=dot(velocity,n),h=clock.step;
  double t;track->rail_span(c.road,p,t);
- if(it->broken())return {};
+ if(it->broken()){c.rail_stroke[bay]={};return {};}
  auto post=rail_law(t,2);double rate=post.unload;
  int face=face_of(c,n),zone=zone_of(c,p);auto skin=structure(c,face);
  // The outer laminate first folds against the post. Normal resistance
@@ -307,8 +307,10 @@ void World::contacts(Car& c){
  Body beam_body;beam_body.R=face.frame();beam_body.p=face.base-n*.04;beam_body.p.y+=.635;
  if(r.bank!=0)beam_body.p.y=terrain(r,beam_body.p,surf,false)+.635;
  // The roof can touch the upper edge only where the displaced sheet remains.
- double span_x=0;int band_key=2*track->rail_span(r,beam_body.p,span_x)+(side>0);bool edge_present=true;
- for(const auto& post:posts)if(post.id==band_key){edge_present=!post.broken();beam_body.p=beam_body.p-n*post.section.set;break;}
+ double span_x=0,set=0;int band_key=2*track->rail_span(r,beam_body.p,span_x)+(side>0);bool edge_present=true;
+ for(const auto& post:posts)if(post.id==band_key){edge_present=!post.broken();set=post.section.set;beam_body.p=beam_body.p-n*set;break;}
+ // Wholly on the other side of the rail nothing touches it any more, unless it still presses on the front.
+ if(c.edge_stroke.depth<=0 && std::none_of(c.rail_stroke,c.rail_stroke+3,[](const ContactStroke& a){return a.depth>0;}) && dot(support(box,b,n)-face.base,n)<-.08-set){c.edge_stroke={};c.rail_face=-2;for(auto& st:c.rail_stroke)st={};std::fill_n(c.rail_feature,3,-1);wheel_beam(c,n,{});return;}
  Box band{{},{.04,.335,5}};V edge_normal;double edge_depth;
  if(edge_present && overlap(box,b,band,beam_body,edge_normal,edge_depth) && std::abs(edge_normal.y)>std::abs(dot(edge_normal,n))){
   V p=support_face(box,b,-edge_normal,beam_body.p);int zone=zone_of(c,p);
@@ -381,7 +383,8 @@ void World::loose_contacts(Car& owner){
     Box band{{},{.04,.335,reach+1}};V n;double depth;
     if(overlap(box,piece,band,beam,n,depth)){
      V point=support_face(box,piece,-n,piece.p);Ledger loss;
-     const auto hit=impact(piece,beam,point,n,.12,.35,loss);separate(piece,beam,n,depth);if(&piece==&owner.motor)report(owner,-1,point,hit);      // through the crushed tail
+     if(&piece==&owner.motor){if(const auto hit=owner.engine_blow(1,beam,point,n,depth,clock.step);hit.impulse>0)report(owner,-1,point,hit);return;}
+     impact(piece,beam,point,n,.12,.35,loss);separate(piece,beam,n,depth);      // through the crushed tail
      owner.heat+=loss.heat;owner.rail_work+=loss.deformation;
     }
    }
@@ -405,15 +408,17 @@ void World::loose_contacts(Car& owner){
    }
    ImpactGroup group;car.collect(group);Ledger loss;
    V before=car.body.v;
-   auto hit=impact(piece,group.combined,point,n,.12,.45,loss);group.distribute();
-   V centre=group.combined.p;separate(piece,group.combined,n,depth);
-   for(int j=0;j<group.count;j++)group.members[j]->p+=group.combined.p-centre;
+   Impact hit;if(&piece==&owner.motor){hit=owner.engine_blow(2,group.combined,point,n,depth,clock.step);group.distribute();}
+   else{hit=impact(piece,group.combined,point,n,.12,.45,loss);group.distribute();
+    const V centre=group.combined.p;separate(piece,group.combined,n,depth);
+    for(int j=0;j<group.count;j++)group.members[j]->p+=group.combined.p-centre;}
    car.acceleration+=(car.body.v-before)/clock.step;car.heat+=loss.heat+loss.deformation;
    if(hit.closing>.15)car.struck=true;
   }
  };
  if(owner.motor.im && !owner.motor_supported())
-  collide(owner.motor,{{},{.28,.23,.32}},owner.motor_path,true);
+  {owner.motor_on=0;collide(owner.motor,{{},{.28,.23,.32}},owner.motor_path,true);
+   for(int on:{1,2})if(!(owner.motor_on&(1u<<on)))owner.heat+=owner.motor_touch[on].release();}
  if(owner.strewing)for(auto& p:owner.debris)collide(p.b,{{},p.half},p.path,!p.rests);
  for(int i=0;i<4;i++)if(owner.loose_wheels&(1u<<i)){
   auto& t=owner.c[i];auto& s=owner.setup->s;if(s.wheel_mass[i]<=0)continue;
@@ -531,8 +536,13 @@ void World::step(double h,int party){
   a.tick(h,track->stations.empty(),track.get());if(a.loose_wheels && !track->stations.empty())free_beams(a);
   V before=a.body.v;a.shed();contacts(a);a.take_back();a.acceleration+=(a.body.v-before)/h;
   if(seat_load)finish_seats(a,h);
-  a.holding(h,track->stations.empty());
  }
+ // What came loose in one of them does not touch another before the next lines, so they can be worked out side by side.
+ struct Turn{double weight;Car* on;};static thread_local std::vector<Turn> turns_;auto& turns=turns_;turns.clear();
+ for(auto& a:cars)if(a.stepping && !a.lies)turns.push_back({double(a.held.h.loose_count),&a});
+ if(turns.size()>1)std::stable_sort(turns.begin(),turns.end(),[](const Turn& a,const Turn& b){return a.weight>b.weight;});
+ if(turns.size()>1 && turns[1].weight>0)phys::crew().run(int(turns.size()),1,[&](int i){turns[i].on->holding(h,track->stations.empty());},true);
+ else for(const auto& t:turns)t.on->holding(h,track->stations.empty());
  for(auto& a:cars)if(a.stepping && !a.lies)a.shed();
  for(auto& a:cars)if(a.stepping && (a.loose_wheels || !a.debris.empty() || (a.motor.im && !a.motor_supported())))loose_contacts(a);
  for(std::size_t i=0;i<cars.size();i++)for(std::size_t j=i+1;j<cars.size();j++){

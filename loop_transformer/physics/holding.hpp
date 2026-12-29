@@ -5,6 +5,7 @@
 #include "fastening.hpp"
 #include "surface.hpp"
 #include "blocks.hpp"
+#include "crew.hpp"
 // Many rigid pieces held to each other by screws, ties and touching shapes, all on a few moving bases. One law for every piece.
 //
 // A piece is either tight or loose. A tight one follows what it is screwed to; the forces to do that go through the graph of pieces from the outermost to
@@ -46,7 +47,7 @@ struct Signal {                                         // a load now, and what 
 };
 struct Floor {V at{},up{0,1,0},pace{};};                // the ground below or above a point, as the base sees it: where, which way is up, and how it slips by
 struct Base {
- V at{},a{},alpha{},w{},hum{};double hertz=0,phase=0;       // what it feels at the place `at`: acceleration less gravity, 1/s2, 1/s; a hum of a running machine on top
+ V at{},a{},alpha{},own{},own_turn{},w{},was{},hum{};double hertz=0,phase=0;       // what it feels at the place `at`: acceleration less gravity, 1/s2, 1/s; a hum of a running machine on top; `own` is that part of them that loose pieces gave it since the last step, `was` its pace in that step
  V force{},moment{};                                   // what loose pieces give back to it, about `at`
  double mass=0;M inertia{};                             // with all its pieces, about `at`; mass 0: nothing that hangs on it changes how it moves
  double sum[6]{},square[6]{},rate[6]{},last[6]{};long n=0;double free=1e30;
@@ -178,7 +179,8 @@ struct Holding {
    r.i+=a.inertia+V{d.y*d.y+d.z*d.z,d.x*d.x+d.z*d.z,d.x*d.x+d.y*d.y}*a.mass;}
   for(int p:nodes){auto& i=pieces[p].i;const double least=1e-4*pieces[p].m;i={std::max(i.x,least),std::max(i.y,least),std::max(i.z,least)};}
   if(heard_of!=pushes.size())hear();
-  spread();link();
+  // How the load spreads and who may meet whom have nothing to do with each other.
+  crew().run(2,1,[&](int i){if(i==0)spread();else{link();if(!nodes.empty() || between.open)meet();}});
   strays.clear();for(int p=0;p<int(pieces.size());p++)if(const auto& a=pieces[p];!a.there || (a.root>=0 && pieces[a.root].node>=0) || dot(a.way,a.way)>0 || dot(a.turned,a.turned)>0)strays.push_back(p);
  }
  // How piece p shares what is asked of it over its screws and pins. `give` hands on what each host has to bear for it. False: nothing clamps it.
@@ -203,7 +205,7 @@ struct Holding {
  void on_screw(const Push& x){const auto& s=screws[x.screw];const double z=dot(x.force,s.axis);parts[x.screw].push_back({6+x.signal,z,0,0,x.force-s.axis*z});}
  // How a unit of each load splits over the screws of the tight pieces, from the outermost piece inwards. The answer for a piece follows from what is asked of
  // it and from the stiffness of what holds it alone: where both are the same to the last bit, that of the last time stands. Not part of the state: empty, it only costs time.
- struct Solved {struct On {int to,channel;V f,m;};struct One {bool good=false;std::vector<double> key;std::vector<Pull> asked;std::vector<On> passed;std::vector<int> count;};std::vector<One> of;};
+ struct Solved {struct On {int to,channel;V f,m;};struct One {bool good=false;std::vector<double> key;std::vector<Pull> asked;std::vector<On> passed;std::vector<int> count;int state=-1;V centre{},inertia{};double mass=0;int lies=-1;};std::vector<One> of;std::vector<Push> pushes;std::array<V,6> at{};};
  Solved solved;
  // All that enters stiffness() and may change: which things hold it, and how stiffly.
  void held_by(int p,std::vector<double>& key)const{
@@ -212,15 +214,37 @@ struct Holding {
   for(int i:knot[p]){const auto& t=ties[i];key.push_back(i);key.push_back(t.gone || !pieces[t.a].there?-1:t.rate);}
   for(const auto& g:nip[p]){key.push_back(nips(g));of_screw(screws[g.screw]);}
  }
+ static bool same(V x,V y){return x.x==y.x && x.y==y.y && x.z==y.z;}
  void spread(){
-  calm.assign(screws.size(),0);sorted_out=false;auto& on=asked;on.resize(pieces.size());for(auto& x:on)x.clear();solved.of.resize(pieces.size());for(std::size_t i=0;i<screws.size();i++)if(screws[i].part==screws[i].host)parts[i].clear();stale=false;
-  const std::size_t wide_=6+signals.size();static thread_local std::vector<int> slot;slot.assign(pieces.size()*wide_,-1);      // where each load stands in the list of each piece
-  auto give=[&](int p,int channel,V f,V m){if(pieces[p].fixed)return;int& k=slot[std::size_t(p)*wide_+std::size_t(channel)];if(k<0){k=int(on[p].size());on[p].push_back({channel,f,m});}else{auto& x=on[p][std::size_t(k)];x.f+=f;x.m+=m;}};
+  const std::size_t all=pieces.size();calm.assign(screws.size(),0);sorted_out=false;auto& on=asked;for(std::size_t i=0;i<screws.size();i++)if(screws[i].part==screws[i].host)parts[i].clear();
+  // Whose load may have changed: whatever itself or its hold is other than last time, and all that bears it. The others keep what was asked of them.
+  static thread_local std::vector<char> other;static thread_local std::vector<double> now;other.assign(all,0);
+  if(solved.of.size()!=all || on.size()!=all || solved.pushes.size()!=pushes.size()){solved.of.assign(all,{});on.assign(all,{});solved.pushes=pushes;}
+  else for(std::size_t k=0;k<pushes.size();k++){auto& x=solved.pushes[k];const auto& y=pushes[k];if(x.piece==y.piece && x.screw==y.screw && x.signal==y.signal && same(x.force,y.force) && same(x.moment,y.moment))continue;
+   for(int p:{x.piece,y.piece})if(p>=0)other[p]=1;
+   x=y;}
+  for(int n=int(order.size())-1;n>=0;n--){const int p=order[n];const auto& a=pieces[p];auto& old=solved.of[p];const int state=!a.there || a.fixed?0:a.loose?1:2;
+   if(old.state!=state || old.mass!=a.mass || old.lies!=a.lies || !same(old.centre,a.centre) || !same(old.inertia,a.inertia) || !same(solved.at[a.base],bases[a.base].at)){old.state=state;old.mass=a.mass;old.lies=a.lies;old.centre=a.centre;old.inertia=a.inertia;other[p]=1;}
+   if(state==2 && !other[p]){other[p]=!old.good;if(!other[p]){held_by(p,now);other[p]=old.key!=now;}}
+   if(!other[p])continue;
+   for(const auto& x:old.passed)other[x.to]=1;
+   if(state<2){old.passed.clear();continue;}
+   for(int i:own[p])other[screws[i].host]=1;
+   for(int i:knot[p]){other[ties[i].a]=1;other[ties[i].b]=1;}
+   for(const auto& g:nip[p]){other[g.a]=1;other[g.b]=1;}
+   if(a.lies>=0)other[a.lies]=1;}
+  for(int b=0;b<6;b++)solved.at[b]=bases[b].at;
+  const std::size_t wide_=6+signals.size();static thread_local std::vector<int> slot;slot.resize(std::max(slot.size(),all*wide_));      // where each load stands in the list of each piece
+  for(std::size_t p=0;p<all;p++)if(other[p]){on[p].clear();std::fill_n(slot.begin()+std::ptrdiff_t(p*wide_),wide_,-1);}
+  auto give=[&](int p,int channel,V f,V m){if(!other[p] || pieces[p].fixed)return;int& k=slot[std::size_t(p)*wide_+std::size_t(channel)];if(k<0){k=int(on[p].size());on[p].push_back({channel,f,m});}else{auto& x=on[p][std::size_t(k)];x.f+=f;x.m+=m;}};
   for(const auto& x:pushes)if(x.piece>=0 && pieces[x.piece].there)give(x.piece,6+x.signal,x.force,x.moment);
   for(int n=int(order.size())-1;n>=0;n--){const int p=order[n];auto& a=pieces[p];auto& old=solved.of[p];if(!a.there || a.fixed || a.loose){old.good=false;for(int i:own[p])parts[i].clear();continue;}
+   if(!other[p]){for(std::size_t k=0;k<own[p].size();k++)parts[own[p][k]].erase(parts[own[p][k]].begin()+old.count[k],parts[own[p][k]].end());
+    for(const auto& x:old.passed)give(x.to,x.channel,x.f,x.m);
+    continue;}
    for(int k=0;k<3;k++){const V e{k==0?1.:0.,k==1?1.:0.,k==2?1.:0.};give(p,k,e*-a.mass,{});give(p,3+k,cross(e,a.centre-bases[a.base].at)*-a.mass,-V{e.x*a.inertia.x,e.y*a.inertia.y,e.z*a.inertia.z});}
-   auto& list=on[p];static thread_local std::vector<double> now;held_by(p,now);
-   if(old.good && old.key==now && std::equal(list.begin(),list.end(),old.asked.begin(),old.asked.end(),[](const Pull& x,const Pull& y){return x.channel==y.channel && x.f.x==y.f.x && x.f.y==y.f.y && x.f.z==y.f.z && x.m.x==y.m.x && x.m.y==y.m.y && x.m.z==y.m.z;})){
+   auto& list=on[p];held_by(p,now);
+   if(old.good && old.key==now && std::equal(list.begin(),list.end(),old.asked.begin(),old.asked.end(),[](const Pull& x,const Pull& y){return x.channel==y.channel && same(x.f,y.f) && same(x.m,y.m);})){
     for(std::size_t k=0;k<own[p].size();k++)parts[own[p][k]].erase(parts[own[p][k]].begin()+old.count[k],parts[own[p][k]].end());
     for(const auto& x:old.passed)give(x.to,x.channel,x.f,x.m);
     continue;}
@@ -342,7 +366,7 @@ struct Holding {
  struct Hit {V point;double allow;int via=0;V side{},on{},from{};double seen=-1;bool sure=false,begun=true,spare=false;double told=0;};      // begun: it knows its side; a point that has never been near does not
  struct Tuft {V at;double r;int from,n;};                // some points of a shape next to each other in its list, and a ball round them
  struct Patch {int tuft;bool rim=false;double due=0;int first=-1,count=0;};      // a tuft of a pair, and its points once it has unfolded
- std::vector<std::vector<Tuft>> tufts,rim_tufts;std::vector<Patch> patches;
+ std::vector<std::vector<Tuft>> tufts,rim_tufts;
  struct Pair {int shape,host;double due=0;bool opened=false,ringed=false;int first=0,count=0;};      // points of `shape` against `host`
  // Who may touch whom, from the coarse to the fine: two bodies, two pieces, two shapes, a point and a shape. Each of these keeps the way that the two bodies must
  // have gone against each other before it can matter, and until then nobody asks.
@@ -357,15 +381,17 @@ struct Holding {
   if(!across(p,m))return {};
   if(pieces[p].base==between.one)return between.v+cross(between.w,x-between.at);
   const V there=between.turn*x+between.zero;return transpose(between.turn)*(between.v+cross(between.w,there-between.at))*-1;}
- struct Couple {int a,b;double went=0,stride=0,due=0;int first=-1;bool apart=false;};      // the loose bodies a and b (-1: what is held): m that any point of the one may have gone against the other, and may go in the next step
- struct Beside {int p,m,couple=-1,next=-1;double zero=0,due=0,looked=-1;bool ringed=false;int spared=0;double dent=0;std::vector<Pair> pairs;};      // two pieces of them; their way is that of the couple and `zero`; looked: the way at which their shapes were compared, -1 never
- std::vector<Couple> couples;std::vector<Beside> besides;std::vector<int> coupled,crossed;std::vector<double> dues;      // coupled: the couple of any two bodies; crossed: of any two on two bases; dues: of each point
- struct Walk {V home{};Q home_turned{};V was{};Q was_turned{};double looked=-1e30,size=0;V anchor{};Q laid{};double still=0;bool dozes=false;V felt{},felt_turn{},blown{};};std::vector<Walk> walks;      // of each loose body: where it was when its neighbours were sought, where and when when the ground was, and its farthest point from its centre
+ struct Couple {int a,b;double went=0,stride=0,due=0;int first=-1;bool apart=false;int one=-1,two=-1,count=0;};      // the loose bodies a and b (-1: what is held): m that any point of the one may have gone against the other, and may go in the next step
+ struct Touching {int i,piece,host;double d;V p,here,v,out,rb,ra,spot,off;};      // point i of a neighbourhood as it touches: how deep, where on either side, how fast it comes, which way out; spot, off: where and which way out in the axes of the second piece
+ struct Bunch {int next=-1,first=-1,count=0;double due=1e30;};std::vector<Bunch> bunches;      // some neighbourhoods of a couple, so that not every one of thousands is looked at when one is due
+ struct Beside {int p=0,m=0,couple=-1;double zero=0,due=0,looked=-1;bool ringed=false;int spared=0;double dent=0;unsigned felt_at=0;bool away=false;int bunch=-1;std::vector<Pair> pairs;std::vector<Patch> patches;std::vector<Hit> hits;std::vector<double> dues;std::vector<Touching> felt;};      // two pieces of them; their way is that of the couple and `zero`; looked: the way at which their shapes were compared, -1 never
+ std::vector<Couple> couples;std::vector<Beside> besides;std::vector<int> coupled,crossed,holes,spare_couples,spare_bunches,leaving;struct Ends {int p,m,next,spare;double due;};std::vector<Ends> ends;long rings=0;      // ends: the two pieces of each neighbourhood, or the number after the last piece for a hole, the next in its bunch, and the way of the couple at which it is due; coupled: the couple of any two bodies; crossed: of any two on two bases
+ struct Walk {V home{};Q home_turned{};V was{};Q was_turned{};double looked=-1e30,size=0;V anchor{};Q laid{};double still=0;bool dozes=false;V felt{},felt_turn{},blown{};double round=.04;};std::vector<Walk> walks;      // of each loose body: where it was when its neighbours were sought, where and when when the ground was, and its farthest point from its centre
  bool met=false;
  struct Low {int node,piece;V point;int at,key;double deep;V asked{},floor{},up{};};      // a point near the ground (asked, floor, up: the ground as it was last asked for, there and in the axes of the world), its rows, and how far it was below it when its piece came free: that much bears nothing, and it never grows
  std::vector<Low> low;std::function<Floor(int base,V at)> ground;std::function<double(int base,V at)> above;std::function<Floor(int base,V at,V& asked,V& floor,V& up)> ground_near;      // above: how high over the ground, upright, or nothing
 
- std::vector<Line> lines;std::vector<Hit> hits;std::vector<int> busy,tied;std::vector<double> rhs;
+ std::vector<Line> lines;std::vector<int> busy,tied;std::vector<double> rhs;
  double knock=0;
  // A corner or panel pressed `d` deep that leaves at the speed `off`: 1 MN/m until it yields at 6 kN (some square centimetres of light alloy sheet or
  // plastic). Beyond that it dents: it resists what comes on, gives nothing back, and the dent stays. Inside it rubs: a stress that lags by 3 ms leaves 20
@@ -478,23 +504,51 @@ struct Holding {
  bool sheltered(int p,int from)const{const auto& in=shelter[p];if(in.empty() || !held_on(p))return false;const auto& his=shelter[from];
   for(int q:in)if(q==from || !held_on(q) || std::find(his.begin(),his.end(),q)!=his.end())return false;
   return true;}
- // Two pieces that could touch while each body stays within a decimetre of where it is now.
+ // Two pieces that could touch while each body stays within a few centimetres of where it is now.
  std::vector<std::uint64_t> next_to;                    // for each piece a bit for every other that it is already beside
  bool known(int p,int m)const{return next_to[std::size_t(p)*((pieces.size()+63)/64)+std::size_t(m/64)]>>(m%64)&1;}
  void know(int p,int m){const std::size_t row=(pieces.size()+63)/64;next_to[std::size_t(p)*row+std::size_t(m/64)]|=std::uint64_t(1)<<(m%64);next_to[std::size_t(m)*row+std::size_t(p/64)]|=std::uint64_t(1)<<(p%64);}
- std::vector<V> heart;void hearts(){heart.resize(pieces.size());for(std::size_t p=0;p<pieces.size();p++)if(pieces[p].there && !of[p].empty())heart[p]=place(int(p),middle[p]);}      // of the ball round each piece, as it stands
+ void unknow(int p,int m){const std::size_t row=(pieces.size()+63)/64;next_to[std::size_t(p)*row+std::size_t(m/64)]&=~(std::uint64_t(1)<<(m%64));next_to[std::size_t(m)*row+std::size_t(p/64)]&=~(std::uint64_t(1)<<(p%64));}
+ // The middle of the ball round each piece, as it stands; the same side by side for a first look at all of them, on base -1 what meets nothing.
+ std::vector<V> heart;std::array<std::vector<float>,4> ball;std::vector<int> on_base;double widest=0;
+ void hearts(){
+  const std::size_t all=pieces.size();heart.resize(all);for(auto& x:ball)x.assign(all,0);on_base.assign(all,-1);widest=0;for(const auto& w:walks)widest=std::max(widest,w.round);
+  for(std::size_t p=0;p<all;p++)if(pieces[p].there && !of[p].empty()){const V c=heart[p]=place(int(p),middle[p]);ball[0][p]=float(c.x);ball[1][p]=float(c.y);ball[2][p]=float(c.z);ball[3][p]=float(wide[p]);on_base[p]=pieces[p].base;}}
+ // Everything that is near piece p, or only what is on one base.
+ void seek(int p,int only=-1,std::vector<int>* to=nullptr){
+  const int all=int(pieces.size()),mine=pieces[p].base,k=node(p);static thread_local std::vector<std::int32_t> may_;may_.resize(std::size_t(all)+8);std::int32_t* may=may_.data();
+  for(int b:{mine,!between.open?-1:mine==between.one?between.two:mine==between.two?between.one:-1}){if(b<0 || (only>=0 && b!=only))continue;
+   const bool there=b!=mine;const V c=!there?heart[p]:mine==between.one?between.turn*heart[p]+between.zero:transpose(between.turn)*(heart[p]-between.zero);
+   const float x=float(c.x),y=float(c.y),z=float(c.z),r=float(wide[p]+2*((k<0?0.:walks[k].round)+widest+(there?round:0.)))+1e-3f;
+   const float *X=ball[0].data(),*Y=ball[1].data(),*Z=ball[2].data(),*W=ball[3].data();const int* B=on_base.data();
+   for(int m=0;m<all;m++){const float u=X[m]-x,v=Y[m]-y,w=Z[m]-z,far=W[m]+r;may[m]=(u*u+v*v+w*w<=far*far)&(B[m]==b);}
+   for(int m=0;m<all;m++)if(may[m]){if(to)to->push_back(m);else beside(p,m);}}}
+ // How far a body goes before it looks round again: 4 cm, or as far as it gets in 4 ms, but no more than 15 cm. Neighbours are those that the two may reach in that time,
+ // from wherever in that room either is now.
+ static constexpr double round=.04;double round_of(int n)const{const auto& p=pieces[nodes[n]];return std::clamp(.004*(norm(p.v)+norm(p.w)*walks[n].size),round,.15);}
+ double reach(int p,int m)const{const int a=node(p),b=node(m);return wide[p]+wide[m]+2*((a<0?0.:walks[a].round)+(b<0?0.:walks[b].round)+(across(p,m)?round:0.));}
  void beside(int p,int m){
-  if(of[m].empty() || !pieces[m].there || pieces[m].root==pieces[p].root || !meet_there(p,m) || sheltered(m,p) || sheltered(p,m))return;
-  const V d=over(p,m,heart[p])-heart[m];const double reach=wide[p]+wide[m]+.25;if(dot(d,d)>reach*reach || known(p,m))return;
-  know(p,m);besides.emplace_back();auto& q=besides.back();q.p=p;q.m=m;q.due=std::max(0.,norm(d)-wide[p]-wide[m]);join(int(besides.size())-1);
+  if(of[m].empty() || !pieces[m].there || pieces[m].root==pieces[p].root || !meet_there(p,m))return;
+  const V d=over(p,m,heart[p])-heart[m];const double far=reach(p,m);if(dot(d,d)>far*far || known(p,m) || sheltered(m,p) || sheltered(p,m))return;
+  int k=int(besides.size());if(holes.empty()){besides.emplace_back();ends.push_back({p,m,-1,0,0});}else{k=holes.back();holes.pop_back();ends[k]={p,m,-1,0,0};}
+  know(p,m);auto& q=besides[k];q.p=p;q.m=m;q.due=std::max(0.,norm(d)-wide[p]-wide[m]);join(k);
  }
  // Puts a neighbourhood to the couple of its two bodies; its way goes on.
  void join(int k){
   auto& q=besides[k];const int n=int(nodes.size()),x=node(q.p),y=node(q.m);const bool two=across(q.p,q.m),turned=two?pieces[q.p].base!=between.one:x<y;const int a=turned?y:x,b=turned?x:y;
   int& c=two?crossed[std::size_t(a+1)*(n+1)+b+1]:coupled[std::size_t(a)*(n+1)+b+1];
-  if(c<0){c=int(couples.size());couples.push_back({a,b});couples.back().apart=two;couples.back().stride=pace(couples.back());}
-  auto& t=couples[c];q.zero-=t.went;q.couple=c;q.next=t.first;t.first=k;t.due=std::min(t.due,q.due-q.zero);
+  if(c<0){if(spare_couples.empty()){c=int(couples.size());couples.emplace_back();}else{c=spare_couples.back();spare_couples.pop_back();}
+   auto& t=couples[c];t=Couple{a,b};t.apart=two;t.one=a<0?-1:nodes[a];t.two=b<0?-1:nodes[b];t.due=1e30;t.stride=pace(t);}
+  auto& t=couples[c];q.zero-=t.went;q.couple=c;t.count++;
+  if(t.first<0 || bunches[t.first].count>=24){int g=int(bunches.size());if(spare_bunches.empty())bunches.push_back({});else{g=spare_bunches.back();spare_bunches.pop_back();bunches[g]={};}bunches[g].next=t.first;t.first=g;}
+  q.bunch=t.first;auto& g=bunches[t.first];ends[k].next=g.first;ends[k].due=q.due-q.zero;g.first=k;g.count++;g.due=std::min(g.due,ends[k].due);t.due=std::min(t.due,g.due);
  }
+ void part_from(int k){                                 // out of its couple, with the way that it has gone
+  auto& q=besides[k];if(q.couple<0)return;
+  auto& t=couples[q.couple];auto& g=bunches[q.bunch];q.zero+=t.went;int* at=&g.first;while(*at!=k)at=&ends[*at].next;
+  *at=ends[k].next;g.count--;t.count--;q.couple=q.bunch=-1;}
+ void bury(int k){part_from(k);unknow(besides[k].p,besides[k].m);besides[k]=Beside{};ends[k]={int(pieces.size()),int(pieces.size()),-1,0,0};holes.push_back(k);}
+ bool strangers(const Beside& q)const{return pieces[q.p].root!=pieces[q.m].root && meet_there(q.p,q.m) && (node(q.p)>=0 || node(q.m)>=0 || across(q.p,q.m));}      // on two bodies, one of them loose
  // No point of body a that is also near body b goes faster against it than this, m/s.
  double pace(const Couple& c)const{
   if(!c.apart)return pace(c.a,c.b);
@@ -515,6 +569,7 @@ struct Holding {
   for(int k:of[q.p]){const V at=over(q.p,q.m,place(q.p,shapes[k].at));const double r=norm(shapes[k].half)+.25;if(norm(at-there)>r+wide[q.m])continue;
    for(int o:of[q.m]){if(!meets(k,o) || norm(at-place(q.m,shapes[o].at))>r+norm(shapes[o].half))continue;
     add(k,o);add(o,k);}}      // the corners of what is held poke into what is loose as well
+  q.away=norm(over(q.p,q.m,place(q.p,middle[q.p]))-there)>reach(q.p,q.m)+.2;      // so far that it may be left out until one of them looks round and finds the other again
  }
  // After plan(): only a piece that has come free, has come to rest or sits on another body than before looks for neighbours afresh, and only pieces that move
  // against each other are asked. Two pieces that come to sit on the same body rest with their points, the way they have gone and their dents until one of them goes again.
@@ -522,10 +577,11 @@ struct Holding {
  void forget(int p){if(p<int(rode.size()))rode[p]=-3;}      // it was put here from elsewhere
  std::vector<double> leapt;                             // m that each piece was set back at once, when it came to rest, since the pairs were chosen: a way like any other
  void meet(){
-  met=true;const std::size_t n=nodes.size(),all=pieces.size();
+  met=true;const std::size_t n=nodes.size(),all=pieces.size();if(all)needs(0,0);
+  for(int k=0;k<int(shapes.size());k++)metal(k);
   if(points.size()!=shapes.size() || of.size()!=all){survey();rode.clear();}
-  if(rode.size()!=all){rode.assign(all,-3);stood_at.assign(all,-1);leapt.assign(all,0);hits.clear();dues.clear();patches.clear();besides.clear();couples.clear();walks.clear();}
-  static thread_local std::vector<char> fresh;static thread_local std::vector<int> changed,now;fresh.assign(all,0);changed.clear();now.resize(all);
+  if(rode.size()!=all){rode.assign(all,-3);stood_at.assign(all,-1);leapt.assign(all,0);besides.clear();ends.clear();couples.clear();bunches.clear();walks.clear();for(auto* x:{&holes,&spare_couples,&spare_bunches,&leaving})x->clear();next_to.assign(all*((all+63)/64),0);}
+  static thread_local std::vector<char> fresh;static thread_local std::vector<int> changed,now;fresh.assign(all+1,0);changed.clear();now.resize(all);
   for(std::size_t p=0;p<all;p++){const auto& a=pieces[p];now[p]=!a.there?-1:pieces[a.root].node>=0?a.root:-2;fresh[p]=now[p]!=rode[p] || (now[p]>=0 && rode[now[p]]!=now[p]);if(fresh[p] && a.there && !of[p].empty())changed.push_back(int(p));}
   static thread_local std::vector<char> bared,bare;bared.assign(all,0);bare.assign(all,0);free_then.resize(all,0);for(std::size_t q=0;q<all;q++)if(const char off=!held_on(int(q));off!=free_then[q]){free_then[q]=off;bared[q]=1;}
   for(std::size_t p=0;p<all;p++)if(!fresh[p] && pieces[p].there && !of[p].empty() && (bared[p] || std::any_of(shelter[p].begin(),shelter[p].end(),[&](int q){return bared[q] || fresh[q];}))){changed.push_back(int(p));bare[p]=1;}      // it may stand bare now
@@ -533,26 +589,35 @@ struct Holding {
   for(std::size_t k=0;k<n;k++){const int p=nodes[k];auto& w=walks[k];if(!fresh[p])w=before[std::size_t(stood_at[p])];else{w.home=pieces[p].x;w.home_turned=pieces[p].q;}w.size=0;if(fresh[p]){w.anchor=pieces[p].x;w.laid=pieces[p].q;}}
   dozing.assign(n,0);
   for(const auto& s:shapes)if(const int k=node(s.piece);pieces[s.piece].there && k>=0)walks[k].size=std::max(walks[k].size,norm(s.at-pieces[pieces[s.piece].root].c)+norm(s.half));
-  std::size_t kept=0;for(std::size_t i=0;i<besides.size();i++){auto& q=besides[i];if(rode[q.p]==-3 || rode[q.m]==-3 || !pieces[q.p].there || !pieces[q.m].there)continue;
-   if(q.couple>=0)q.zero+=couples[q.couple].went;
-   q.zero+=leapt[q.p]+leapt[q.m];q.couple=-1;if(q.ringed){q.ringed=false;for(auto& x:q.pairs)if(x.ringed){x.ringed=x.opened=false;x.due=q.due=0;}}      // the ring may have gone
-   if(kept!=i)besides[kept]=std::move(q);
-   kept++;}
-  besides.resize(kept);next_to.assign(all*((all+63)/64),0);couples.clear();coupled.assign(n*(n+1),-1);crossed.assign(between.open?(n+1)*(n+1):0,-1);
+  for(std::size_t k=0;k<n;k++)if(fresh[nodes[k]])walks[k].round=round_of(int(k));
+  // Only what has to do with a piece that has changed bodies is sorted anew.
+  for(int k:leaving)if(ends[k].p<int(all) && besides[k].away)bury(k);
+  leaving.clear();long gone=0;for(const auto& t:ties)gone+=t.gone;
+  if(gone!=rings){rings=gone;for(auto& q:besides)if(q.ringed){q.ringed=false;for(auto& x:q.pairs)if(x.ringed){x.ringed=x.opened=false;x.due=q.due=0;}
+   if(q.couple>=0){auto& t=couples[q.couple];auto& g=bunches[q.bunch];g.due=std::min(g.due,ends[&q-besides.data()].due=q.due-q.zero);t.due=std::min(t.due,g.due);}}}      // the ring may have gone
+  static thread_local std::vector<int> moved;moved.clear();
+  for(int k=0;k<int(ends.size());k++)if(fresh[ends[k].p]|fresh[ends[k].m]){auto& q=besides[k];if(rode[q.p]==-3 || rode[q.m]==-3 || !pieces[q.p].there || !pieces[q.m].there){bury(k);continue;}
+   part_from(k);q.felt_at=0;q.zero+=leapt[q.p]+leapt[q.m];moved.push_back(k);}
+  coupled.assign(n*(n+1),-1);crossed.assign(between.open?(n+1)*(n+1):0,-1);
+  for(int c=0;c<int(couples.size());c++){auto& t=couples[c];if(t.count==0){if(t.a==-2)continue;
+    for(int g=t.first;g>=0;g=bunches[g].next)spare_bunches.push_back(g);
+    t=Couple{-2,-2};spare_couples.push_back(c);continue;}
+   t.a=t.one<0?-1:pieces[t.one].node;t.b=t.two<0?-1:pieces[t.two].node;if(!t.apart && t.a<t.b){std::swap(t.a,t.b);std::swap(t.one,t.two);}
+   t.stride=pace(t);(t.apart?crossed[std::size_t(t.a+1)*(n+1)+t.b+1]:coupled[std::size_t(t.a)*(n+1)+t.b+1])=c;}
   leapt.assign(all,0);
-  for(std::size_t i=0;i<kept;i++){const auto& q=besides[i];know(q.p,q.m);if(pieces[q.p].root!=pieces[q.m].root && meet_there(q.p,q.m) && (node(q.p)>=0 || node(q.m)>=0 || across(q.p,q.m)))join(int(i));}
+  for(int k:moved)if(strangers(besides[k]))join(k);
   hearts();
-  for(int p=0;p<int(all);p++)if(pieces[p].there && !of[p].empty() && node(p)>=0){if(fresh[p] || bare[p])for(int m=0;m<int(all);m++)beside(p,m);else for(int m:changed)beside(p,m);}
+  for(int p=0;p<int(all);p++)if(pieces[p].there && !of[p].empty() && node(p)>=0){if(fresh[p] || bare[p])seek(p);else for(int m:changed)beside(p,m);}
   if(between.open)look_across(&fresh,&bare);
   rode=now;for(std::size_t p=0;p<all;p++)stood_at[p]=now[p]>=0?pieces[now[p]].node:-1;
  }
- // What rides on the two bases looks for neighbours on the other: `fresh`, only what has changed since; all of it when they have gone a decimetre against each other.
+ // What rides on the two bases looks for neighbours on the other: `fresh`, only what has changed since; all of it when they have gone that far against each other.
  void look_across(const std::vector<char>* fresh,const std::vector<char>* bare=nullptr){
   auto& g=between;const bool all=!fresh || g.size<=0;if(all){g.home=g.zero;g.home_turned=g.turn;g.size=0;
    for(const auto& s:shapes)if(const auto& p=pieces[s.piece];p.there && p.base==g.one && node(s.piece)<0)g.size=std::max(g.size,norm(s.at-bases[g.one].at)+norm(s.half));}
   static thread_local std::vector<int> ones,twos;ones.clear();twos.clear();for(int p=0;p<int(pieces.size());p++)if(pieces[p].there && !of[p].empty()){if(pieces[p].base==g.one)ones.push_back(p);else if(pieces[p].base==g.two)twos.push_back(p);}
   auto look=[&](int p){return all || (*fresh)[p] || (bare && (*bare)[p]);};
-  for(int p:ones)if(look(p))for(int m:twos)beside(p,m);
+  for(int p:ones)if(look(p))seek(p,g.two);
   if(!all)for(int m:twos)if(look(m))for(int p:ones)if(!look(p))beside(p,m);
  }
  double gone_across()const{const auto& g=between;const V c=bases[g.one].at;const M& a=g.turn;const M& b=g.home_turned;
@@ -561,19 +626,17 @@ struct Holding {
  void part(bool open,M turn,V zero,V v,V w,V at){
   auto& g=between;if(open!=g.open){g.open=open;g.size=0;planned=false;rode.clear();}
   g.turn=turn;g.zero=zero;g.v=v;g.w=w;g.at=at;}
- std::size_t roomy=4000;                                // so many points may stand in the list before those that nobody asks for any more are thrown out
- void keep_up(){                                         // the bodies that have left their decimetre look round again
-  if(next_to.size()!=pieces.size()*((pieces.size()+63)/64)){next_to.assign(pieces.size()*((pieces.size()+63)/64),0);for(const auto& q:besides)know(q.p,q.m);}
-  bool sought=false;if(between.open && gone_across()>.1){sought=true;hearts();look_across(nullptr);}
-  for(int n=0;n<int(nodes.size());n++)if(auto& w=walks[n];astray(n,w.home,w.home_turned)>.1){if(!sought){sought=true;hearts();}
-   const int root=nodes[n];w.home=pieces[root].x;w.home_turned=pieces[root].q;
-   for(int p=0;p<int(pieces.size());p++)if(pieces[p].there && pieces[p].root==root && !of[p].empty())for(int m=0;m<int(pieces.size());m++)beside(p,m);}
-  if(patches.size()+hits.size()>roomy){std::size_t live=0;for(const auto& q:besides)for(const auto& x:q.pairs){live+=x.count;for(int i=x.first;i<x.first+x.count;i++)live+=patches[i].count;}
-   roomy=2*live+4000;if(patches.size()+hits.size()<=roomy)return;
-  std::vector<Hit> kept;std::vector<double> when;std::vector<Patch> sorted;kept.reserve(live);when.reserve(live);
-   for(auto& q:besides)for(auto& x:q.pairs){const int from=int(sorted.size());for(int i=x.first;i<x.first+x.count;i++){Patch f=patches[i];if(f.first>=0){const int at=int(kept.size());kept.insert(kept.end(),hits.begin()+f.first,hits.begin()+f.first+f.count);when.insert(when.end(),dues.begin()+f.first,dues.begin()+f.first+f.count);f.first=at;}sorted.push_back(f);}
-    x.first=from;}
-   hits.swap(kept);dues.swap(when);patches.swap(sorted);}
+ void keep_up(){                                         // the bodies that have gone far enough look round again
+  bool sought=false;if(between.open && gone_across()>round){sought=true;hearts();look_across(nullptr);}
+  static thread_local std::vector<int> far_;auto& far=far_;far.clear();static thread_local std::vector<char> goes;goes.assign(nodes.size(),0);
+  for(int n=0;n<int(nodes.size());n++)if(auto& w=walks[n];astray(n,w.home,w.home_turned)>w.round){goes[n]=1;const int root=nodes[n];w.home=pieces[root].x;w.home_turned=pieces[root].q;w.round=round_of(n);}
+  for(int p=0;p<int(pieces.size());p++)if(pieces[p].there && !of[p].empty())if(const int n=node(p);n>=0 && goes[n])far.push_back(p);
+  if(far.empty())return;
+  if(!sought)hearts();
+  // Who may be near is looked up side by side, and noted in the order of the pieces.
+  static thread_local std::vector<std::vector<int>> hits_;auto& found=hits_;if(found.size()<far.size())found.resize(far.size());
+  crew().run(int(far.size()),4,[&](int i){auto& out=found[i];out.clear();seek(far[i],-1,&out);});
+  for(std::size_t i=0;i<far.size();i++)for(int m:found[i])beside(far[i],m);
  }
  // Whether p was put on q, or on something that was; nothing moves here, so it holds asleep and awake.
  bool sits_on(int p,int q)const{
@@ -597,8 +660,8 @@ struct Holding {
   return false;}
  bool needs(int p,int q){                              // whether p was put on q, or on something that was
   const std::size_t n=pieces.size(),row=(n+63)/64;
-  if(under_all.size()!=n*row || under_of!=stack.size()){under_all.assign(n*row,0);under_of=stack.size();std::vector<int> down;
-   for(int a=0;a<int(n);a++){down={a};auto* bits=&under_all[std::size_t(a)*row];for(std::size_t k=0;k<down.size();k++)for(const auto& x:stack)if(x[0]==down[k] && !(bits[x[1]/64]>>(x[1]%64)&1)){bits[x[1]/64]|=std::uint64_t(1)<<(x[1]%64);if(x[1]!=a)down.push_back(x[1]);}}}
+  if(under_all.size()!=n*row || under_of!=stack.size()){under_all.assign(n*row,0);under_of=stack.size();std::vector<int> down;std::vector<std::vector<int>> on(n);for(const auto& x:stack)on[x[0]].push_back(x[1]);
+   for(int a=0;a<int(n);a++){down={a};auto* bits=&under_all[std::size_t(a)*row];for(std::size_t k=0;k<down.size();k++)for(int x:on[down[k]])if(!(bits[x/64]>>(x%64)&1)){bits[x/64]|=std::uint64_t(1)<<(x%64);if(x!=a)down.push_back(x);}}}
   return under_all[std::size_t(p)*row+std::size_t(q/64)]>>(q%64)&1;}
  std::vector<std::uint64_t> under_all;std::size_t under_of=0;      // for each piece a bit for every other that it was put on
  // Every piece can be taken off on its way, by itself or with the one that it alone sits on, past all that does not sit on it. One that sits on a pin can turn
@@ -639,7 +702,7 @@ struct Holding {
   x.from=from;return true;}
  // A pair, the first time that it comes close. Shapes that already overlap as built may do so as far as that; where they overlap by more than a centimetre
  // they are too coarse to say anything. Its points stand in tufts, and each of these only unfolds when it comes near.
- void open(Pair& q){
+ void open(Beside& two,Pair& q){auto& patches=two.patches;
   const auto& s=shapes[q.shape];const auto& t=shapes[q.host];q.opened=true;q.first=int(patches.size());q.count=0;V out;
   for(const auto& x:ties)if((x.kind==Tie::ring || x.kind==Tie::bore) && !x.gone && ((x.a==s.piece && x.b==t.piece) || (x.a==t.piece && x.b==s.piece))){q.ringed=true;return;}      // the ring on its rod is where these two meet
   if(t.kind==Bulk::hollow){if(pieces[s.piece].within!=t.piece)return;
@@ -657,7 +720,7 @@ struct Holding {
  double clearance(int o,const Tuft& f,const Passage& to){
   const auto& t=shapes[o];const V at=to(f.at);if(t.kind==Bulk::drawn)return metal(o)->far(at)-f.r;
   V out;const double d=depth(t,transpose(t.turn)*(at-t.at),out);return (t.kind==Bulk::hollow?d:-d)-f.r;}
- void unfold(const Pair& q,Patch& x,const Passage& to,double went){
+ void unfold(Beside& two,const Pair& q,Patch& x,const Passage& to,double went){auto& hits=two.hits;auto& dues=two.dues;
   const auto& s=shapes[q.shape];const auto& t=shapes[q.host];const auto& f=tuft(q,x);const V* p=&(x.rim?rims:points)[q.shape][f.from];x.first=int(hits.size());
   if(t.kind==Bulk::hollow)for(int i=0;i<f.n;i++){hits.push_back({p[i],.0005});dues.push_back(0);}
   else if(t.kind==Bulk::drawn){const auto* m=metal(q.host);for(int i=0;i<f.n;i++){Hit h{p[i],.0005};h.begun=false;hits.push_back(h);dues.push_back(went+m->far(to(p[i])));}}
@@ -685,13 +748,17 @@ struct Holding {
   for(const auto& q:low){const auto& a=pieces[q.piece];const int k=a.there && a.root>=0?node(q.piece):-1;if(k>=0 && !again[k]){low[kept]=q;low[kept++].node=k;}else last.push_back(q);}      // a body that comes to rest and goes again finds its dents by the clock of its walk
   low.resize(kept);if(!any || !ground)return;
   if(points.size()!=shapes.size())survey();
-  for(int k=0;k<int(shapes.size());k++){const auto& s=shapes[k];if(points[k].empty() || s.kind==Bulk::drawn || !pieces[s.piece].there)continue;const int n=node(s.piece);if(n<0 || !again[n])continue;const int b=pieces[s.piece].base;const V c=place(s.piece,s.at);const double r=norm(s.half)+.2;
-   if(above && above(b,c)*.7>r)continue;                 // no slope here is steeper than 45 degrees
-   const auto g=ground(b,c);if(dot(c-g.at,g.up)>r)continue;
+  static thread_local std::vector<int> down_;auto& down=down_;down.clear();static thread_local std::vector<std::vector<Low>> found_;auto& found=found_;
+  for(int k=0;k<int(shapes.size());k++){const auto& s=shapes[k];if(points[k].empty() || s.kind==Bulk::drawn || !pieces[s.piece].there)continue;const int n=node(s.piece);if(n>=0 && again[n])down.push_back(k);}
+  found.resize(down.size());const auto& before=last;
+  crew().run(int(down.size()),4,[&](int i){const int k=down[i];const auto& s=shapes[k];const int n=node(s.piece);auto& out=found[i];out.clear();const int b=pieces[s.piece].base;const V c=place(s.piece,s.at);const double r=norm(s.half)+.2;
+   if(above && above(b,c)*.7>r)return;                 // no slope here is steeper than 45 degrees
+   const auto g=ground(b,c);if(dot(c-g.at,g.up)>r)return;
    const bool landed=pieces[pieces[s.piece].root].landed;int key=k*100;
    for(V p:points[k]){key++;const V q=place(s.piece,p);const auto under=ground(b,q);const double over=dot(q-under.at,under.up);if(over>=.1)continue;
-    double deep=landed?0:std::max(0.,-over);if(landed)for(const auto& o:last)if(o.key==key)deep=o.deep;
-    low.push_back({n,s.piece,p,-1,key,deep});}}
+    double deep=landed?0:std::max(0.,-over);if(landed)for(const auto& o:before)if(o.key==key)deep=o.deep;
+    out.push_back({n,s.piece,p,-1,key,deep});}});
+  for(const auto& q:found)low.insert(low.end(),q.begin(),q.end());
   for(int k=0;k<int(nodes.size());k++)if(again[k])pieces[nodes[k]].landed=true;
  }
  double local(const Bulk& t,V p,V& out)const{const auto& r=pieces[pieces[t.piece].root];V q=r.node<0?p:r.c+transpose(r.R)*(p-r.c-r.x);const double d=depth(t,transpose(t.turn)*(q-t.at),out);out=t.turn*out;if(r.node>=0)out=r.R*out;return d;}
@@ -772,16 +839,75 @@ struct Holding {
   if(l.c>=0)s+=at(l.c,l.lc,l.tc);
   if(l.d>=0)s-=at(l.d,l.ld,l.td);
   return s;}
+ // What touches between two pieces that may touch in this step. It writes to nothing but this neighbourhood, so that several can be worked out at a time.
+ void feel(Beside& two,double went,double stride,double h){
+  auto arm=[&](int p,V at){const auto& r=pieces[pieces[p].root];return r.node<0?V{}:r.R*(at-r.c);};
+  const double soon=went+stride;auto& patches=two.patches;auto& hits=two.hits;auto& dues=two.dues;auto& felt_=two.felt;felt_.clear();
+   if(two.looked<0 || went-two.looked>.2)compare(two,went);
+   double pair_due=two.looked+.2;
+   for(auto& pair:two.pairs){if(soon<pair.due){pair_due=std::min(pair_due,pair.due);continue;}
+   const auto& s=shapes[pair.host];const int piece=shapes[pair.shape].piece;const bool in=s.kind==Bulk::hollow;const int a=node(s.piece);
+   if(!pair.opened){if(!in){const double gap=clearance(pair.shape,pair.host);if(gap>std::max(stride,.02)){pair.due=went+gap;pair_due=std::min(pair_due,pair.due);continue;}}open(two,pair);two.ringed|=pair.ringed;}
+   const Passage to=passage_to(piece,s.piece);const auto& r=pieces[pieces[s.piece].root];const M back=transpose(s.turn);double first=1e30;
+   for(int f=pair.first;f<pair.first+pair.count;f++){auto& patch=patches[f];if(soon<patch.due){first=std::min(first,patch.due);continue;}
+    if(patch.first<0){if(const double gap=clearance(pair.host,tuft(pair,patch),to);gap>stride){patch.due=went+gap;first=std::min(first,patch.due);continue;}unfold(two,pair,patch,to,went);}
+    double patch_due=1e30;
+   for(int i=patch.first;i<patch.first+patch.count;i++){double& due=dues[i];if(soon<due){patch_due=std::min(patch_due,due);continue;}auto& q=hits[i];
+    const V at=to(q.point);V out;double d;
+    if(in){d=-depth(s,back*(at-s.at),out);out=-(s.turn*out);}
+    else if(s.kind==Bulk::drawn){if(!q.begun && !begin(pair,q,at)){due=1e30;continue;}d=depth(*metal(pair.host),q,at,went);out=q.side;if(!q.via){due=went-d;patch_due=std::min(patch_due,due);continue;}}
+    else {d=depth(s,back*(at-s.at),out,q.via);out=s.turn*out;}
+    d-=q.allow;due=went-d;if(d<=-stride){patch_due=std::min(patch_due,due);continue;}      // it cannot get there within this step
+    if(r.node>=0)out=r.R*out;
+    const V here_=place(piece,q.point),p=over(piece,s.piece,here_),v=over_turn(piece,s.piece,speed(piece,q.point))+drift(piece,s.piece,p)-speed(s.piece,s.at)-(a<0?V{}:cross(r.w,p-place(s.piece,s.at)));
+    if(q.spare){q.spare=false;two.spared--;const double more=two.dent-q.told;q.allow+=more;d-=more;}
+    if(d-h*dot(v,out)>0 && d<=.1 && !q.sure){q.sure=true;if(!in && hooks(pair.shape,pair.host,q.point)){due=1e30;continue;}}
+    if(d-h*dot(v,out)<=0 || d>.1){due=went-d;patch_due=std::min(patch_due,due);continue;}
+    patch_due=std::min(patch_due,due);
+    felt_.push_back({i,piece,s.piece,d,p,here_,v,out,arm(piece,q.point),a<0?V{}:p-r.c-r.x,s.piece==two.m?p:over(two.p,two.m,p),s.piece==two.m?out:-over_turn(two.p,two.m,out)});}
+    patch.due=patch_due;first=std::min(first,patch_due);}
+   pair.due=first;pair_due=std::min(pair_due,first);}
+   // A face that rests on another is held where it touches at three or four points far apart; what lies between them says the same again. Four stay, more only where
+   // the way out is another one; each stands for its share of the rest, and these are asked again when the two have gone .3 mm against each other.
+   int stay=int(felt_.size());
+   if(stay>4){auto apart_=[](const Touching& x,const Touching& y){const V e=x.spot-y.spot,f=x.off-y.off;return dot(e,e)+.01*dot(f,f);};
+    V mid{};for(const auto& x:felt_)mid+=x.spot*(1./felt_.size());std::size_t out_=0;for(std::size_t k=1;k<felt_.size();k++)if(norm(felt_[k].spot-mid)>norm(felt_[out_].spot-mid)+1e-6)out_=k;
+    std::swap(felt_[0],felt_[out_]);      // the outermost first
+    static thread_local std::vector<double> away;away.assign(felt_.size(),1e30);stay=1;
+    for(;stay<8;stay++){std::size_t far=stay;double most=-1;for(std::size_t k=stay;k<felt_.size();k++){away[k]=std::min(away[k],apart_(felt_[k],felt_[stay-1]));if(away[k]>most)most=away[k],far=k;}
+     if(far>=felt_.size() || (stay>=4 && !(most>.0025 && std::none_of(felt_.begin(),felt_.begin()+stay,[&](const Touching& x){return dot(x.off,felt_[far].off)>.8;}))))break;
+     std::swap(felt_[stay],felt_[far]);std::swap(away[stay],away[far]);}
+    // One between them that is clearly deeper stays too.
+    std::size_t deep=0;double most=0;for(std::size_t k=0;k<felt_.size();k++){if(int(k)<stay)most=std::max(most,felt_[k].d);if(felt_[k].d>felt_[deep].d)deep=k;}
+    if(int(deep)>=stay && felt_[deep].d>most+1e-4)std::swap(felt_[stay++],felt_[deep]);
+    for(std::size_t k=stay;k<felt_.size();k++){auto& q=hits[felt_[k].i];q.spare=true;q.told=two.dent;two.spared++;dues[felt_[k].i]=went+3e-4;}}
+   felt_.resize(stay);two.due=pair_due;
+ }
+ unsigned turn_=0;double last_h=0;                     // number of the step, and how long the last one was
+ static M turned_by(V by){const double angle=norm(by);return angle>1e-12?basis(rotation(by,angle)):M{};}
+ // `v` is the way of the last step over its time, seen from the base. From it the pace for a standing onlooker, against the middle of the base and in its axes: how far the base turned
+ // in that step is taken out exactly. `with`: its turn in that step, `now`: what it had at the end.
+ static V flies(V r,V v,V with,V now,double h){return (r-transpose(turned_by(with*h))*(r-(v+cross(now-with,r))*h))/h;}
+ V flies(int p,V now)const{const auto& a=pieces[pieces[p].root];const auto& b=bases[a.base];const V r=a.c+a.x-b.at;return last_h>0?flies(r,a.v,b.was,now,last_h):a.v+cross(now,r);}
+ // How a body spins on when nothing touches it, for one step: its angular momentum stays, and it turns about its own three axes one after the other and back, each time by the
+ // exact angle (Dullweber, Leimkuhler, McLachlan, J. Chem. Phys. 107, 1997). So a thin rod that spins about its length does not gain by it. `back`: from the axes of the base
+ // before the step to those after it, `then` and `base`: its pace at these two. Gives the pace against the base after the step and how it then lies.
+ struct Spun {V w;Q q;};
+ static Spun spins_on(const Member& p,V then,V base,Q back,double h){
+  V l=transpose(p.R)*(p.I*(then+p.w));const double a[3]={1/p.i.x,1/p.i.y,1/p.i.z};Q q=p.q;const int parts=std::clamp(int(norm(p.w+then)*h/.2)+1,1,8);const double g=h/parts;
+  auto turn=[&](int k,double part){const double angle=(&l.x)[k]*a[k]*part;const V axis{k==0?1.:0.,k==1?1.:0.,k==2?1.:0.};const Q by=rotation(axis,angle);l=transpose(basis(by))*l;q=q*by;};
+  for(int i=0;i<parts;i++){turn(0,g/2);turn(1,g/2);turn(2,g);turn(1,g/2);turn(0,g/2);}
+  q=normalized(back*q);return {basis(q)*V{l.x*a[0],l.y*a[1],l.z*a[2]}-base,q};}
  // One step of all loose pieces together: implicit in every elastic member, so that a stiff screw cannot blow up.
  void move(double h){
   // What hangs loose on a base and how the base moves decide each other. If the base heard of it a step late, a heavy piece that swings with it would
   // feed itself. So a base with a mass is part of the same equations: `a0` and `alpha0` are its motion without what loose pieces did to it.
   V a0[6],alpha0[6];
-  for(int k=0;k<6;k++){auto& b=bases[k];a0[k]=b.a;alpha0[k]=b.alpha;if(b.mass>0 && dot(b.force,b.force)+dot(b.moment,b.moment)>0){a0[k]=a0[k]-b.force/b.mass;alpha0[k]=alpha0[k]-inverse(b.inertia)*b.moment;}b.force=b.moment={};}
+  for(int k=0;k<6;k++){auto& b=bases[k];a0[k]=b.a;alpha0[k]=b.alpha;if(b.mass>0){a0[k]=a0[k]-b.own;alpha0[k]=alpha0[k]-b.own_turn;}b.force=b.moment={};}
   clock+=h;
   // What is struck and still sits tight is asked before the step whether it stands the blow. If not, it takes part in this very step as a body of its own:
   // else its first instant would go into the base as into a wall.
-  struct Blow {int p;V at,f;};static thread_local std::vector<Blow> blows;static thread_local std::vector<std::pair<int,double>> dents;
+  struct Blow {int p;V at,f;};static thread_local std::vector<Blow> blows;struct Dent {int k,i;double much;};static thread_local std::vector<Dent> dents;turn_=std::max(1u,turn_+1);
   again:
   if(!planned)plan();
   if(nodes.empty() && !between.open)return;
@@ -853,53 +979,29 @@ struct Holding {
     const V o2=cross(axis,o);row(b,a,o2,arm(t.b,t.at),arm(t.a,t.at),-t.rate*(1-t.room/std::max(r0,r1))*dot(side,o2),h*t.rate*(1-t.room/std::max(r0,r1)));}
    if(!t.open && std::max(std::abs(zn),std::abs(z))>t.reach){const double sign=(std::abs(zn)>t.reach?zn:z)<0?-1:1;knots.push_back({i,int(lines.size()),axis*sign,z});row(b,a,axis*sign,arm(t.b,t.at),arm(t.a,t.at),-t.rate*std::max(0.,std::abs(z)-t.reach),h*t.rate);}
   }
-  // spot, off: where and which way out, for either side in the axes of the second piece
   static thread_local std::vector<int> faces;faces.clear();      // rows that may push and never pull
-  struct Touching {int i,piece,host,mine,a;double d;V p,here,v,out,rb,ra,spot,off;};static thread_local std::vector<Touching> felt_;felt_.clear();
-  for(auto& team:couples){if(!team.apart && idle(team.a,team.b))continue;
-  const double gone=team.went,stride=team.stride*h;if(gone+stride<team.due)continue;double team_due=1e30;
-  for(int at_=team.first;at_>=0;at_=besides[at_].next){auto& two=besides[at_];const double went=gone+two.zero,soon=went+stride;if(soon<two.due){team_due=std::min(team_due,two.due-two.zero);continue;}
-   if(two.looked<0 || went-two.looked>.2)compare(two,went);
-   double pair_due=two.looked+.2;
-   for(auto& pair:two.pairs){if(soon<pair.due){pair_due=std::min(pair_due,pair.due);continue;}
-   const auto& s=shapes[pair.host];const int piece=shapes[pair.shape].piece;const bool in=s.kind==Bulk::hollow;const int mine=node(piece),a=node(s.piece);
-   if(!pair.opened){if(!in){const double gap=clearance(pair.shape,pair.host);if(gap>std::max(stride,.02)){pair.due=went+gap;pair_due=std::min(pair_due,pair.due);continue;}}open(pair);two.ringed|=pair.ringed;}
-   const Passage to=passage_to(piece,s.piece);const auto& r=pieces[pieces[s.piece].root];const M back=transpose(s.turn);double first=1e30;
-   for(int f=pair.first;f<pair.first+pair.count;f++){auto& patch=patches[f];if(soon<patch.due){first=std::min(first,patch.due);continue;}
-    if(patch.first<0){if(const double gap=clearance(pair.host,tuft(pair,patch),to);gap>stride){patch.due=went+gap;first=std::min(first,patch.due);continue;}unfold(pair,patch,to,went);}
-    double patch_due=1e30;
-   for(int i=patch.first;i<patch.first+patch.count;i++){double& due=dues[i];if(soon<due){patch_due=std::min(patch_due,due);continue;}auto& q=hits[i];
-    const V at=to(q.point);V out;double d;
-    if(in){d=-depth(s,back*(at-s.at),out);out=-(s.turn*out);}
-    else if(s.kind==Bulk::drawn){if(!q.begun && !begin(pair,q,at)){due=1e30;continue;}d=depth(*metal(pair.host),q,at,went);out=q.side;if(!q.via){due=went-d;patch_due=std::min(patch_due,due);continue;}}
-    else {d=depth(s,back*(at-s.at),out,q.via);out=s.turn*out;}
-    d-=q.allow;due=went-d;if(d<=-stride){patch_due=std::min(patch_due,due);continue;}      // it cannot get there within this step
-    if(r.node>=0)out=r.R*out;
-    const V here_=place(piece,q.point),p=over(piece,s.piece,here_),v=over_turn(piece,s.piece,speed(piece,q.point))+drift(piece,s.piece,p)-speed(s.piece,s.at)-(a<0?V{}:cross(r.w,p-place(s.piece,s.at)));
-    if(q.spare){q.spare=false;two.spared--;const double more=two.dent-q.told;q.allow+=more;d-=more;}
-    if(d-h*dot(v,out)>0 && d<=.1 && !q.sure){q.sure=true;if(!in && hooks(pair.shape,pair.host,q.point)){due=1e30;continue;}}
-    if(d-h*dot(v,out)<=0 || d>.1){due=went-d;patch_due=std::min(patch_due,due);continue;}
-    patch_due=std::min(patch_due,due);
-    felt_.push_back({i,piece,s.piece,mine,a,d,p,here_,v,out,arm(piece,q.point),a<0?V{}:p-r.c-r.x,s.piece==two.m?p:over(two.p,two.m,p),s.piece==two.m?out:-over_turn(two.p,two.m,out)});}
-    patch.due=patch_due;first=std::min(first,patch_due);}
-   pair.due=first;pair_due=std::min(pair_due,first);}
-   // A face that rests on another is held where it touches at three or four points far apart; what lies between them says the same again. Four stay, more only where
-   // the way out is another one; each stands for its share of the rest, and these are asked again when the two have gone .3 mm against each other.
-   int stay=int(felt_.size());
-   if(stay>4){auto apart_=[](const Touching& x,const Touching& y){const V e=x.spot-y.spot,f=x.off-y.off;return dot(e,e)+.01*dot(f,f);};
-    V mid{};for(const auto& x:felt_)mid+=x.spot*(1./felt_.size());std::size_t out_=0;for(std::size_t k=1;k<felt_.size();k++)if(norm(felt_[k].spot-mid)>norm(felt_[out_].spot-mid)+1e-6)out_=k;
-    std::swap(felt_[0],felt_[out_]);      // the outermost first
-    static thread_local std::vector<double> away;away.assign(felt_.size(),1e30);stay=1;
-    for(;stay<8;stay++){std::size_t far=stay;double most=-1;for(std::size_t k=stay;k<felt_.size();k++){away[k]=std::min(away[k],apart_(felt_[k],felt_[stay-1]));if(away[k]>most)most=away[k],far=k;}
-     if(far>=felt_.size() || (stay>=4 && !(most>.0025 && std::none_of(felt_.begin(),felt_.begin()+stay,[&](const Touching& x){return dot(x.off,felt_[far].off)>.8;}))))break;
-     std::swap(felt_[stay],felt_[far]);std::swap(away[stay],away[far]);}
-    // One between them that is clearly deeper stays too.
-    std::size_t deep=0;double most=0;for(std::size_t k=0;k<felt_.size();k++){if(int(k)<stay)most=std::max(most,felt_[k].d);if(felt_[k].d>felt_[deep].d)deep=k;}
-    if(int(deep)>=stay && felt_[deep].d>most+1e-4)std::swap(felt_[stay++],felt_[deep]);
-    for(std::size_t k=stay;k<felt_.size();k++){auto& q=hits[felt_[k].i];q.spare=true;q.told=two.dent;two.spared++;dues[felt_[k].i]=went+3e-4;}}
+  // First who has to be asked at all, then all of these at the same time, then what they push, one after the other.
+  struct Ask {int k,bunch,team;double went,stride;};static thread_local std::vector<Ask> asks_;auto& asks=asks_;asks.clear();
+  for(int team_=0;team_<int(couples.size());team_++){auto& team=couples[team_];if(team.count==0 || (!team.apart && idle(team.a,team.b)))continue;
+   const double gone=team.went,stride=team.stride*h;if(gone+stride<team.due)continue;double team_due=1e30;
+   for(int b=team.first;b>=0;b=bunches[b].next){auto& bunch=bunches[b];if(gone+stride<bunch.due){team_due=std::min(team_due,bunch.due);continue;}double bunch_due=1e30;
+    for(int k=bunch.first;k>=0;k=ends[k].next){if(gone+stride<ends[k].due)bunch_due=std::min(bunch_due,ends[k].due);else asks.push_back({k,b,team_,gone+besides[k].zero,stride});}
+    bunch.due=bunch_due;}
+   team.due=team_due;}
+  // The ones with most points come first and go alone, the others in lots of equal weight.
+  static thread_local std::vector<std::array<int,2>> heavy_,lots_;auto& lots=lots_;lots.clear();heavy_.clear();long all_=0;auto weighs=[&](int i){return 20+int(besides[asks[i].k].hits.size());};
+  for(int i=0;i<int(asks.size());i++)all_+=weighs(i);
+  const long lot=std::max(400l,all_/32);long load_=0;
+  for(int i=0,from=0;i<int(asks.size());i++){const int w=weighs(i);if(w>=lot){if(i>from)lots.push_back({from,i});heavy_.push_back({-w,i});from=i+1;load_=0;continue;}
+   load_+=w;if(load_>=lot || i+1==int(asks.size())){lots.push_back({from,i+1});from=i+1;load_=0;}}
+  std::sort(heavy_.begin(),heavy_.end());lots.insert(lots.begin(),heavy_.size(),{});for(std::size_t i=0;i<heavy_.size();i++)lots[i]={heavy_[i][1],heavy_[i][1]+1};
+  crew().run(int(lots.size()),1,[&](int l){for(int i=lots[l][0];i<lots[l][1];i++){const auto& ask=asks[i];auto& two=besides[ask.k];if(two.felt_at!=turn_){feel(two,ask.went,ask.stride,h);two.felt_at=turn_;}}});
+  for(const auto& ask:asks){auto& two=besides[ask.k];if(two.away)leaving.push_back(ask.k);
+   auto& bunch=bunches[ask.bunch];bunch.due=std::min(bunch.due,ends[ask.k].due=two.due-two.zero);couples[ask.team].due=std::min(couples[ask.team].due,bunch.due);
+   const auto& felt_=two.felt;const int stay=int(felt_.size());if(!stay)continue;
    const double many=stay?1+double(two.spared)/stay:1;double dent=0;
-   for(int k=0;k<stay;k++){const auto& x=felt_[k];auto& q=hits[x.i];const int piece=x.piece,host=x.host,mine=x.mine,a=x.a;const V p=x.p,out=x.out,v=x.v,rb=x.rb,ra=x.ra;
-    const V mine_out=over_turn(host,piece,out);const Press on=press(x.d,dot(v,out),h,mine>=0?light(mine,rb,mine_out):a>=0?light(a,ra,out):bases[pieces[piece].base].mass>0?1/bases[pieces[piece].base].mass:0,many);q.allow+=on.dent;dent=std::max(dent,on.dent);if(on.dent>0)dents.push_back({x.i,on.dent});
+   for(int k=0;k<stay;k++){const auto& x=felt_[k];auto& q=two.hits[x.i];const int piece=x.piece,host=x.host,mine=node(piece),a=node(host);const V p=x.p,out=x.out,v=x.v,rb=x.rb,ra=x.ra;
+    const V mine_out=over_turn(host,piece,out);const Press on=press(x.d,dot(v,out),h,mine>=0?light(mine,rb,mine_out):a>=0?light(a,ra,out):bases[pieces[piece].base].mass>0?1/bases[pieces[piece].base].mass:0,many);q.allow+=on.dent;dent=std::max(dent,on.dent);if(on.dent>0)dents.push_back({ask.k,x.i,on.dent});
     for(int y:{mine,a})if(y>=0 && dozing[y] && (on.mean>1 && dot(v,v)>1e-4)){walks[y].dozes=false;walks[y].still=0;}      // from the next step on
     blows.push_back({piece,x.here,mine_out*on.mean});blows.push_back({host,p,out*-on.mean});
     const V side=v-out*dot(v,out);const double N=on.mean,c=.4*N/std::max(creep,norm(side));const V e1=unit(std::abs(out.y)<.9?cross(out,V{0,1,0}):cross(out,V{1,0,0}));
@@ -909,11 +1011,14 @@ struct Holding {
       Line l{mine,a,mine>=0?o:V{},mine>=0?cross(rb,o):V{},a>=0?e:V{},a>=0?cross(ra,e):V{},(j?0:on.f)-g*dot(past,e),g};if(one>=0){l.c=one;l.lc=o;l.tc=cross(from,o);}if(two_>=0){l.d=two_;l.ld=e;l.td=cross(to_,e);}lines.push_back(l);}
      crossings.push_back(t);continue;}
     touch(piece,host);faces.push_back(int(lines.size()));row(mine,a,out,rb,ra,on.f,on.k);row(mine,a,e1,rb,ra,0,c);row(mine,a,cross(out,e1),rb,ra,0,c);}
-   two.dent+=dent;felt_.clear();
-   two.due=pair_due;team_due=std::min(team_due,two.due-two.zero);}
-  team.due=team_due;}
+   if(dent>0){two.dent+=dent;dents.push_back({ask.k,-1,dent});}}
+  static thread_local std::vector<Floor> floors_;auto& floors=floors_;floors.resize(low.size());
+  M back_by[6];Q back_q[6];for(int b=0;b<6;b++){const double angle=norm(bases[b].w)*h;back_q[b]=angle>1e-12?conj(rotation(bases[b].w,angle)):Q{};back_by[b]=transpose(turned_by(bases[b].w*h));}
+  crew().run(int(low.size()),16,[&](int i){auto& q=low[i];if(dozing[q.node])return;const V p=place(q.piece,q.point);floors[i]=ground_near?ground_near(pieces[q.piece].base,p,q.asked,q.floor,q.up):ground(pieces[q.piece].base,p);
+   // The way that this point of the ground goes in the step, seen from a base that turns meanwhile.
+   const auto& b=bases[pieces[q.piece].base];const V r=p-b.at,on=floors[i].pace+cross(b.w,r);floors[i].pace=(back_by[pieces[q.piece].base]*(r+on*h)-r)/h;});
   for(auto& q:low){q.at=-1;if(dozing[q.node])continue;
-   const V p=place(q.piece,q.point);const auto g=(ground_near?ground_near(pieces[q.piece].base,p,q.asked,q.floor,q.up):ground(pieces[q.piece].base,p));const V v=speed(q.piece,q.point)-g.pace;const double in=dot(g.at-p,g.up);q.deep=std::min(q.deep,std::max(0.,in));const double d=in-q.deep,dn=d-h*dot(v,g.up);
+   const V p=place(q.piece,q.point);const auto& g=floors[&q-low.data()];const V v=speed(q.piece,q.point)-g.pace;const double in=dot(g.at-p,g.up);q.deep=std::min(q.deep,std::max(0.,in));const double d=in-q.deep,dn=d-h*dot(v,g.up);
    if(dn<=0 || d>.1)continue;
    const Press push=press(d,dot(v,g.up),h,light(q.node,arm(q.piece,q.point),g.up));q.deep+=push.dent;const V rb=arm(q.piece,q.point),side=v-g.up*dot(v,g.up);const double N=push.mean,c=.5*N/std::max(creep,norm(side));      // half its weight in friction on stone (estimate)
    const V e1=unit(cross(g.up,std::abs(g.up.x)<.9?V{1,0,0}:V{0,0,1})),e2=cross(g.up,e1);touch(q.piece,-1);q.at=int(lines.size());faces.push_back(q.at);
@@ -927,7 +1032,7 @@ struct Holding {
    const auto& r=pieces[pieces[p].root];const bool rides=r.node>=0;V f{},m{};for(std::size_t j=k;j<blows.size();j++)if(blows[j].p==p){f+=blows[j].f;m+=cross(blows[j].at-(rides?r.place(pieces[p].centre):pieces[p].centre),blows[j].f);blows[j].p=j==k?p:-1;}
    if(rides){const M back=transpose(r.R);f=back*f;m=back*m;}
    const Base feel=rides?felt(p):bases[pieces[p].base];if(!stands_up(p,f,m,feel,norm(feel.a)+norm(feel.hum)+norm(feel.alpha),true)){release(p);freed=true;}}
-  if(freed){for(const auto& x:dents)hits[std::size_t(x.first)].allow-=x.second;goto again;}
+  if(freed){for(const auto& x:dents)(x.i<0?besides[x.k].dent:besides[x.k].hits[x.i].allow)-=x.much;goto again;}
   auto quick=[&](int k){const auto& p=pieces[nodes[k]];return norm(p.v)+norm(p.w)*walks[k].size>.1;};pulled.assign(n,0);
   shut();for(auto& l:lines){const bool b=l.b>=0 && l.b<n,a=l.a>=0 && l.a<n;if(a && b){if(quick(l.a))pulled[l.b]=1;if(quick(l.b))pulled[l.a]=1;}
    if(b && dozing[l.b])l.b=-1;
@@ -935,14 +1040,18 @@ struct Holding {
   // Assemble (M + h K) v = M v0 + h f, only the blocks of those that touch.
   const int N=6*blocks;static thread_local Blocks sum;sum.clear(blocks);rhs.assign(N,0.);auto cell=[&](int i,int j)->double&{return sum.cell(i,j);};
   static thread_local std::vector<double> old;old.resize(N);struct Extra {V f,m;};static thread_local std::vector<Extra> extra;extra.resize(n);static thread_local std::vector<V> free_v,free_w;free_v.resize(n);free_w.resize(n);
+  static thread_local std::vector<Spun> spun;spun.assign(n,{});
   for(int k=0;k<n;k++){auto& p=pieces[nodes[k]];const auto& b=bases[p.base];p.I=p.R*M{{p.i.x,0,0},{0,p.i.y,0},{0,0,p.i.z}}*transpose(p.R);
    if(dozing[k]){extra[k]={};free_v[k]=free_w[k]={};for(int j=0;j<6;j++){cell(6*k+j,6*k+j)=1;old[6*k+j]=0;}continue;}
-   const double hum=std::sin(b.phase);const V feel=a0[p.base]+b.hum*hum,r=p.c+p.x-b.at,rb=p.c-b.at,spin=b.w+p.w,cor=cross(b.w,p.v)*2;
+   const double hum=std::sin(b.phase);const V feel=a0[p.base]+b.hum*hum,r=p.c+p.x-b.at,rb=p.c-b.at;
+   // Off a base that turns it flies straight and spins on, however far the base turns in a step: first the pace that a standing onlooker sees, and from that where the base
+   // finds it after this one. Taken as forces at the start of the step, what it leaves by would grow with every turn.
+   const V then=b.w-alpha0[p.base]*h,seen=last_h>0?flies(r,p.v,b.was,then,last_h):p.v+cross(then,r),cor=(p.v-(back_by[p.base]*(r+seen*h)-r)/h)/h;
    auto there=[&](V at){return feel+cross(alpha0[p.base],at)+cross(b.w,cross(b.w,at));};
-   const V Iw=p.I*p.w,round=p.I*cross(b.w,p.w)+cross(spin,p.I*spin),swung=cross(b.w,V{p.i.x*b.w.x,p.i.y*b.w.y,p.i.z*b.w.z});
-   const V f=(there(r)+cor)*-p.m+p.R*p.push,t=p.I*(-alpha0[p.base])-round+p.R*p.twist;
+   const V Iw=p.I*p.w,round=p.I*((p.w-(spun[k]=spins_on(p,then,b.w,back_q[p.base],h)).w)/h),swung=cross(b.w,V{p.i.x*b.w.x,p.i.y*b.w.y,p.i.z*b.w.z});
+   const V f=(feel+cor)*-p.m+p.R*p.push,t=p.R*p.twist-round;
    // The base bears the piece as if it sat still where it was built; this is what it feels besides.
-   auto& e=extra[k];e.f=p.R*p.push-(cor+there(r)-there(rb))*p.m;e.m=cross(r,p.R*p.push-cor*p.m)+p.R*p.twist-(cross(r,there(r))-cross(rb,there(rb)))*p.m-round+swung-(p.I*alpha0[p.base]-V{p.i.x*alpha0[p.base].x,p.i.y*alpha0[p.base].y,p.i.z*alpha0[p.base].z});
+   auto& e=extra[k];e.f=p.R*p.push-(cor+feel-there(rb))*p.m;e.m=cross(r,p.R*p.push-(cor+feel)*p.m)+cross(rb,there(rb))*p.m+p.R*p.twist-round+swung+V{p.i.x*alpha0[p.base].x,p.i.y*alpha0[p.base].y,p.i.z*alpha0[p.base].z};
    const double m0[6]={p.m*p.v.x+h*f.x,p.m*p.v.y+h*f.y,p.m*p.v.z+h*f.z,Iw.x+h*t.x,Iw.y+h*t.y,Iw.z+h*t.z};
    for(int j=0;j<6;j++)rhs[6*k+j]=m0[j];
    free_v[k]=p.v+f*(h/p.m);const V tl=transpose(p.R)*t;free_w[k]=p.w+p.R*V{tl.x/p.i.x,tl.y/p.i.y,tl.z/p.i.z}*h;
@@ -970,38 +1079,43 @@ struct Holding {
   for(int b=0;b<6;b++)if(const int q=6*block_of[b];q>=0){const M& I=bases[b].inertia;for(int j=0;j<3;j++)cell(q+j,q+j)+=bases[b].mass;
    cell(q+3,q+3)+=I.x.x;cell(q+4,q+3)+=I.y.x;cell(q+4,q+4)+=I.y.y;cell(q+5,q+3)+=I.z.x;cell(q+5,q+4)+=I.z.y;cell(q+5,q+5)+=I.z.z;}
   for(int i:pushed){const auto& x=pushes[i];const auto& a=pieces[x.piece];const auto& r=pieces[a.root];const auto& s=signals[x.signal];
-   // Teeth, a chain, a face with pressure behind it: what works on a piece at its place does so only as far as it is still in it.
-   const double hold=x.follows?1.:std::clamp(1-norm(a.way+r.place(a.centre)-a.centre)/engaged,0.,1.);if(hold<=0)continue;
+   const double hold=still_in(x);if(hold<=0)continue;
    const double much=hold*(s.mean+s.swing*std::sin(6.283185307179586*std::fmod(s.hertz*clock,1.)));
    const V f=r.R*(x.force*much),t=r.R*(x.moment*much)+cross(r.R*(a.centre-r.c),f);double* g=&rhs[6*r.node];g[0]+=h*f.x;g[1]+=h*f.y;g[2]+=h*f.z;g[3]+=h*t.x;g[4]+=h*t.y;g[5]+=h*t.z;}
-  auto lay=[&](const Line& l,double sign){double jb[6]={l.lb.x,l.lb.y,l.lb.z,l.tb.x,l.tb.y,l.tb.z},ja[6]={-l.la.x,-l.la.y,-l.la.z,-l.ta.x,-l.ta.y,-l.ta.z};const double g=sign*h*l.k,push=sign*h*l.f;
-   auto block=[&](int k,const double* j){double* to=&rhs[6*k];auto& own=sum.at(k,k);for(int x=0;x<6;x++){const double y=g*j[x];for(int z=0;z<6;z++)own.a[x][z]+=y*j[z];to[x]+=push*j[x];}};
+  typedef double Four __attribute__((vector_size(32)));
+  struct Arrow {alignas(32) double x[8];};auto arrow=[](V l,V t,double sign){return Arrow{{sign*l.x,sign*l.y,sign*l.z,sign*t.x,sign*t.y,sign*t.z,0,0}};};
+  auto add=[](double (&to)[6][8],const Arrow& down,const Arrow& across,double much){Four a,b;std::memcpy(&a,down.x,32);std::memcpy(&b,down.x+4,32);
+   for(int j=0;j<6;j++){const double w=much*across.x[j];const Four f={w,w,w,w};Four u,v;std::memcpy(&u,to[j],32);std::memcpy(&v,to[j]+4,32);u+=a*f;v+=b*f;std::memcpy(to[j],&u,32);std::memcpy(to[j]+4,&v,32);}};
+  auto lay=[&](const Line& l,double sign){const Arrow jb=arrow(l.lb,l.tb,1),ja=arrow(l.la,l.ta,-1);const double g=sign*h*l.k,push=sign*h*l.f;
+   auto block=[&](int k,const Arrow& j){double* to=&rhs[6*k];for(int x=0;x<6;x++)to[x]+=push*j.x[x];if(g!=0)add(sum.at(k,k).a,j,j,g);};
    if(l.b>=0)block(l.b,jb);
    if(l.a>=0)block(l.a,ja);
-   if(l.a>=0 && l.b>=0){const bool up=l.b>l.a;const int hi=up?l.b:l.a,lo=up?l.a:l.b;const double* x=up?jb:ja;const double* y=up?ja:jb;auto& both=sum.at(hi,lo);for(int j=0;j<6;j++){const double w=g*y[j];for(int i=0;i<6;i++)both.a[j][i]+=w*x[i];}}
-   if(l.c>=0 || l.d>=0){const double jc[6]={l.lc.x,l.lc.y,l.lc.z,l.tc.x,l.tc.y,l.tc.z},jd[6]={-l.ld.x,-l.ld.y,-l.ld.z,-l.td.x,-l.td.y,-l.td.z};const int who[4]={l.b,l.a,l.c,l.d};const double* how[4]={jb,ja,jc,jd};
+   if(l.a>=0 && l.b>=0){const bool up=l.b>l.a;add(sum.at(up?l.b:l.a,up?l.a:l.b).a,up?jb:ja,up?ja:jb,g);}
+   if(l.c>=0 || l.d>=0){const Arrow jc=arrow(l.lc,l.tc,1),jd=arrow(l.ld,l.td,-1);const int who[4]={l.b,l.a,l.c,l.d};const Arrow* how[4]={&jb,&ja,&jc,&jd};
     if(l.c>=0)block(l.c,jc);
     if(l.d>=0)block(l.d,jd);
-    for(int x=0;x<4;x++)for(int y=0;y<std::max(x,2);y++)if(x>1 && who[x]>=0 && who[y]>=0){const bool up=who[x]>who[y];const double* hi=how[up?x:y];const double* lo=how[up?y:x];auto& both=sum.at(up?who[x]:who[y],up?who[y]:who[x]);for(int j=0;j<6;j++){const double w=g*lo[j];for(int i=0;i<6;i++)both.a[j][i]+=w*hi[i];}}}};
+    for(int x=0;x<4;x++)for(int y=0;y<std::max(x,2);y++)if(x>1 && who[x]>=0 && who[y]>=0){const bool up=who[x]>who[y];add(sum.at(up?who[x]:who[y],up?who[y]:who[x]).a,*how[up?x:y],*how[up?y:x],g);}}};
   for(const auto& l:lines)lay(l,1);
   static thread_local std::vector<double> load;load=rhs;sum.solve(rhs.data());
   // Faces push and do not pull. A corner that would only reach the other face within this step holds its piece to that speed; where something else has stopped the piece first
   // the corner would drag it on. Such rows are taken out, with their friction, and the rest is worked out again.
-  for(int turn=0;turn<3;turn++){static thread_local std::vector<int> drags;drags.clear();
+  // Until none is left: a face that still pulled would throw its piece about with an energy that nobody had. Rows only go here and shanks only come, so it ends.
+  for(bool all=false;!all;){
+  for(;;){static thread_local std::vector<int> drags;drags.clear();
    for(int k:faces){const auto& l=lines[k];if(l.k<=0)continue;const double much=l.f-l.k*along(l,rhs.data());if(much>-1)continue;
-    double ease=0;for(int o:{l.b,l.a})if(o>=0 && o<n)ease=std::max(ease,1/pieces[nodes[o]].m);if(-much*h*ease>.05)drags.push_back(k);}
+    double ease=0;for(int o:{l.b,l.a})if(o>=0 && o<n)ease=std::max(ease,1/pieces[nodes[o]].m);if(-much*h*ease>.01)drags.push_back(k);}
    if(drags.empty())break;
    rhs=load;for(int k:drags)for(int j=k;j<k+3;j++){lay(lines[j],-1);lines[j].f=lines[j].k=0;}
    load=rhs;sum.solve(rhs.data(),true);}
   // Who would run past the hole of his screw within this step meets the shank in it. Asked of the answer and not of the speed before: in a blow the base gains m/s within one step, and a
   // part that is let a millimetre into a shank of 50 MN/m breaks it, with an energy that nobody had.
-  for(int turn=0;turn<4;turn++){const std::size_t had=lines.size(),blocks_=sum.of.size();shut();
+  {const std::size_t had=lines.size(),blocks_=sum.of.size();shut();
    for(auto& q:seats){auto& s=screws[q.i];if(q.bears || band[q.i]>1)continue;int b=node(s.part),a=node(s.host);auto goes=[&](int k,V r){if(k<0 || dozing[k])return V{};const double* u=&rhs[6*k];return V{u[0],u[1],u[2]}+cross(V{u[3],u[4],u[5]},r);};
     const V in=q.t+s.off,v=goes(b,q.rb)-goes(a,q.ra),then=in+(v-q.axis*dot(v,q.axis))*h;const double r=norm(then);if(r<s.hole+2e-5)continue;
     const V o=then/r;q.bears=true;touch(s.part,s.host);if(b>=0 && dozing[b])b=-1;if(a>=0 && dozing[a])a=-1;row(b,a,o,q.rb,q.ra,-s.rate/(1-s.phi)*(dot(in,o)-s.hole),h*s.rate/(1-s.phi));}
-   shut();if(lines.size()==had)break;
+   shut();all=lines.size()==had;if(all)break;
    rhs=load;for(std::size_t j=had;j<lines.size();j++)lay(lines[j],1);
-   load=rhs;sum.solve(rhs.data(),sum.of.size()==blocks_);}
+   load=rhs;sum.solve(rhs.data(),sum.of.size()==blocks_);}}
   for(int b=0;b<6;b++)if(const int q=6*block_of[b];q>=0){a0[b]+=V{rhs[q],rhs[q+1],rhs[q+2]}/h;alpha0[b]+=V{rhs[q+3],rhs[q+4],rhs[q+5]}/h;}      // how it moves in this step
   for(const auto& t:touches){V f{},m{},c{};for(int k=t.from;k<t.to;k++){const auto& l=lines[k];const double much=l.f-l.k*along(l,rhs.data());const bool b=l.b>=0;if(!b && l.a<0)continue;f+=(b?l.lb:l.la)*much;m+=(b?l.tb:l.ta)*much;const auto& r=pieces[nodes[b?l.b:l.a]];c=r.c+r.x;}
    if(t.to>t.from){m+=cross(c,f);press(t.b,f,m);if(t.a>=0)press(t.a,-f,-m);}}
@@ -1010,8 +1124,12 @@ struct Holding {
    const double* u=&rhs[6*k];const double* o=&old[6*k];const V v{u[0],u[1],u[2]},w{u[3],u[4],u[5]},dv=(v-V{o[0],o[1],o[2]})/h,dw=(w-V{o[3],o[4],o[5]})/h;
    const V fv=free_v[k],fw=free_w[k];const double lost=.5*(p.m*(dot(fv,fv)-dot(v,v))+dot(fw,p.I*fw)-dot(w,p.I*w));const bool hit=lost>1e-6;if(hit){p.beaten+=lost;p.beats+=!p.hit;}p.hit=hit;      // against the same step with nothing in its way
    auto& b=bases[p.base];const V r=p.c+p.x-b.at;b.force+=extra[k].f-dv*p.m;b.moment+=extra[k].m-cross(r,dv)*p.m-p.I*dw;
-   p.v=v;p.w=w;p.x+=v*h;p.q=normalized(Q{1,w.x*h*.5,w.y*h*.5,w.z*h*.5}*p.q);p.R=basis(p.q);p.quiet+=h;}
-  for(auto& t:couples){t.stride=pace(t);t.went+=t.stride*h;}
+   // What the base gains in this step it gives to the piece where that is now, and not where it was built.
+   if(const int q=6*block_of[p.base];q>=0){const V go{rhs[q],rhs[q+1],rhs[q+2]},turn{rhs[q+3],rhs[q+4],rhs[q+5]},rb=p.c-b.at;b.force=b.force-cross(turn,p.x)*(p.m/h);
+    b.moment=b.moment-((cross(r,go+cross(turn,r))-cross(rb,go+cross(turn,rb)))*p.m+p.I*turn-V{p.i.x*turn.x,p.i.y*turn.y,p.i.z*turn.z})/h;}
+   p.v=v;p.w=w;p.x+=v*h;{const V more=(w-spun[k].w)*(.5*h);p.q=normalized(Q{1,more.x,more.y,more.z}*spun[k].q);}p.R=basis(p.q);p.quiet+=h;}
+  last_h=h;for(auto& b:bases)b.was=b.w;
+  for(auto& t:couples)if(t.count){t.stride=pace(t);t.went+=t.stride*h;}
   for(int b=0;b<6;b++)if(heavy[b]){const double* Y=&rhs[6*block_of[b]];double f[6]{};for(int j=0;j<6;j++)for(int k=0;k<6;k++)f[j]+=spare[b][j][k]*Y[k]/h;bases[b].force=bases[b].force-V{f[0],f[1],f[2]};bases[b].moment=bases[b].moment-V{f[3],f[4],f[5]};}
   ridden.resize(n);for(int k=0;k<n;k++){const auto& r=pieces[nodes[k]];const auto& b=bases[r.base];const double* u=&rhs[6*k];const double* o=&old[6*k];const M back=transpose(r.R);auto& x=ridden[k];x=Base{};x.at=b.at;x.hum=b.hum;
    const V dw=V{u[3]-o[3],u[4]-o[4],u[5]-o[5]}/h,dv=V{u[0]-o[0],u[1]-o[1],u[2]-o[2]}/h;x.alpha=back*(alpha0[r.base]+dw);x.a=back*(a0[r.base]+dv+cross(alpha0[r.base],r.c-b.at)-cross(dw,r.R*(r.c-b.at)));}
@@ -1042,12 +1160,14 @@ struct Holding {
   for(auto& q:knots){auto& t=ties[q.i];const double f=q.lean>=0?2*std::abs(force(q.lean))/t.bush:std::abs(force(q.at));t.load=std::max(t.load,f);t.most=std::max(t.most,f);if(f>grip(t)){t.gone=true;replan=true;}else if(f>t.yield){const double more=(f-t.yield)/t.rate;t.set+=more;if(t.kind==Tie::ring)t.room+=more;}}
   // Each blow, from nothing and back, takes from the life of the thinnest section.
   for(int i:tied)if(auto& t=ties[i];t.area>0 && !t.gone && !idle(node(t.b),node(t.a))){if(t.load>0)t.peak=std::max(t.peak,t.load);else if(t.peak>0){t.used+=life_used(.5*t.peak/t.area,t.limit,1);t.peak=0;if(t.used>=1){t.gone=true;replan=true;}}}
+  // Whether something has come to rest is looked at every 5 ms: each such change is a new sum over everything.
+  const bool settling=std::floor(clock/.005)!=std::floor((clock-h)/.005);
   for(int p:nodes){auto& a=pieces[p];if(dozing[a.node])continue;
    const double angle=2*std::sqrt(a.q.x*a.q.x+a.q.y*a.q.y+a.q.z*a.q.z),far=norm(a.x);
    if(a.adrift){                     // half its own size away from where it belongs, it is a body of its own
     const double size=std::sqrt((a.i.x+a.i.y+a.i.z)/a.m);if(far>size || angle>1.5)left.push_back(p);continue;}
    if(rattles(p))a.quiet=0;
-   if(far>.01 || angle>.05 || a.quiet<=0)continue;
+   if(!settling || far>.01 || angle>.05 || a.quiet<=0)continue;
    bool firm=true;for(int i:own[p]){const auto& s=screws[i];if(s.holds() && pieces[s.host].there)firm&=s.clamp>0;}
    for(int i:knot[p])firm&=ties[i].kind!=Tie::ring || !ties[i].gone;
    const double once=firm?swing(p):-1;if(once<0 || a.quiet<a.patience*once)continue;
@@ -1072,7 +1192,9 @@ struct Holding {
  // a millimetre for half a second, nothing joined to it goes faster than .1 m/s, and nothing that swings pulls at it by more than .5 m/s2: that wears its screws out though nobody sees it move. What moves it again: such a neighbour, a base that feels otherwise than
  // when it came to rest (over 50 ms by 1 m/s2 or 3 rad/s2, a quarter of what friction holds, at once by 20), something that runs into it, a change of what holds it, or whoever calls rouse().
  std::array<V,6> slow{},slow_turn{};std::vector<char> dozing,pulled;                    // pulled: joined to something quick
- double driven=0;                                       // m/s2, the hardest that something swinging pulls at a loose piece
+ double driven=0;                                       // Hz of the quickest load that swings a loose piece by more than 20 g
+ // Teeth, a chain, a face with pressure behind it: what works on a piece at its place does so only as far as it is still in it.
+ double still_in(const Push& x)const{if(x.follows)return 1;const auto& a=pieces[x.piece];const auto& r=pieces[a.root];return std::clamp(1-norm(a.way+r.place(a.centre)-a.centre)/engaged,0.,1.);}
  void rouse(){for(auto& w:walks){w.dozes=false;w.still=0;}}
  // Nothing loose falls or is thrown: what is slower than this, or has less than a tenth of a joule, trembles in a heap.
  bool lying()const{if(!planned || walks.size()!=nodes.size())return false;for(std::size_t k=0;k<nodes.size();k++)if(const auto& p=pieces[nodes[k]];!walks[k].dozes && norm(p.v)+norm(p.w)*walks[k].size>.5 && .5*(p.m*dot(p.v,p.v)+dot(p.w,p.I*p.w))>.1)return false;return true;}
@@ -1080,8 +1202,11 @@ struct Holding {
   const int n=int(nodes.size());const double part=std::min(1.,h/.05);for(int b=0;b<6;b++){slow[b]+=(bases[b].a-slow[b])*part;slow_turn[b]+=(bases[b].alpha-slow_turn[b])*part;}
   if(int(walks.size())!=n || int(pulled.size())!=n)return;
   static thread_local std::vector<double> swung;swung.assign(n,0);
-  for(const auto& x:pushes)if(const double s=std::abs(signals[x.signal].swing);s>0){const int p=x.piece>=0?x.piece:screws[x.screw].part;if(const int k=pieces[p].there?node(p):-1;k>=0)swung[k]+=norm(x.force)*s;}
-  driven=0;for(int k=0;k<n;k++){const auto& p=pieces[nodes[k]];swung[k]+=norm(bases[p.base].hum)*p.m;if(p.m>0)driven=std::max(driven,swung[k]/p.m);}
+  for(const auto& x:pushes)if(const double s=std::abs(signals[x.signal].swing);s>0){const int p=x.piece>=0?x.piece:screws[x.screw].part;if(const int k=pieces[p].there?node(p):-1;k>=0)swung[k]+=norm(x.force)*s*(x.piece>=0?still_in(x):1);}
+  for(int k=0;k<n;k++){const auto& p=pieces[nodes[k]];swung[k]+=norm(bases[p.base].hum)*p.m;}
+  // How fast that which really shakes a piece goes to and fro: all that has a tenth of a share in more than 20 g.
+  driven=0;for(int k=0;k<n;k++)if(const auto& p=pieces[nodes[k]];swung[k]>196*p.m && norm(bases[p.base].hum)>20)driven=std::max(driven,bases[p.base].hertz);
+  for(const auto& x:pushes)if(const double s=std::abs(signals[x.signal].swing);s>0){const int p=x.piece>=0?x.piece:screws[x.screw].part;if(const int k=pieces[p].there?node(p):-1;k>=0)if(const double m=pieces[nodes[k]].m;swung[k]>196*m && norm(x.force)*s*(x.piece>=0?still_in(x):1)>20*m)driven=std::max(driven,signals[x.signal].hertz);}
   for(int k=0;k<n;k++){auto& w=walks[k];auto& p=pieces[nodes[k]];const auto& b=bases[p.base];
    if(w.dozes){if(w.still<1){w.still+=h;w.felt=slow[p.base];w.felt_turn=slow_turn[p.base];}      // the base settles under what now lies on it
     if(pulled[k] || swung[k]>.5*p.m || norm(p.push-w.blown)>.5*p.m || norm(b.a-w.felt)>20 || norm(b.alpha-w.felt_turn)>20 || norm(slow[p.base]-w.felt)>1 || norm(slow_turn[p.base]-w.felt_turn)>3){w.dozes=false;w.still=0;}continue;}

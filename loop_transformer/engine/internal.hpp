@@ -170,7 +170,8 @@ struct FreePath {double station=0;bool seeded=false,left_parent=false;};
 // The parts and their screws, and what has come off, go at the step of the drive, also while the shell is in contact and takes finer ones.
 constexpr double parts_step=.0005;
 struct Debris {Body b{};int part=0;V centre{},inertia{},half{};bool counted=true;FreePath path{};std::vector<Panel> sails{};bool placed=false;Road ground{};V over{};      // its panels about its mass centre; the ground under it, as seen when it was at `over`
- V anchor{};Q laid{};V air{};double still=0;bool rests=false;      // where it has lain for `still` seconds, in which wind; at rest it takes no steps, see Car::strew()
+ V anchor{};Q laid{};V air{};double still=0;bool rests=false;std::array<V,9> under{};V up{};      // under: the ground below its eight corners and its middle where they were last asked, up: across it;
+ // where it has lain for `still` seconds, in which wind; at rest it takes no steps, see Car::strew()
 };
 struct Scrape {V point{};double slip=0,load=0;};
 
@@ -195,7 +196,8 @@ struct Car {
  Scrape scrapes[8]{};ContactStroke edge_stroke,rail_stroke[3];double door_set[2]{};int rail_feature[3]{-1,-1,-1},rail_face=-1;
  double mount_k[4]{};bool individual_mounts=false;
  int gear=1,id=0;unsigned loose_wheels=0,floor_mask=0;bool active=true,aligning=false,dented=false;
- FreePath motor_path;std::vector<Debris> debris;V cg{};double fuel_accounted=0;
+ FreePath motor_path;ContactRegion motor_touch[3];double motor_set[3]{};unsigned motor_on=0;      // the engine off its mounts, on the ground, a rail, another car: spring of its castings and how deep they are crushed
+ std::vector<Debris> debris;V cg{};double fuel_accounted=0;
  Rotor crank,output;unsigned thermal_tick=0;double oil_ua=0,water_ua=0,heat_in=0,heat_out=0,oil_input=0;HeatNode coolant,oil,block;V acceleration{},before_v{},before_w{},surface_force[16]{};V jolt{};double surface_lever[16]{};Channel channel;double inner_air=0,bound[80]{};V air_flow{},air_spin{};V piece_force[80]{},piece_moment[80]{};Nudge beside[80]{};double piece_outside[80]{},air_run=0,air_since=0;bool struck=false;Road road{};
  double carcass_rate(int i)const{
   const auto& s=setup->s;
@@ -227,7 +229,7 @@ struct Car {
  Sky sea,sky;       // at height zero, and where the car is
  V wind{}; // velocity of the air over the ground in world axes, m/s: still on the track, blown across in the wind tunnel
  void aero_step(double);void select_drive(double);void tyres(int,double,bool,const Track* track=nullptr);void drivetrain(double);int decide(double,bool,int);void asked(int,int);void aero(double);void mounts(double);
- double elastic_energy()const;void collect(ImpactGroup&);
+ double elastic_energy()const;void collect(ImpactGroup&);phys::Impact engine_blow(int on,Body& other,V point,V n,double depth,double h);
  void state(State&,double)const;
  int measure(Measure&)const;
  Clearance rack_seat,subframe_seat[2];V subframe_force[2]{},rack_reaction{};
@@ -239,7 +241,7 @@ struct Car {
  LifeSums life;double slip_work=0,aged_rack=0;int aged_gear=0;HeatNode clutch_plate{3*480,340.};HeatSwings swings[4];
  [[gnu::noinline,gnu::cold]] void age(double rpm,double opening,double h);
  Holdings held;Envelope seen[2][nj];void drain();bool hold_wear();
- [[gnu::noinline]] void holding(double h,bool plate);void shed();void take_back();void strew(double h,bool plate,const Track*);double strewn=0;bool strewing=false;void repay(double h);void hold_signals(double h);[[gnu::noinline,gnu::cold]] void hold_rest(double seconds);[[gnu::noinline,gnu::cold]] void hold_move(double h,bool on_plate);[[gnu::noinline,gnu::cold]] void let_go(int piece);      // holding.cpp
+ [[gnu::noinline]] void holding(double h,bool plate);void shed();void take_back();void strew(double h,bool plate,const Track*);double strewn=0;bool strewing=false;void repay(double h);void hold_signals(double h);[[gnu::noinline,gnu::cold]] void hold_rest(double seconds);[[gnu::noinline,gnu::cold]] void hold_move(double h,bool on_plate);[[gnu::noinline,gnu::cold]] bool let_go(int piece);      // holding.cpp
  JointState hold_joint(int j)const;void hold_joints(bool all);
  // How long and how finely this car has to be stepped because of a contact, and the cars that share its steps. See World::step.
  double impact_window=0,calm=0;      // calm: s that shell, engine and corners have not moved

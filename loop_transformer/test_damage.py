@@ -286,4 +286,42 @@ class Hits(unittest.TestCase):
         w=World();c=w.car_add(pack(A.Assembly().spec()),0.,0.,60.);w.car_input(c,(0.,0.,1.)+(0.,)*5);most=0
         for _ in range(100):w.world_step(.025);most=max(most,w.car_state(c)['jolt'])
         self.assertTrue(1.5<most<4,most)
+class Rail(unittest.TestCase):
+    def test_behind_it_is_nothing(self):
+        """A car that is already on the other side of the rail, 14 m or 60 m from the middle of the road, touches it no more, however it leans, whole or with its links undone."""
+        import sys;from pathlib import Path;import engine as E;from engine import pack
+        course=str(Path(__file__).resolve().parents[1]/'loop_benchmark')
+        if course not in sys.path:sys.path.insert(0,course)
+        import wall
+        links=[i for i,s in A.SCREWS.items() if (s['joint'] or '').startswith('link_')]
+        for y in (14.,60.):
+            for undone in (False,True):
+                w=E.World(wall.road(0));car=A.Assembly()
+                if undone:
+                    for i in links:car.screws[i]=[0.,0.,0.,-1.]
+                    car.cache=None
+                c=w.car_add(pack(car.spec()),wall.START,y,20.);touched=[]
+                for n,x in car.installed_joints().items():k,_,q=n.partition('.');w.car_joint(c,E.JOINTS[k].start+int(q),x)
+                car.board(w,c)
+                for _ in range(120):w.car_input(c,[0.]*8);w.world_step(.025);touched+=[e for e in w.world_events() if e[1]==-1]
+                self.assertEqual(touched,[],(y,undone))
+class Threads(unittest.TestCase):
+    CRASH="""
+import hashlib,numpy as np;import assembly as A;from arena import TRACK,World,pack,spot
+w=World(TRACK);C=[]
+for k in range(2):
+    car=A.Assembly();c=w.car_add(pack(car.spec()),8160.-6.5*k,.5*k,60.+4*k);C.append(c)
+    for n,x in car.installed_joints().items():w.car_joint(c,spot(n),x)
+    car.board(w,c)
+for n in range(110):
+    for c in C:w.car_input(c,[0.,1.]+[0.]*6)
+    w.world_step(.025)
+all_=[w.world_loose(2000)]+[np.ravel(np.array(x,float)) for c in C for x in (*w.car_state(c).values(),*w.car_held(c)[:2],w.car_ties(c))]
+print(len(all_[0]),hashlib.sha256(b''.join(np.ascontiguousarray(x).tobytes() for x in all_)).hexdigest())
+"""
+    def test_the_same_crash_with_any_number_of_threads(self):
+        """Two cars into the rail at 60 m/s: after 2.75 s the cars, every part in them and what lies about are where they are and go as they go to the last bit the same with one thread, two, three and four."""
+        import os,subprocess,sys
+        out={n:subprocess.run([sys.executable,'-c',self.CRASH],env={**os.environ,'BLUE_THREADS':str(n)},cwd=os.path.dirname(os.path.abspath(__file__)),capture_output=True,text=True,check=True).stdout for n in (1,2,3,4)}
+        self.assertGreater(int(out[1].split()[0]),20);self.assertEqual(len(set(out.values())),1,out)
 if __name__=='__main__':unittest.main()
