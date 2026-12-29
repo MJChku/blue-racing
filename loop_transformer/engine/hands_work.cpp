@@ -26,7 +26,17 @@ using namespace grasp;
 enum Note {none,done,far,blocked,held,sits,heavy,full,empty,nothing,wrong,stalls,spins,clicks,out,broke,stretched,fell,shut,stays,loose,lost,under,home,seated,ends,off,beyond,slips,stiff,low,bears};
 enum Kind {no,tool,part,screw,control};
 struct Thing {int kind=no,i=-1;explicit operator bool()const{return kind!=no;}bool operator==(const Thing& o)const{return kind==o.kind&&i==o.i;}};
+// Points on a skin, those together that lie together (12 cm): a group that passes beside something need not be looked at point by point.
+struct Groups {
+ struct Group {V mid;double far=0;int first=0,last=0;};std::vector<Group> l;std::vector<V> skin;
+ void sort(const std::vector<V>& all){
+  constexpr double G=.12;skin.clear();l.clear();if(all.empty())return;V from=all[0];for(V q:all)from={std::min(from.x,q.x),std::min(from.y,q.y),std::min(from.z,q.z)};
+  std::vector<std::pair<int,int>> at;at.reserve(all.size());for(int i=0;i<int(all.size());i++){const V q=all[i]-from;at.push_back({(int(q.x/G)*256+int(q.y/G))*256+int(q.z/G),i});}std::sort(at.begin(),at.end());
+  for(std::size_t i=0;i<at.size();i++){if(!i||at[i].first!=at[i-1].first)l.push_back({{},0,int(i),int(i)});skin.push_back(all[at[i].second]);l.back().last=int(i)+1;}
+  for(auto& g:l){for(int i=g.first;i<g.last;i++)g.mid=g.mid+skin[i];g.mid=g.mid*(1./(g.last-g.first));for(int i=g.first;i<g.last;i++)g.far=std::max(g.far,norm(skin[i]-g.mid));g.far+=1e-6;}}
+};
 struct Shape {
+ Groups groups;
  std::vector<Form> forms;std::vector<Cloud> cloud;std::vector<V> skin;V lo{},hi{},middle{};double far=0;
  bool known()const{return !forms.empty()||!cloud.empty();}
  // Distance to it. What is `within` or more may come out as anything that is no less.
@@ -54,6 +64,7 @@ struct Shape {
   const std::size_t step=std::max<std::size_t>(1,(all.size()+most-1)/most);std::size_t j=0;
   // Every n-th of a shuffled row, so that no side is left out.
   for(std::size_t i=0;i<all.size();i++){j=(j+7919)%all.size();if(i%step==0)skin.push_back(all[j]);}
+  groups.sort(skin);
  }
 };
 // What says where something is. Whoever changes it leaves a mark, so that what was worked out from it is worked out again, and only then.
@@ -119,6 +130,36 @@ struct Work {
  // A part with everything that sits on nothing else: it comes off, lies and is carried as one thing. In the frame of the part.
  struct Whole {bool beside(V p,double r)const{return p.x<lo.x-r||p.x>hi.x+r||p.y<lo.y-r||p.y>hi.y+r||p.z<lo.z-r||p.z>hi.z+r;}int of=-1,made=-1;std::vector<int> m;std::vector<Pose> rel;std::vector<M> back;std::vector<V> skin;V lo{},hi{},middle{};double far=0,mass=0;
   std::vector<char> in;bool has(int i)const{return in[i];}void add(int i){m.push_back(i);in[i]=1;}};
+ // Where the metal of such a thing may be, in cells of 4 cm in its own frame: in a cell without a mark no point is nearer to it than 5 mm. Most of the way of a big panel leads through such cells.
+ struct Cells {static constexpr double CELL=.04;int made=-1;V from{};int n[3]{};std::vector<unsigned char> near_;std::vector<int> sum;      // sum: how many marks lie before each corner of the grid
+  Groups points;      // on its skin
+  // Whether a box holds a marked cell.
+  bool any(V lo,V hi)const{const double A[3]={lo.x-from.x,lo.y-from.y,lo.z-from.z},B[3]={hi.x-from.x,hi.y-from.y,hi.z-from.z};int a[3],b[3];for(int k=0;k<3;k++){a[k]=std::clamp(int(std::floor((A[k]-1e-6)/CELL)),0,n[k]);b[k]=std::clamp(int(std::floor((B[k]+1e-6)/CELL))+1,0,n[k]);if(a[k]>=b[k])return false;}
+   const auto S=[&](int x,int y,int z){return sum[(std::size_t(x)*(n[1]+1)+y)*(n[2]+1)+z];};
+   return S(b[0],b[1],b[2])-S(a[0],b[1],b[2])-S(b[0],a[1],b[2])-S(b[0],b[1],a[2])+S(a[0],a[1],b[2])+S(a[0],b[1],a[2])+S(b[0],a[1],a[2])-S(a[0],a[1],a[2])>0;}
+  void sort(const std::vector<V>& l){
+   sum.assign(std::size_t(n[0]+1)*(n[1]+1)*(n[2]+1),0);const auto S=[&](int x,int y,int z)->int&{return sum[(std::size_t(x)*(n[1]+1)+y)*(n[2]+1)+z];};
+   for(int x=0;x<n[0];x++)for(int y=0;y<n[1];y++){int row=0;for(int z=0;z<n[2];z++){row+=near_[std::size_t(x*n[1]+y)*n[2]+z];S(x+1,y+1,z+1)=row+S(x,y+1,z+1)+S(x+1,y,z+1)-S(x,y,z+1);}}
+   points.sort(l);}
+  // The part of the way x+go*s (s from 0 to `most`) that has marked cells on it; from>to: none.
+  void narrow(V x,const double G[3],const double I[3],double& from_,double& to)const{const double X[3]={x.x-from.x,x.y-from.y,x.z-from.z};double a=from_,b=to;      // G: the way, I: one over it
+   for(int k=0;k<3;k++){const double top=n[k]*CELL;if(std::abs(G[k])<1e-9){if(X[k]<=0||X[k]>=top){to=-1;return;}continue;}const double u=-X[k]*I[k],v=(top-X[k])*I[k];a=std::max(a,std::min(u,v));b=std::min(b,std::max(u,v));}
+   if(a>b){to=-1;return;}
+   int c[3];double next[3],each[3];for(int k=0;k<3;k++){c[k]=std::clamp(int(std::floor((X[k]+G[k]*a)/CELL)),0,n[k]-1);const bool still=std::abs(G[k])<1e-9;each[k]=still?1e9:CELL*std::abs(I[k]);next[k]=still?1e9:((c[k]+(G[k]>0))*CELL-X[k])*I[k];}
+   double at=a,first=1e9,last=-1;for(;;){const int k=next[0]<next[1]?next[0]<next[2]?0:2:next[1]<next[2]?1:2;const double end=std::min(next[k],b);if(near_[std::size_t(c[0]*n[1]+c[1])*n[2]+c[2]]){first=std::min(first,at);last=end;}
+    if(next[k]>=b)break;at=next[k];next[k]+=each[k];c[k]+=G[k]>0?1:-1;if(c[k]<0||c[k]>=n[k])break;}
+   if(last<0){to=-1;return;}from_=std::max(from_,first-1e-6);to=std::min(to,last+1e-6);}};
+ mutable std::vector<std::unique_ptr<Cells>> cells;
+ const Cells& cells_of(int i)const{
+  const Whole& w=whole(i);if(cells.size()<parts.size())cells.resize(parts.size());if(!cells[i])cells[i]=std::make_unique<Cells>();Cells& c=*cells[i];if(c.made==joints)return c;
+  c.made=joints;constexpr double S=Cells::CELL,room=.0105;const double r=.0055+.5*S*std::sqrt(3.);c.from=w.lo-V{room,room,room};const V s=w.hi-w.lo+V{2*room,2*room,2*room};c.n[0]=int(s.x/S)+1;c.n[1]=int(s.y/S)+1;c.n[2]=int(s.z/S)+1;c.near_.assign(std::size_t(c.n[0])*c.n[1]*c.n[2],0);
+  const auto in=[&](double x,double f,int n_){return std::clamp(int(std::floor((x-f)/S)),0,n_-1);};
+  const auto round=[&](V lo,V hi,double r_,const auto& look){for(int x=in(lo.x-r_,c.from.x,c.n[0]);x<=in(hi.x+r_,c.from.x,c.n[0]);x++)for(int y=in(lo.y-r_,c.from.y,c.n[1]);y<=in(hi.y+r_,c.from.y,c.n[1]);y++)for(int z=in(lo.z-r_,c.from.z,c.n[2]);z<=in(hi.z+r_,c.from.z,c.n[2]);z++){
+   unsigned char& near=c.near_[std::size_t(x*c.n[1]+y)*c.n[2]+z];if(!near&&look(c.from+V{x+.5,y+.5,z+.5}*S))near=1;}};
+  for(std::size_t k=0;k<w.m.size();k++){const Shape& q=parts[w.m[k]].s;
+   for(std::size_t f=0;f<q.forms.size();f++){const V m=w.rel[k].at(q.mid[f]);round(m,m,q.forms[f].far+r,[&](V x){return q.forms[f].low(w.back[k]*(x-w.rel[k].x))<r;});}
+   for(const auto& l:q.cloud)for(std::size_t e=0;e<l.x.size();e++){const V m=w.rel[k].at({l.x[e],l.y[e],l.z[e]});round(m,m,l.thick+.0055,[](V){return true;});}}
+  c.sort(w.skin);return c;}
  int joints=0;mutable std::vector<std::unique_ptr<Whole>> wholes;          // joints: counts what came off and went on
  bool attached(int i)const{return parts[i].where==fitted||parts[i].where==riding;}
  const Whole& whole(int i)const{
@@ -165,6 +206,8 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  template<class F> void crew(std::size_t work_,F&& f)const{
   const int n=std::min({4,int(std::thread::hardware_concurrency()),int(work_)});if(n<2||hand_||calm){f();return;}
   const Calm calm_(*this);Helpers::all().help(n-1,std::function<void()>(std::ref(f)));}
+ // The same for a number of single pieces.
+ struct Together {const Work* w;template<class G> void operator()(int n,G f)const{std::atomic<int> next{0};const auto some=[&]{for(int i;(i=next++)<n;)f(i);};w->crew(n,some);}};
  void refresh()const{
   if(calm||(seen_at==moves&&seen.size()==parts.size()))return;
   const std::uint64_t now=moves;const bool fresh=seen.size()!=parts.size();if(fresh){seen.assign(parts.size(),{});for(auto& two:grids)for(auto& g:two){g.at.clear();g.l.clear();}built.clear();for(int i=0;i<int(parts.size());i++)if(const Part& q=parts[i];seated_(i)&&q.s.known())built.push_back({q.seat.at(q.s.middle),q.s.far,i});}
@@ -199,42 +242,61 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  // How far part i can go along `dir` before its metal meets other metal deeper than it already lay in it as drawn. `clear`: the distance after which it touches nothing.
  struct Way {V dir{};double free=0,clear=0;int stop=-1;V bend{};double after=0;                       // bend, after: a second leg, first `free` along dir, then this
   V end()const{return dir*(after>0?free:std::min(free,clear+.05))+bend*after;}};
- Way way(int i,V dir,double most,V from={},double deep=1)const{
-  Way w;w.dir=dir;const Whole& p=whole(i);const Pose home=frame_of(i)*parts[i].seat,at{home.x+from,home.q};const V m=at.at(p.middle);w.clear=0;w.free=most;const int on=attached(i)?base(i):-1;
+ // only_out: somebody only wants to know whether it comes out. Then the first metal that it meets is an answer (free 0), and `hint` is where it is looked for first.
+ Way way(int i,V dir,double most,V from={},double deep=1,bool only_out=false,const std::vector<int>* hint=nullptr)const{
+  const Cells& mark=cells_of(i);Way w;w.dir=dir;const Whole& p=whole(i);const Pose home=frame_of(i)*parts[i].seat,at{home.x+from,home.q};const V m=at.at(p.middle);w.clear=0;w.free=most;const int on=attached(i)?base(i):-1;
   constexpr double step=.006;const int n=int(most/step);
-  for(int k=0;k<int(parts.size());k++){const Part& q=parts[k];if(!attached(k)&&k!=on)continue;if((k==on?on:base(k))!=on||!q.s.known()||p.has(k))continue;
-   const Pose o=pose(q);const V c=o.at(q.s.middle)-m;const double t=std::clamp(dot(c,dir),0.,most),r=p.far+q.s.far;const V e=c-dir*t;if(dot(e,e)>r*r)continue;
+  const bool all_even=std::all_of(p.m.begin(),p.m.end(),[&](int u){return parts[u].s.even;});
+  // One part of the car: how far it lets this one go. False: only_out, and that is settled.
+  const auto against=[&](int k)->bool{const Part& q=parts[k];if(!attached(k)&&k!=on)return true;if((k==on?on:base(k))!=on||!q.s.known()||p.has(k))return true;
+   const double most=w.free;      // no farther than the others let it
+   const Pose o=pose(q);const V c=o.at(q.s.middle)-m;const double t=std::clamp(dot(c,dir),0.,most),r=p.far+q.s.far;const V e=c-dir*t;if(dot(e,e)>r*r)return true;
    // Points of each on the other, in the frame of the other; only those that come near it on the way.
-   auto coming=[&](const std::vector<V>& skin,const auto& on,const Pose& from,const Pose& to,V go){std::vector<V> l;const M a=basis(from.q),b=transpose(basis(to.q));go=b*go*most;
+   const auto coming=[&](const std::vector<V>& skin,const auto& on,const Pose& from,const Pose& to,V go){std::vector<V> l;const M a=basis(from.q),b=transpose(basis(to.q));go=b*go*most;
     for(V x:skin){const V y=b*(from.x+a*x-to.x),z=y+go;if(std::max(y.x,z.x)<on.lo.x-.02||std::min(y.x,z.x)>on.hi.x+.02||std::max(y.y,z.y)<on.lo.y-.02||std::min(y.y,z.y)>on.hi.y+.02||std::max(y.z,z.z)<on.lo.z-.02||std::min(y.z,z.z)>on.hi.z+.02)continue;l.push_back(y);}return l;};
-   const auto mine=coming(p.skin,q.s,at,o,dir),its=coming(q.s.skin,p,o,at,-dir);if(mine.empty()&&its.empty())continue;
-   const V there=transpose(basis(o.q))*dir,back=transpose(basis(at.q))*dir*-1.;
+   const M a=basis(at.q),b=transpose(basis(o.q)),c_=basis(o.q),d_=transpose(basis(at.q));const V there=b*dir,back=d_*dir*-1.;
+   std::vector<V> mine;{const V go=there*most;const V far_lo=q.s.lo-V{.02+std::max(0.,go.x),.02+std::max(0.,go.y),.02+std::max(0.,go.z)},far_hi=q.s.hi+V{.02-std::min(0.,go.x),.02-std::min(0.,go.y),.02-std::min(0.,go.z)};
+    static thread_local std::vector<V> near_;near_.clear();for(const auto& g:mark.points.l){const V y=b*(at.x+a*g.mid-o.x);const double f=g.far+1e-6;if(y.x+f<far_lo.x||y.x-f>far_hi.x||y.y+f<far_lo.y||y.y-f>far_hi.y||y.z+f<far_lo.z||y.z-f>far_hi.z)continue;near_.insert(near_.end(),mark.points.skin.begin()+g.first,mark.points.skin.begin()+g.last);}
+    if(!near_.empty())mine=coming(near_,q.s,at,o,dir);}
+   // Of its points those groups that come near metal of this one; the others only tell whether something of it is still within the box (see in_), and that is asked when the point asked last is out.
+   std::vector<V> its,all_its;{const V go=back*most;for(const auto& g:q.s.groups.l){const V y=d_*(o.x+c_*g.mid-at.x);const V f{g.far,g.far,g.far};if(mark.any(y-f+V{std::min(0.,go.x),std::min(0.,go.y),std::min(0.,go.z)},y+f+V{std::max(0.,go.x),std::max(0.,go.y),std::max(0.,go.z)}))for(int i=g.first;i<g.last;i++)its.push_back(d_*(o.x+c_*q.s.groups.skin[i]-at.x));}}
    // Each point asks for its distance only while it is in the box round the other metal, and after that not before it can have come near: on a way of 1 cm no distance changes by more than 1 cm.
    // (3 mm are kept in hand, since the boxes go through points on the metal and round metal bulges out between them.)
-   const int M=int(mine.size()),N=M+int(its.size());const bool even[2]={q.s.even,std::all_of(p.m.begin(),p.m.end(),[&](int u){return parts[u].s.even;})};
-   struct Point {V x;double from,to,deep=0,near_=0;};thread_local std::vector<Point> row;thread_local std::vector<std::array<double,2>> within_;row.clear();within_.clear();
+   const int M=int(mine.size()),N=M+int(its.size());const bool even[2]={q.s.even,all_even};
+   struct Point {V x;double from,to,deep=0,near_=0;};thread_local std::vector<Point> row;thread_local std::vector<std::array<double,2>> within_;thread_local std::vector<int> some;row.clear();within_.clear();some.clear();      // some: those that come near metal at all
    const auto span=[&](V x,V go,V lo,V hi,double r,double& from,double& to){from=0;to=most+1;const double X[3]={x.x,x.y,x.z},G[3]={go.x,go.y,go.z},L[3]={lo.x-r,lo.y-r,lo.z-r},H[3]={hi.x+r,hi.y+r,hi.z+r};
     for(int c=0;c<3;c++){if(std::abs(G[c])<1e-9){if(X[c]<L[c]-1e-6||X[c]>H[c]+1e-6)to=-1;continue;}const double u=(L[c]-X[c])/G[c],v=(H[c]-X[c])/G[c];from=std::max(from,std::min(u,v)-1e-6);to=std::min(to,std::max(u,v)+1e-6);}return from<=to;};
-   for(int e=0;e<N;e++){Point o_{e<M?mine[e]:its[e-M],0,0};const V go=e<M?there:back;if(!span(o_.x,go,e<M?q.s.lo:p.lo,e<M?q.s.hi:p.hi,.010,o_.from,o_.to))o_.to=-1;row.push_back(o_);}
-   for(V x:its){double u,v;if(!span(x,back,p.lo,p.hi,.001,u,v))v=-1;within_.push_back({u,v});}
+   for(int e=0;e<M;e++){Point o_{mine[e],0,0};if(!span(o_.x,there,q.s.lo,q.s.hi,.010,o_.from,o_.to))o_.to=-1;if(o_.to>=o_.from)some.push_back(e);row.push_back(o_);}
+   const double way_[3]={back.x,back.y,back.z},over_[3]={1/back.x,1/back.y,1/back.z};
+   for(int e=M;e<N;e++){Point o_{its[e-M],0,most+1};mark.narrow(o_.x,way_,over_,o_.from,o_.to);if(o_.to>=o_.from)some.push_back(e);row.push_back(o_);}
+   V one=q.s.skin.empty()?V{1e9,0,0}:d_*(o.x+c_*q.s.skin[0]-at.x);bool looked=false;const auto when=[&]{looked=true;all_its=coming(q.s.skin,p,o,at,-dir);for(V x:all_its){double u,v;if(!span(x,back,p.lo,p.hi,.001,u,v))v=-1;within_.push_back({u,v});}};
    const auto gap_=[&](int e,double s){const V z=row[e].x+(e<M?there:back)*s;return e<M?q.s.beside(z,.02)?.02:std::min(.02,q.s.gap(z,.02)):gap_whole(p,z,.02);};
-   double base=0;for(int e=0;e<N;e++){Point& o_=row[e];if(o_.from>0||o_.to<0)continue;const double g=gap_(e,0);base=std::min(base,g);if(even[e>=M]){o_.deep=g-.003;o_.near_=g-.007;}}
-   base*=deep;const double most_=base-.0035;for(auto& o_:row)o_.deep-=most_;int last=0,box=0;
-   for(int j=1;j<=n&&j*step<w.free;j++){const double at_=j*step;bool hit=false,inside=false;const auto in_=[&](int e){return at_>=within_[e][0]&&at_<=within_[e][1]&&!p.beside(its[e]+back*at_,0);};      // a wheel is off when nothing of the brake is within it any more
-    if(!its.empty()){inside=in_(box);for(int e=0;e<int(its.size())&&!inside;e++)if(in_(e)){inside=true;box=e;}}
+   double base=0;for(int e:some){Point& o_=row[e];if(o_.from>0)continue;const double g=gap_(e,0);base=std::min(base,g);if(even[e>=M]){o_.deep=g-.003;o_.near_=g-.007;}}
+   base*=deep;const double most_=base-.0035;for(int e:some)row[e].deep-=most_;int last=some.empty()?-1:some[0];
+   for(int j=1;j<=n&&j*step<w.free;j++){const double at_=j*step;bool hit=false,inside=false;const auto in_=[&](V x){return !p.beside(x+back*at_,0);};      // a wheel is off when nothing of the brake is within it any more
+    inside=in_(one);if(!inside&&!looked)when();for(std::size_t e=0;e<all_its.size()&&!inside;e++)if(at_>=within_[e][0]&&at_<=within_[e][1]&&in_(all_its[e])){inside=true;one=all_its[e];}
     const auto ask=[&](int e){Point& o_=row[e];if(at_<o_.from||at_>o_.to||(at_<o_.deep&&(inside||at_<o_.near_)))return;const double g=gap_(e,at_);hit=g<most_;inside=inside||g<.004;if(even[e>=M]){o_.deep=at_+g-.003-most_;o_.near_=at_+g-.007;}};
-    if(N)ask(last);for(int e=0;e<N&&!hit;e++){ask(e);if(hit)last=e;}
-    if(hit){w.free=(j-1)*step;w.stop=k;break;}
+    if(last>=0)ask(last);for(std::size_t e=0;e<some.size()&&!hit;e++){ask(some[e]);if(hit)last=some[e];}
+    if(hit){w.free=(j-1)*step;w.stop=k;return false;}
     if(inside)w.clear=std::max(w.clear,j*step);
     else if(dot(c-dir*(j*step),dir)<0&&norm(c-dir*(j*step))>r)break;}
-  }
+   return true;};
+  if(only_out){      // Metal with a real distance (even) is within 4 mm just before it touches, so what meets such a part first is not out (see is_out). One such part is looked for, then whether another kind comes before it.
+   const auto fair=[&](int k){return all_even&&parts[k].s.even;};bool met=false;
+   if(hint)for(int k:*hint)if(!met&&fair(k))met=!against(k);
+   for(int k=0;k<int(parts.size())&&!met;k++)if(fair(k))met=!against(k);
+   if(met){for(int k=0;k<int(parts.size());k++)if(!fair(k))against(k);
+    if(!fair(w.stop))for(int k=0;k<int(parts.size());k++)if(fair(k))against(k);
+    if(fair(w.stop)){const int k=w.stop;w={};w.dir=dir;w.stop=k;return w;}}
+   w={};w.dir=dir;w.free=most;}
+  for(int k=0;k<int(parts.size());k++)against(k);
   return w;}
  // The way in which a part comes off, from the metal round it; `on`: as if it were already on this base (-1 the car).
  double going(int i)const{return std::clamp(2*whole(i).far+.05,.08,.5);}
  struct Try {V dir,from{};Way w{};};
  // Many ways at once. Each is worked out by itself and only reads what is here, so the number of threads changes nothing in it.
  void try_all(int i,std::vector<Try>& l,double most,std::size_t first,std::size_t last)const{
-  whole(i);std::atomic<std::size_t> next{first};const auto some=[&]{for(std::size_t k;(k=next++)<last;)l[k].w=way(i,l[k].dir,most,l[k].from);};
+  cells_of(i);std::atomic<std::size_t> next{first};const auto some=[&]{for(std::size_t k;(k=next++)<last;)l[k].w=way(i,l[k].dir,most,l[k].from);};
   crew(last-first,some);}
  Way way_out(int i)const{
   const Part& p=parts[i];std::vector<V> dirs;const Pose g=frame_of(i);auto add=[&](V d){if(norm(d)<1e-6)return;d=unit(d);for(V e:dirs)if(dot(e,d)>.995)return;dirs.push_back(d);};
@@ -247,7 +309,15 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    const double v=(out?10-w.clear*4:w.free*4)+.4*dot(d,unit(g.turn(p.explode)));if(v>score){score=v;best=w;}if(out&&k<first&&w.clear<.12)break;}
   // No straight way: along the best three first, then round the corner.
   if(!is_out(best,i)){std::vector<Way> part_;for(const auto& [d,o,w]:all)if(w.free>.03)part_.push_back(w);std::sort(part_.begin(),part_.end(),[](const Way& a,const Way& b){return a.free>b.free;});if(part_.size()>3)part_.resize(3);
-   double least=1e9;std::vector<Try> legs;for(const Way& w:part_)for(double t:{1.,.8,.6,.4})for(V d:dirs)if(std::abs(dot(d,w.dir))<=.9)legs.push_back({d,w.dir*(w.free*t)});if(!legs.empty())try_all(i,legs,need,0,legs.size());
+   double least=1e9;std::vector<Try> legs;for(const Way& w:part_)for(double t:{1.,.8,.6,.4})for(V d:dirs)if(std::abs(dot(d,w.dir))<=.9)legs.push_back({d,w.dir*(w.free*t)});std::vector<int> met;for(const auto& t:all)if(t.w.stop>=0&&std::find(met.begin(),met.end(),t.w.stop)==met.end())met.push_back(t.w.stop);
+   // Those with the shortest first leg first; what is longer already than the best way found so far is not looked at (its answer stays: not out).
+   std::vector<double> gone;for(const Way& w:part_)for(double t:{1.,.8,.6,.4})for(V d:dirs)if(std::abs(dot(d,w.dir))<=.9)gone.push_back(w.free*t);
+   if(!legs.empty()){std::vector<int> order(legs.size());for(std::size_t k=0;k<order.size();k++)order[k]=int(k);std::stable_sort(order.begin(),order.end(),[&](int a,int b){return gone[a]<gone[b];});
+    cells_of(i);std::atomic<std::size_t> next{0};std::atomic<double> least_{1e9};const auto some=[&]{std::vector<int> hint=met;for(std::size_t n;(n=next++)<order.size();){const int k=order[n];Try& l=legs[k];      // hint: what stood in the way last often does so again
+     if(gone[k]>least_){l.w={};l.w.dir=l.dir;continue;}
+     l.w=way(i,l.dir,need,l.from,1,true,&hint);if(l.w.stop>=0){const auto at=std::find(hint.begin(),hint.end(),l.w.stop);if(at!=hint.end())std::rotate(hint.begin(),at,at+1);else hint.insert(hint.begin(),l.w.stop);}
+     if(is_out(l.w,i)){double was=least_;const double now_=gone[k]+l.w.clear;while(now_<was&&!least_.compare_exchange_weak(was,now_)){}}}};
+    crew(legs.size(),some);}
    std::size_t leg=0;for(const Way& w:part_)for(double t:{1.,.8,.6,.4})for(V d:dirs){if(std::abs(dot(d,w.dir))>.9)continue;const Way& b=legs[leg++].w;if(is_out(b,i)&&w.free*t+b.clear<least){least=w.free*t+b.clear;best=w;best.free=best.clear=w.free*t;best.bend=d;best.after=std::min(b.free,b.clear+.04);}}
    // What is in the way is named so that it helps: not what itself waits for this part.
    if(!is_out(best,i)){const auto waits=[&](int k){if(k<0)return false;const Whole& m=whole(i);for(int u:parts[k].users)if(m.has(u)&&attached(u))return true;return false;};
@@ -661,7 +731,8 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
   if(cost)*cost=least;return best;}
  // The palm goes along z until it lies on the thing; then how much the stretched fingers would be in it. Beyond 1: it never touched.
  double lay_on(const Whole& p,const Pose& o,V& at,V x,V y,V z,double most)const{
-  auto near=[&]{double d=9;for(double b:{-.03,0.,.03})for(double a:{-.028,0.,.028})d=std::min(d,gap_whole(p,o.back(at+y*b+x*a)));return d-PALM;};
+  // Beyond the least so far and a little nothing is asked; from afar a panel may answer short of the truth (see Cloud), so there it is more.
+  auto near=[&]{double d=9;for(double b:{-.03,0.,.03})for(double a:{-.028,0.,.028})d=std::min(d,gap_whole(p,o.back(at+y*b+x*a),d<.018?d+.008:d+.15));return d-PALM;};
   double d=1,gone=0;for(int j=0;j<120&&gone<most;j++){d=near();if(d<.001)break;const double s=std::max(.6*d,.0008);at+=z*s;gone+=s;}
   if(d>=.001)return 9;for(int j=0;j<30&&d<-.0008;j++){at+=z*std::max(-.004,d);d=near();}
   double in=0;for(double b:{.07,.10,.13})for(double a:{-.034,0.,.034})in+=(2/3.)*std::max(0.,.009-gap_whole(p,o.back(at+y*b+x*a+z*.004)));return in;}
@@ -670,7 +741,9 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  double finger_depth(const Pose& x,int h,int i)const{const Grip g=fingers_on(x,h,{part,i},THUMB_NOT);const Pose o=pose_of(i);double deep=0;for(int k=1;k<5;k++){V p[4];bones(k,g.bend[k],g.across,g.spread,p);for(int j=0;j<3;j++)for(double u:{.35,.7,1.})deep=std::max(deep,fingers()[k].r-.004-gap_whole(whole(i),o.back(x.at(hand_point(h,p[j]+(p[j+1]-p[j])*u))),.02));}return deep;}
  bool on_side(int h,int i,V in_,V from,Pose& best,double& least,V beside_={},double most=1e9)const{      // most: what costs more is of no use
   const Whole& p=whole(i);const Pose o=pose_of(i);const V c=o.at(p.middle)+beside_;in_=unit(in_);const V u=across(in_),v=cross(in_,u);least=1e9;std::vector<std::pair<double,Pose>> l;
-  for(double off:{0.,-.06,.06,-.14})for(int k=0;k<12;k++){const V y=u*std::cos(k*pi/6)+v*std::sin(k*pi/6),x=cross(y,in_);V at=c-in_*(p.far+.05)+V{0,off,0};const double in=lay_on(p,o,at,x,y,in_,2*p.far+.05);
+  struct Laid {V at;double in=9;};std::vector<Laid> laid(48);int n=0;{std::atomic<int> next{0};const double offs[4]={0.,-.06,.06,-.14};
+   const auto some=[&]{for(int j;(j=next++)<48;){const int k=j%12;const V y=u*std::cos(k*pi/6)+v*std::sin(k*pi/6);V at=c-in_*(p.far+.05)+V{0,offs[j/12],0};laid[j].in=lay_on(p,o,at,cross(y,in_),y,in_,2*p.far+.05);laid[j].at=at;}};crew(48,some);}
+  for(double off:{0.,-.06,.06,-.14})for(int k=0;k<12;k++){const V y=u*std::cos(k*pi/6)+v*std::sin(k*pi/6),x=cross(y,in_);V at=laid[n].at;const double in=laid[n++].in;
    if(in>1)continue;Pose q{at,quaternion({x,y,in_})};double w=30*in+wrist_bend(q,h,from)+30*hand_hit(q,h,i)+std::abs(off)*2+1.5*std::max(0.,dot(at-c,in_)+.02)+std::max(0.,norm(wrist(q)-from)-is.reach+.05);if(w<most)l.push_back({w,q});}
   // How the fingers would lie takes long to find: only for the best, until no other can be better.
   std::stable_sort(l.begin(),l.end(),[](const auto& a,const auto& b){return a.first<b.first;});
@@ -717,9 +790,9 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
   double deep=0;for(double a:{-.03,-.01,.01,.03})for(double b:{-.03,0.,.03})o[0]=std::min(o[0],gap({a,b,0})-PALM);deep=std::min(deep,o[0]);
   for(int k=0;k<5;k++){V p[4];bones(k,hands[h].grip.bend[k],hands[h].grip.across,hands[h].grip.spread,p);for(int j=0;j<3;j++)for(double u:{.35,.7,1.}){const double g=gap(p[j]+(p[j+1]-p[j])*u)-fingers()[k].r;o[k+1]=std::min(o[k+1],g);}deep=std::min(deep,o[k+1]);}
   o[6]=-deep;}
- Grip fingers_on(const Pose& x,int h,Thing t,double thumb=THUMB_SEARCHES)const{
+ Grip fingers_on(const Pose& x,int h,Thing t,double thumb=THUMB_SEARCHES,const Pose* there=nullptr)const{      // there: as if the thing were at this place
   // Only what is near counts; the thing itself and the metal beside it.
-  const Pose o=pose(t);const int skip=t.kind==part?t.i:-1;std::vector<int> close;refresh();
+  const Pose o=there?*there:pose(t);const int skip=t.kind==part?t.i:-1;std::vector<int> close;refresh();
   const Whole* w=skip>=0?&whole(skip):nullptr;for(int i=0;i<int(parts.size());i++)if(!(w&&w->has(i))&&(parts[i].where==fitted||(focus>=0&&base(i)==focus))&&parts[i].s.known()&&norm(seen[i].mid-x.at({0,.06,.03}))<parts[i].s.far+.13)close.push_back(i);
   const M hand=basis(x.q),turned_=transpose(basis(o.q));const bool fixed=t.kind!=part&&t.kind!=tool&&t.kind!=screw;
   // Beyond `need` and a little (the box of a part is drawn round points on it, which lie up to 2 mm within a round thing) nothing is asked.
@@ -727,10 +800,10 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
   auto felt=[&](V q,double need=9){const V p=x.x+hand*hand_point(h,q);double d=own(p,need);for(int i:close)if(d>0){const Shape& k=parts[i].s;const V m=seen[i].T*(p-seen[i].x);if(norm(m-k.middle)<k.far+.02)d=std::min(d,k.gap(m,.02)+.004);}return d;};
   auto self=[&](V q){return own(x.x+hand*hand_point(h,q));};
   // Small things between the pads of thumb and two fingers, a broad side under the flat hand, everything else in the fist.
-  auto pads=[&](V m,int only,double spread){return pinch(self,felt,{h?-m.x:m.x,m.y,m.z},only,spread);};
+  auto pads=[&](V m,int only,double spread){return pinch(self,felt,{h?-m.x:m.x,m.y,m.z},only,spread,Together{this});};
   if(t.kind==screw)return pads(x.back(o.at({0,.5*head_high(screws[t.i]),0})),0b110,0);
   if(t.kind==control)return pads(x.back(panel),0b110,0);
-  if(t.kind==part){if(w->far<.055||w->mass<.12){const V e=w->hi-w->lo;double l[3]={e.x,e.y,e.z};std::sort(l,l+3);return pinch(self,felt,pinch_spot(std::clamp(.5*l[0],.004,.030)),0b1110,.2);}
+  if(t.kind==part){if(w->far<.055||w->mass<.12){const V e=w->hi-w->lo;double l[3]={e.x,e.y,e.z};std::sort(l,l+3);return pinch(self,felt,pinch_spot(std::clamp(.5*l[0],.004,.030)),0b1110,.2,Together{this});}
    if(own(x.at({0,.085,0}))<.026&&own(x.at({0,-.03,0}))<PALM+.02)return close_round(felt,1,true,thumb);}
   return close_round(felt,1,false,thumb);}
  // Three fingers and the thumb round the head of a tool.
@@ -772,7 +845,7 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
  Pose room_for_fingers(const Pose& x,int h,int i)const{double least=finger_depth(x,h,i);if(least<.004)return x;Pose best=x;for(double u:{.15,-.15,.3,-.3,.45,-.45}){const Pose p{x.x,normalized(rotation(x.turn({0,0,1}),u)*x.q)};if(hand_hit(p,h,i)>hand_hit(x,h,i)+.002||gap_whole(whole(i),pose(Thing{part,i}).back(p.x),.08)>PALM+.004)continue;const double d=finger_depth(p,h,i)+.004*std::abs(u);if(d<least-.001){least=d;best=p;}}return best;}
  // A thing in both hands turns between them: each hand comes to lie on it as it would take it in its new place, and keeps touching it on the way.
  Task bring_round(Thing t,std::function<Pose()> to,double slow=1){
-  struct S {Pose a,b,r0[2],r1[2],way[2][17];Grip g[2][9];double t=0,T=0;bool round=false;Follow f;};auto s=std::make_shared<S>();constexpr int N=8;
+  struct S {Pose a,b,r0[2],r1[2],way[2][17];Grip g[2][9];int known=0;double t=0,T=0;bool round=false;Follow f;};auto s=std::make_shared<S>();constexpr int N=8;
   auto held=[this,t,s](int h,double u){const V m=whole(t.i).middle,p=s->r0[h].x-m,q=s->r1[h].x-m;const double l=norm(p)+(norm(q)-norm(p))*u;const V d=p+(q-p)*u,n=norm(d)>1e-6?unit(d):unit(p);
    // Along the outside: palm and fingers stay at the surface.
    Pose r{m+n*l,part_way(s->r0[h].q,s->r1[h].q,u)};if(u>.999||u<.001)return r;const Whole& w=whole(t.i);
@@ -787,9 +860,10 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
     if(s->round){parts[t.i].at=s->b;for(int h=0;h<2;h++)s->r0[h]=s->r1[h]=hands[h].rel;
      for(int way_:{0,2,1}){Pose x[2];bool all=true;for(int h=0;h<2;h++)all=all&&grasp(h,t,true,x[h],way_==1)&&norm(wrist(x[h])-shoulder(body,h))<=is.reach+(way_==2?.12:.02);if(!all)continue;for(int h=0;h<2;h++)s->r1[h]=inverse(s->b)*(t.kind==part?room_for_fingers(x[h],h,t.i):x[h]);break;}      // only where both arms get to it, else they keep their hold
      for(int h=0;h<2;h++)for(int k=0;k<=2*N;k++)s->way[h][k]=held(h,double(k)/(2*N));
-     for(int k=0;k<=N;k++){const double u=double(k)/N;parts[t.i].at=way(u);for(int h=0;h<2;h++)s->g[h][k]=k?fingers_on(parts[t.i].at*s->way[h][2*k],h,t):hands[h].grip;}
+     for(int h=0;h<2;h++)s->g[h][0]=hands[h].grip;
      parts[t.i].at=s->a;s->T=std::max(s->T,1.1);s->f=short_of({{0,wrist(s->b*s->r1[0])},{1,wrist(s->b*s->r1[1])}});}else s->f=held_short(t,s->b);}
    s->t+=dt;const double u=ease(s->t/s->T);go_along(s->f,u);put_at(t,way(u));
+   if(s->round)for(const int k=int(std::min(u,.99999)*N)+1;s->known<k;){const Pose o=way(double(++s->known)/N);std::atomic<int> next{0};const auto some=[&]{for(int h;(h=next++)<2;)s->g[h][s->known]=fingers_on(o*s->way[h][2*s->known],h,t,THUMB_SEARCHES,&o);};crew(2,some);}
    if(s->round)for(int h=0;h<2;h++){const double n=std::min(u,.99999)*N;const int k=int(n),j=int(2*n);closed_on[h]=t;closed_at[h]=hands[h].rel={s->way[h][j].x+(s->way[h][j+1].x-s->way[h][j].x)*(2*n-j),part_way(s->way[h][j].q,s->way[h][j+1].q,2*n-j)};hands[h].grip=mixed(s->g[h][k],s->g[h][k+1],n-k);}
    hold_on();return s->t>=s->T;};}
  Task fingers_to(int h,std::function<Grip()> to,double T){struct S {Grip a,b;double t=0;bool on=false;};auto s=std::make_shared<S>();
@@ -1214,9 +1288,11 @@ mutable std::array<Grid,2> grids[4]{TWO,TWO,TWO,TWO};      // one for each threa
    const V half_=(a.hi-a.lo)*.5;const M in_=diag(V{half_.y*half_.y+half_.z*half_.z,half_.x*half_.x+half_.z*half_.z,half_.x*half_.x+half_.y*half_.y}*(a.mass/3)+V{1,1,1}*(a.mass*1e-5));
    phys::Body b;b.set_mass(a.mass,in_);b.q=p.at.q;b.R=basis(b.q);b.p=p.at.at(a.middle);b.v=p.v;b.update_inverse();b.w=p.w;b.L=b.R*(in_*(transpose(b.R)*p.w));
    const int n=8;const double d=h/n;const std::size_t step=std::max<std::size_t>(1,a.skin.size()/160);
+   thread_local std::vector<Box> under;under.clear();double top_=0;for(const auto& q:room){const double w=a.far+.05+(std::abs(b.v.x)+std::abs(b.v.z)+a.far*norm(b.w)+5)*h;if(q.lo.x<b.p.x+w&&q.hi.x>b.p.x-w&&q.lo.z<b.p.z+w&&q.hi.z>b.p.z-w){under.push_back(q);top_=std::max(top_,q.hi.y);}}
+   const auto ground=[&](double x,double z,double below){double y=0;for(const auto& q:under)if(x>q.lo.x&&x<q.hi.x&&z>q.lo.z&&z<q.hi.z&&q.hi.y<=below)y=std::max(y,q.hi.y);return y;};
    for(int k=0;k<n;k++){b.v.y-=9.81*d;double deep=0;
     // The deepest points on the ground take a blow each, one after the other.
-    for(int turn_=0;turn_<4;turn_++){double low=1e-4;V at{};double y0=0;for(std::size_t q=0;q<a.skin.size();q+=step){const V x=b.point(a.skin[q]-a.middle);const double g=ground(x.x,x.z,b.p.y+.05);const double e=g-x.y;if(e<=-1e-4)continue;const V r=x-b.p;const double vy=b.velocity(r).y;if(e-vy*.01>low){low=e-vy*.01;at=r;y0=e;}}
+    for(int turn_=0;turn_<4;turn_++){double low=1e-4;V at{};double y0=0;for(std::size_t q=0;q<a.skin.size();q+=step){const V x=b.point(a.skin[q]-a.middle);if(top_-x.y<=-1e-4)continue;const double g=ground(x.x,x.z,b.p.y+.05);const double e=g-x.y;if(e<=-1e-4)continue;const V r=x-b.p;const double vy=b.velocity(r).y;if(e-vy*.01>low){low=e-vy*.01;at=r;y0=e;}}
      if(low<=1e-4)break;deep=std::max(deep,y0);const V u=b.velocity(at);if(u.y>0)continue;const V c=cross(b.inv_world*cross(at,{0,1,0}),at);const double j=-u.y*(u.y<-.5?1.2:1)/(b.im+c.y);hit=std::max(hit,-u.y);
      V slip{u.x,0,u.z};const double sl=norm(slip);b.at({0,j,0},at);if(sl>1e-6){const V t=slip/sl;const V e=cross(b.inv_world*cross(at,t),at);const double f=std::min(.45*j,sl/(b.im+dot(e,t)));b.at(t*-f,at);}}
     b.L=b.L*(1-1.5*d);b.w=b.inv_world*b.L;b.advance(d);if(deep>0)b.p.y+=deep*.4;}

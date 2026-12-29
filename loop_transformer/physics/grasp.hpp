@@ -112,14 +112,19 @@ template<class F> int close_one(int k,F gap,const double* top,const double* from
  return touch;}
 // The bends that bring the pad of finger k onto the thing beside `middle`, no bone through it. Gives how far the thumb goes across.
 // `own`: the thing that the pad shall touch; `feel`: that and all else that no bone may enter.
-template<class O,class F> double look(int k,O own,F feel,V middle,std::vector<double> list,double spread,double* out){
+// `run(n,f)` calls f(0) to f(n-1), in any order or at the same time.
+struct InOrder {template<class G> void operator()(int n,G f)const{for(int i=0;i<n;i++)f(i);}};
+template<class O,class F,class R=InOrder> double look(int k,O own,F feel,V middle,std::vector<double> list,double spread,double* out,R run={}){
  const double r=fingers()[k].r;double best=1e9,m[2]={k?.7:.2,.5},wide[2]={.28,.25},across=0;const double lo[2]={k?-.1:-.55,k?0.:-.1},hi[2]={k?1.5:1.1,k?.9:1.25};
- for(int round=0;round<5;round++){double mm[2]={m[0],m[1]};for(double a:list){const Stretch way=stretch(k,a,k?spread:0);for(int i=-3;i<=3;i++)for(int j=-3;j<=3;j++){const double x=std::clamp(m[0]+i*wide[0],lo[0],hi[0]),u=std::clamp(m[1]+j*wide[1],lo[1],hi[1]),b[3]={x,(k?1.6:.75)*u,(k?.75:.9)*u};
+ for(int round=0;round<5;round++){double mm[2]={m[0],m[1]};
+  // Each way across by itself, then the best of them, the first one if two are alike.
+  struct Found {double best,x=0,u=0,b[3]{};bool any=false;};std::vector<Found> found(list.size(),Found{best});run(int(list.size()),[&](int n){const double a=list[n];Found& o=found[n];double& best=o.best;const Stretch way=stretch(k,a,k?spread:0);for(int i=-3;i<=3;i++)for(int j=-3;j<=3;j++){const double x=std::clamp(m[0]+i*wide[0],lo[0],hi[0]),u=std::clamp(m[1]+j*wide[1],lo[1],hi[1]),b[3]={x,(k?1.6:.75)*u,(k?.75:.9)*u};
    V p[4],pad;bones(k,way,b,p,&pad);const V tip=p[2]+(p[3]-p[2])*.85;const double at=own(tip),plain=2*std::abs(at-r)+.25*norm(tip-middle),turned=.012*(1+(own(tip+pad*.004)-at)/.004)+.0012*(b[0]*b[0]+b[1]*b[1]+b[2]*b[2]);
    if(plain+turned>best+1e-9)continue;      // what a bone meets only makes it worse
    const double t=std::min(at,feel(tip,r))-r;double c=plain+(t<0?-10*t:0);
    for(int q=0;q<3;q++)for(double e:{.4,.8,1.}){const double d=feel(p[q]+(p[q+1]-p[q])*e,r)-r+.0008;if(d<0)c-=10*d;}
-   c+=turned;if(c<best){best=c;for(int q=0;q<3;q++)out[q]=b[q];mm[0]=x;mm[1]=u;across=a;}}}
+   c+=turned;if(c<best){best=c;for(int q=0;q<3;q++)o.b[q]=b[q];o.x=x;o.u=u;o.any=true;}}});
+  for(std::size_t n=0;n<list.size();n++)if(const Found& o=found[n];o.any&&o.best<best){best=o.best;for(int q=0;q<3;q++)out[q]=o.b[q];mm[0]=o.x;mm[1]=o.u;across=list[n];}
   m[0]=mm[0];m[1]=mm[1];if(!k){list.clear();for(double s:{-1.,0.,1.})list.push_back(std::clamp(across+s*.12/(round+1),0.,1.));}for(double& w:wide)w*=.42;}
  return across;}
 // The fist. The fingers close as before; then the pad of the thumb looks for a place on the first or second finger, or on the thing if that is in between.
@@ -152,10 +157,11 @@ template<class F> void rest(int k,F gap,double spread,double* b){
 // Where the middle of a round thing of radius r sits between the pads of thumb and fingers; the axis of the thing is (0,.548,.837), pointing away from the hand.
 inline V pinch_spot(double r=.0105){const double d=r-.0105;return {.022-.5*d,.050-.9*d,.082-1.9*d};}
 // Pads of the thumb and of the fingers of `only` (bits 1, 2, 3, 4) on the thing, beside `middle`. Two fingers for a nut or a screw, three for the head of a ratchet.
-template<class O,class F> Grip pinch(O own,F gap,V middle,int only=0b110,double spread=0){
+template<class O,class F,class R=InOrder> Grip pinch(O own,F gap,V middle,int only=0b110,double spread=0,R run={}){
  Grip g;g.spread=spread;std::vector<Lane> lanes;
- for(int k=1;k<5;k++){if(only>>k&1){look(k,own,gap,middle,{0},spread,g.bend[k]);V q[4];bones(k,g.bend[k],0,spread,q);if(k>1&&own(q[2]+(q[3]-q[2])*.85)>fingers()[k].r+.005)rest(k,gap,spread,g.bend[k]);}else rest(k,gap,spread,g.bend[k]);V p[4];bones(k,g.bend[k],0,spread,p);for(int j=0;j<3;j++)lanes.push_back({p[j],p[j+1],fingers()[k].r});}
- g.across=look(0,own,[&](V q,double need=9){return std::min(gap(q,need),off_lanes(lanes,q));},middle,{.2,.4,.6,.8,1},0,g.bend[0]);return g;
+ run(4,[&](int n){const int k=n+1;if(only>>k&1){look(k,own,gap,middle,{0},spread,g.bend[k]);V q[4];bones(k,g.bend[k],0,spread,q);if(k>1&&own(q[2]+(q[3]-q[2])*.85)>fingers()[k].r+.005)rest(k,gap,spread,g.bend[k]);}else rest(k,gap,spread,g.bend[k]);});
+ for(int k=1;k<5;k++){V p[4];bones(k,g.bend[k],0,spread,p);for(int j=0;j<3;j++)lanes.push_back({p[j],p[j+1],fingers()[k].r});}
+ g.across=look(0,own,[&](V q,double need=9){return std::min(gap(q,need),off_lanes(lanes,q));},middle,{.2,.4,.6,.8,1},0,g.bend[0],run);return g;
 }
 inline V bar_spot(double r){return {0,.032,PALM+r};}
 

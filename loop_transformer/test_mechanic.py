@@ -1,5 +1,6 @@
 """The mechanic's hands in the solver (engine/hands_work.cpp, physics/grasp.hpp): one general law for all screws and parts, in real time, and answers that say only what hands and eyes notice."""
-import math,re,subprocess,sys,unittest
+import math,re,subprocess,sys,time,unittest
+import numpy as np
 from pathlib import Path
 import bay,jobs,mechanic
 from assembly import Assembly,PARTS,SCREWS,USERS
@@ -425,6 +426,16 @@ class Body(Case):
         for f in PARTS['rear_window']['fasteners']:self.car.screws[f][:]=[0,0,0,1]
         self.shop.sync(self.car);self.do(dict(do='take',what='rear_window'),dict(do='pull',part='rear_window'))
         self.assertEqual([k for k,_ in self.shop.holding()],[PART,PART])
+class Swift(unittest.TestCase):
+    """The page waits while the engine thinks."""
+    def test_the_way_out_of_a_big_panel_is_found_at_once(self):
+        """With its screws out and nothing on it any more: no straight way is free, and the search goes round corners."""
+        for i in PARTS:
+            if PARTS[i]['group']!='body' or PARTS[i]['mass']<10 or not PARTS[i]['fasteners']:continue
+            car=Assembly()
+            for n in USERS.get(i,()):car.on[n]=False
+            for f in PARTS[i]['fasteners']:car.screws[f][0]=0
+            shop=bay.Bay(car).shop;o=np.zeros(6);t=time.process_time();mechanic._lib.work_way(shop.w,mechanic.AT[i],mechanic._p(o));t=time.process_time()-t;self.assertLess(t,1.,(i,'it took several seconds once'))
 TWO="""
 import threading,time,bay
 from assembly import Assembly,PARTS
