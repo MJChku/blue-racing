@@ -84,7 +84,7 @@ def checks(long, memory):
     yield 'play on this network', 1, 1, ['test_lan.py']
     yield 'a drive that was left', 1, 1, ['test_left.py']
     yield 'manager HTTP', 1, 1, ['check_arena.py',*(['--memory'] if memory else [])]
-    for file in ('test_assembly','test_internals','test_careless','test_hearing','test_bench','test_wear','test_ageing','test_lost_parts','test_book','test_car_parts','test_shells','test_garage_agent','test_mechanic','test_jobs','test_human','test_damage','test_private_weights','test_seams','test_saved','test_shift'):
+    for file in ('test_assembly','test_internals','test_careless','test_hearing','test_bench','test_wear','test_ageing','test_lost_parts','test_book','test_car_parts','test_shells','test_garage_agent','test_mechanic','test_jobs','test_human','test_damage','test_private_weights','test_seams','test_saved','test_kept','test_shift'):
         yield file, 1, 1, [file+'.py']
     yield 'moving parts', 3, 3, ['test_moving.py']
     yield 'explanations and experiments', 1, 2, ['test_learn.py']

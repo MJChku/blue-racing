@@ -2,7 +2,7 @@
 import functools,json,math,struct
 from pathlib import Path
 import numpy as np
-import engine
+import engine,kept
 from parts import BOOK
 from parts import geometry as geo
 from parts.solids import matter
@@ -26,9 +26,16 @@ def drawn():
             place=turn(read(p['attributes']['POSITION'])*x.get('scale',1.))+x.get('translation',(0,0,0));faces=place[read(p['indices']).reshape(-1,3)]
             out.setdefault(x['extras']['part'],[]).append((x['extras'].get('only'),faces[(abs(faces[:,:,0])<geo.HALF_BODY+.2).all(1)]))
     return out
-@functools.lru_cache(None)
+@functools.lru_cache(1)
+def spreads():
+    """The same for every part in every version, from the file."""
+    def make():
+        l=[(i,v['id']) for i,p in BOOK.parts.items() for v in p['variants']];return dict(names=json.dumps(l).encode(),rows=np.array([weighed(*x) for x in l]))
+    t=kept.table('spreads',make);return {(i,v):tuple(r) for (i,v),r in zip(json.loads(t['names']),t['rows'].tolist())}
 def spread(i,version):
     """Centre of part i and the inertia of 1 kg of it about that centre."""
+    return spreads().get((i,version)) or weighed(i,version)
+def weighed(i,version):
     p=BOOK.parts[i];model=drawn().get(i) if 'glb' in p['mesh'] else None
     if model:
         t=[f for only,f in model if not only or version in only] or [model[0][1]];t=np.concatenate(t).reshape(-1,9);one=np.ones((len(t),1));return engine.matter(np.hstack([2*one,one,t,one,0*one,0*one]))

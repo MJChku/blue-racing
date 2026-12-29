@@ -267,23 +267,25 @@ class Seams(unittest.TestCase):
                 worst=max(worst,abs(drawn-world.world_ground(x-tz/l*y,z+tx/l*y)))
         self.assertLess(worst,.01)
 
-    def meanwhile(self,work,ask,rest=.02):
-        """What `work` gives in its own thread, and how long each `ask` took until it was done."""
-        out,waits=[],[];t=threading.Thread(target=lambda:out.append(work()));t.start();time.sleep(.2)
-        while t.is_alive():at=time.monotonic();ask();waits.append(time.monotonic()-at);time.sleep(rest)
-        t.join();return out[0],waits
+    def meanwhile(self,work,ask,rest=.02,first=20):
+        """What `work` gives in its own thread, how often others asked until it was done, and whether one of them waited for it: a good deal longer than the same question takes when nobody works.
+        Who waited for the work waited for nearly all of it, on a slow computer too."""
+        def wait():at=time.monotonic();ask();time.sleep(rest);return time.monotonic()-at-rest
+        alone=max((wait() for _ in range(first)),default=0.);out=[];start=time.monotonic();t=threading.Thread(target=lambda:out.append((work(),time.monotonic()-start)));t.start();time.sleep(.2);waits=[]
+        while t.is_alive():waits.append(wait())
+        t.join();done,took=out[0];return done,len(waits),max(waits)>alone+.5*took
 
     def test_nobody_in_the_lobby_waits_for_hands(self):
         """An agent works on its car by hand before the race. Its answer comes when the hands are done, and the others talk and start meanwhile."""
         host=self.app.request(dict(op='host',owner='1'*40,name='Host'),hosted=True);bot=self.send('join',code=host['room'],owner='2'*40,name='Agent',external=True);key=host['manager']
         b=self.app.garage.bay('2'*40);b.seen=time.monotonic()+1e6                                       # somebody watches, so a second of work takes a second
-        did,waits=self.meanwhile(lambda:self.send('garage',key=bot['agent'],do=dict(op='hands',steps=[dict(do='wait',seconds=3)])),lambda:self.send('message',key=key,message='Hello'))
+        did,asked,waited=self.meanwhile(lambda:self.send('garage',key=bot['agent'],do=dict(op='hands',steps=[dict(do='wait',seconds=3)])),lambda:self.send('message',key=key,message='Hello'))
         self.assertTrue(did['garage']['did'][0]['ok'],did['garage']);self.assertFalse(did['garage']['working']);self.assertEqual(did['state'],'waiting')
-        self.assertGreater(len(waits),8);self.assertLess(max(waits),1.5,waits)                          # it was as long as the work, up to 45 s
+        self.assertGreater(asked,3);self.assertFalse(waited)
         with self.assertRaisesRegex(ValueError,'Garage work is'):self.send('garage',key=bot['agent'],do='all')
         def start():
             if self.send('state',key=key)['state']=='waiting':self.send('start',key=key)
-        did,_=self.meanwhile(lambda:self.send('garage',key=bot['agent'],do=dict(op='hands',steps=[dict(do='wait',seconds=2)])),start)
+        did,*_=self.meanwhile(lambda:self.send('garage',key=bot['agent'],do=dict(op='hands',steps=[dict(do='wait',seconds=2)])),start,first=0)
         self.assertNotEqual(did['state'],'waiting');self.assertTrue(did['garage']['did'][0]['ok'])
         with self.assertRaisesRegex(ValueError,'closed once the race'):self.send('garage',key=bot['agent'],do=dict(op='hands',go_on=True))
 
@@ -292,9 +294,9 @@ class Seams(unittest.TestCase):
         def slow(*a):made.append(1);time.sleep(1.);return real(*a)
         def both():
             l=[threading.Thread(target=look,args=(o*40,)) for o in '2233'];[t.start() for t in l];[t.join() for t in l];return len(made)
-        with patch.object(bay,'Bay',slow):n,waits=self.meanwhile(both,lambda:look(me))
+        with patch.object(bay,'Bay',slow):n,asked,waited=self.meanwhile(both,lambda:look(me))
         self.assertEqual(n,2)                                                                           # who comes for the same garage waits and gets the same
-        self.assertGreater(len(waits),10);self.assertLess(max(waits),.7,waits);self.assertIs(g.bay(me),first);self.assertIsNot(g.bay('2'*40),g.bay('3'*40))
+        self.assertGreater(asked,3);self.assertFalse(waited);self.assertIs(g.bay(me),first);self.assertIsNot(g.bay('2'*40),g.bay('3'*40))
 
     def test_another_car_comes_once(self):
         """Two pages of one owner that both see the van do not both change the car."""

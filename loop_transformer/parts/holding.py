@@ -5,7 +5,7 @@ Masses, places and threads come from the catalogue. The rest stands here with it
 import hashlib,json,math
 from pathlib import Path
 import numpy as np
-import engine
+import engine,kept
 from engine import HELD,HOLD,JOINTS as ENGINE_JOINTS,size
 from . import BOOK,threads
 from .solids import Solid
@@ -250,9 +250,12 @@ def drawn(names):
     from masses import drawn as model
     m=model();return [np.concatenate([f for only,f in m[i] if not only or PARTS[i]['variants'][0]['id'] in only] or [m[i][0][1]]) for i in names]
 def shapes():
-    out=[];one=np.eye(3).ravel();solid=[]
     glb=(Path(__file__).resolve().parent.parent/'race/assets/car.glb').read_bytes();shown={x.get('extras',{}).get('part') for x in json.loads(glb[20:20+int.from_bytes(glb[12:16],'little')])['nodes'] if 'mesh' in x};seen=[i for i in PARTS if i in shown]      # what the model shows touches others as it is drawn, not as the boxes round it
     engine.metal(hashlib.sha256(glb+repr([(i,PARTS[i]['variants'][:1]) for i in seen]).encode()).hexdigest()[:16],lambda:drawn(seen))
+    return kept.table('shapes',lambda:dict(rows=hulls(seen)))['rows']
+def hulls(seen):
+    """Rows of the simple shapes that stand for each part."""
+    out=[];one=np.eye(3).ravel()
     for n,i in enumerate(seen):s,c=BOOK.box[i];out.append(dict(piece=ROW[i],kind=3,at=c,half=np.maximum(np.array(s)/2,1e-3),turn=one,metal=n))
     for i,p in PARTS.items():
         if i in MESHED:out+=[dict(piece=ROW[i],kind=0,at=b[:3],half=b[3:],turn=one) for b in opened(i,MESHED[i])];continue

@@ -15,7 +15,7 @@ from parts.holding import fittings
 from talk import Talk
 from bay import Bay,Hands
 from parts.handtools import PLACES,listed
-import mechanic,sight
+import kept,mechanic,sight
 
 HOME=Path(__file__).resolve().parents[1]/'.cache'/'garage'
 MOST_BUILDS=20
@@ -26,15 +26,19 @@ MOST_KEYS=5                              # agents one owner can let in at the sa
 KEY='garage-'                            # how an agent's key starts; it opens one garage and nothing else
 
 @lru_cache(1)
+def page():return kept.table('page',written)
+def written():
+    plain=json.dumps(dict(catalogue(),joined=held(),fittings=fittings(),handtools=listed(),places=PLACES,order=list(PARTS)),separators=(',',':')).encode();return dict(plain=plain,small=gzip.compress(plain,6,mtime=0))
+@lru_cache(1)
 def drawings():
     """The catalogue as JSON, built once per process in a thread: placing the screws takes seconds and must not hold up the server."""
-    pool=ThreadPoolExecutor(1);job=pool.submit(lambda:json.dumps(dict(catalogue(),joined=held(),fittings=fittings(),handtools=listed(),places=PLACES,order=list(PARTS)),separators=(',',':')).encode());pool.shutdown(wait=False)
+    pool=ThreadPoolExecutor(1);job=pool.submit(lambda:page()['plain']);pool.shutdown(wait=False)
     threading.Thread(target=lambda:(job.exception(),mechanic.ready(),Bay(Assembly())),daemon=True).start();return job      # and then what every bay needs: the first one costs more, so nobody waits for that one
 
 @lru_cache(1)
 def packed():
     """The catalogue as it goes over the line: plain, gzipped, and the tag of this version."""
-    body=drawings().result();return body,gzip.compress(body,6,mtime=0),'"'+hashlib.sha256(body).hexdigest()[:20]+'"'
+    body=drawings().result();return body,page()['small'],'"'+hashlib.sha256(body).hexdigest()[:20]+'"'
 
 COUNTS=('fitted','removed','tightened','turns','adjusted','measured')
 class Counted(Assembly):

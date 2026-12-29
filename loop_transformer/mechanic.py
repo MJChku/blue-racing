@@ -8,7 +8,7 @@ import ctypes as C, json, math, re, threading, time
 from functools import lru_cache,wraps
 from pathlib import Path
 import numpy as np
-import engine, sight
+import engine, kept, sight
 from assembly import Assembly,PARTS,SCREWS,USERS,VARIANT,ADJUST,PAD_DEPTH,CORNERS,catalogue
 from parts.tables import GAUGES
 from internals import rider
@@ -62,6 +62,11 @@ TOOL_IDS=[t['id'] for t in TOOLS];TOOL_AT={i:k for k,i in enumerate(TOOL_IDS)}
 @lru_cache(1)
 def drawings():
     """For every part: its row for the solver, its pieces and its points, all in its own frame."""
+    def flat():l=[*drawn_up().values()];return dict(rows=np.array([r for r,_,_ in l]),pieces=np.concatenate([f for _,f,_ in l]),points=np.concatenate([c for _,_,c in l]),ends=np.cumsum([(len(f),len(c)) for _,f,c in l],0))
+    t=kept.table('drawings',flat);out={};a=b=0
+    for i,r,(e,g) in zip(IDS,t['rows'],t['ends'].tolist()):out[i]=(r,t['pieces'][a:e],t['points'][b:g]);a,b=e,g
+    return out
+def drawn_up():
     catalogue();out={};model=panels()
     for i in IDS:
         p=PARTS.get(i);f=np.zeros((0,19));c=np.zeros((0,3));at=np.zeros(3);q=np.array([1.,0,0,0])
@@ -77,7 +82,7 @@ def drawings():
 @lru_cache(1)
 def standard():
     """A car as delivered, only to have one on the bench: its screws come from the real one, see Shop.hold."""
-    return engine.pack(Assembly().spec())
+    return kept.table('standard',lambda:dict(spec=engine.pack(Assembly().spec())))['spec']
 _first=threading.Lock()
 def ready():
     """What every bay needs and what is the same for all of them. It takes seconds, so the server does it before somebody opens the garage."""
