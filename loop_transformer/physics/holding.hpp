@@ -463,7 +463,9 @@ struct Holding {
   if(norm(aside)>2e-4){q.via=0;q.from=aim;return -std::max(1e-5,norm(p-n.at));}      // beyond its edge
   q.via=1;q.on=n.at;q.side=o;q.from=aim;return dot(n.at-p,o);}
  struct Metals {std::vector<const Surface*> of;} metals;std::vector<int> drawn;std::vector<std::vector<V>> rims;      // the surface of each drawn shape; the drawn shape of each piece or -1; points along the edges of the others, for a thin edge that lies across drawn metal
- const Surface* metal(int k){if(metals.of.size()!=shapes.size())metals.of.assign(shapes.size(),nullptr);auto& m=metals.of[k];if(!m && shapes[k].kind==Bulk::drawn)m=surfaces().get(shapes[k].metal);return m;}
+ // All of them at once, and before any work that is done side by side: there nobody may fill the list, since others read it.
+ void know_metals(){if(metals.of.size()==shapes.size())return;std::vector<const Surface*> all(shapes.size(),nullptr);for(std::size_t k=0;k<all.size();k++)if(shapes[k].kind==Bulk::drawn)all[k]=surfaces().get(shapes[k].metal);metals.of.swap(all);}
+ const Surface* metal(int k){know_metals();return metals.of[k];}
  V built(int p,V q)const{const auto& r=pieces[pieces[p].root];return r.node<0?q:r.c+transpose(r.R)*(q-r.c-r.x);}      // a place in the axes in which piece p was built
  bool meets(int k,int o)const{const int a=drawn[shapes[k].piece],b=drawn[shapes[o].piece];if(shapes[k].kind==Bulk::hollow || shapes[o].kind==Bulk::hollow)return shapes[k].kind!=Bulk::drawn && shapes[o].kind!=Bulk::drawn;return (a<0 || a==k) && (b<0 || b==o);}      // drawn metal takes the place of the boxes round it, but in a housing
  // Corners and face centres of the shapes, without those that lie inside another shape of the same piece.
@@ -591,8 +593,8 @@ struct Holding {
  std::vector<double> leapt;                             // m that each piece was set back at once, when it came to rest, since the pairs were chosen: a way like any other
  void meet(){
   met=true;const std::size_t n=nodes.size(),all=pieces.size();if(all)needs(0,0);
-  for(int k=0;k<int(shapes.size());k++)metal(k);
   if(points.size()!=shapes.size() || of.size()!=all){survey();rode.clear();}
+  know_metals();                                        // survey() forgets them
   if(rode.size()!=all){rode.assign(all,-3);stood_at.assign(all,-1);leapt.assign(all,0);besides.clear();ends.clear();couples.clear();bunches.clear();walks.clear();for(auto* x:{&holes,&spare_couples,&spare_bunches,&leaving})x->clear();next_to.assign(all*((all+63)/64),0);}
   static thread_local std::vector<char> fresh;static thread_local std::vector<int> changed,now;fresh.assign(all+1,0);changed.clear();now.resize(all);
   for(std::size_t p=0;p<all;p++){const auto& a=pieces[p];now[p]=!a.there?-1:pieces[a.root].node>=0?a.root:-2;fresh[p]=now[p]!=rode[p] || (now[p]>=0 && rode[now[p]]!=now[p]);if(fresh[p] && a.there && !of[p].empty())changed.push_back(int(p));}
@@ -640,6 +642,7 @@ struct Holding {
   auto& g=between;if(open!=g.open){g.open=open;g.size=0;planned=false;rode.clear();}
   g.turn=turn;g.zero=zero;g.v=v;g.w=w;g.at=at;}
  void keep_up(){                                         // the bodies that have gone far enough look round again
+  know_metals();                                        // a world that was just loaded has none
   bool sought=false;if(between.open && gone_across()>round){sought=true;hearts();look_across(nullptr);}
   static thread_local std::vector<int> far_;auto& far=far_;far.clear();static thread_local std::vector<char> goes;goes.assign(nodes.size(),0);
   for(int n=0;n<int(nodes.size());n++)if(auto& w=walks[n];astray(n,w.home,w.home_turned)>w.round){goes[n]=1;const int root=nodes[n];w.home=pieces[root].x;w.home_turned=pieces[root].q;w.round=round_of(n);}

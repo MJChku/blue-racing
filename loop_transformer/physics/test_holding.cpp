@@ -323,6 +323,11 @@ static void quad(std::vector<std::array<V,3>>& to,V o,V a,V b,int n){for(int i=0
 static Holding on_metal(int metal,V centre,V half,double mass){
  Holding h;h.size(2,0);h.signals.assign(1,{});h.pieces[0].fixed=h.pieces[0].there=h.pieces[1].there=true;auto& p=h.pieces[1];p.mass=mass;p.centre=centre;p.inertia=V{half.y*half.y+half.z*half.z,half.x*half.x+half.z*half.z,half.x*half.x+half.y*half.y}*(mass/3);p.patience=1e9;
  h.shapes={{0,Bulk::drawn,{},{2,2,2},{},metal},{1,Bulk::box,centre,half,{}}};h.plan();return h;}
+static void metal_known(){
+ // Which metal each shape has is known before several threads ask for it: also for a second body of the same parts, and for one that was just loaded, which forgets it.
+ std::vector<std::array<V,3>> flat;quad(flat,{-1,0,-1},{0,0,2},{2,0,0},9);const int floor=sheet(flat);auto known=[](const Holding& h){return h.metals.of.size()==h.shapes.size() && std::all_of(h.shapes.begin(),h.shapes.end(),[&](const Bulk& s){return s.kind!=Bulk::drawn || h.metals.of[&s-h.shapes.data()];});};
+ for(int second:{0,1}){auto h=on_metal(floor,{0,5,0},{.05,.05,.05},2);h.points.clear();h.meet();check(known(h),second?"the metal of a second body of the same parts":"the metal of a body");h.metals.of.clear();h.keep_up();check(known(h),"the metal of a body that was just loaded");}
+}
 static void metal(){
  std::vector<std::array<V,3>> flat;quad(flat,{-1,0,-1},{0,0,2},{2,0,0},9);const int floor=sheet(flat);
  // A block on a sheet of 162 triangles: friction .4 holds it on a slope of .37 and lets it go on one of .45 with g (sin - .4 cos), whatever triangles it crosses.
@@ -378,4 +383,4 @@ static void borne(){
   std::cout<<"  slack caps came down "<<cap*1e3<<" mm, the shaft "<<low*1e3<<"\n";check(p.there && low>0 && low<cap+1e-4,"the shaft comes to lie in its caps, no lower");}
  {auto h=make();h.pieces[2].there=h.pieces[3].there=false;h.planned=false;h.plan();check(h.pieces[1].loose,"without caps it is free");go(h,.2);near(-h.pieces[1].x.y,.5*9.81*.04,.02,"and falls");}
 }
-int main(){junker();screw();turning();switching();resting();woken();lightest();poking();remembering();leaning();housed();leaving();dragging();overlapping();bouncing();swinging();light();denting();metal();names();hinge();passing();pinched();lever();stretching();tiring();borne();flying();heap();breathing();cost();std::cout<<"holding scenes passed\n";}
+int main(){junker();screw();turning();switching();resting();woken();lightest();poking();remembering();leaning();housed();leaving();dragging();overlapping();bouncing();swinging();light();denting();metal_known();metal();names();hinge();passing();pinched();lever();stretching();tiring();borne();flying();heap();breathing();cost();std::cout<<"holding scenes passed\n";}
