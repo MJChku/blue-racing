@@ -10,7 +10,7 @@ import json,math,re
 from pathlib import Path
 from assembly import BOOK,PARTS,SCREWS,USERS
 from sight import SKIN
-from mechanic import TOOLS,TOOL,PART,SCREW,PLACES
+from mechanic import TOOLS,TOOL,PART,SCREW,PLACES,MARKS
 from parts.handtools import TOOLS as KITS
 FILE=Path(__file__).resolve().parent/'parts/experience.json'
 HEIGHTS=(.8,.4,1.2,.2,0.)                    # m of lift that are tried when the arms do not get there
@@ -236,6 +236,22 @@ class Planner:
                 if self.out(f):self.do(dict(do='put',what=f,where='bag'))
                 self.free();self.said,self.note,self.who=why
         return False
+    def by_feel(self,M):
+        """A little further each time, and he stops below M: an arm has no scale, but it feels where the pull becomes the next harder one, and how fast it grows."""
+        at=0;l=[]                                                      # turned so far; where the pull changed, and how hard it is there
+        while at<2.4:
+            step=min(.02,max(.004,at))                                  # a stiff joint goes from nothing to all in a few degrees
+            if l:
+                if len(l)>1:grow=(l[-1][1]-l[0][1])/(l[-1][0]-l[0][0]);step=min(step,(.95*M-l[-1][1])/grow-(at-l[-1][0]))
+                else:step=.004 if l[0][1]*1.2<M else 0                  # how fast it grows shows only at the next one
+                if step<.002:return True
+            if not self.do(dict(do='turn',turns=round(step,4))):return False
+            at+=step;m=re.findall(r'(\d+(?:\.\d+)?) N·m',self.said)
+            if m:
+                k=MARKS.index(min(MARKS,key=lambda x:abs(x-float(m[-1]))));v=MARKS[k]
+                if not l:l=[(at,v)];mark=k
+                elif k>mark:l.append((at-step/2,math.sqrt(MARKS[k-1]*v)));mark=k
+        return False
     def tighten(self,f):
         """To the torque of the book, with a torque wrench until it clicks; by feel where no such wrench gets to it."""
         self.sure.add(f);M=SCREWS[f]['torque'];w=[t for t in fitting(f) if t[0] in READS and READS[t[0]]['least']<=M and .92*M<=READS[t[0]]['most']];click=dict(until='click');felt=self.tools.get('=' +f)=='feel'
@@ -251,10 +267,7 @@ class Planner:
         blame=self.blame if not felt else {}
         for t in self.choices('~',f,[t for t in fitting(f) if not t[0].startswith('torque') and t[0]!='impact_gun']):
             if self.do(dict(do='take',what=t[0],**bit(f,t[1])),dict(do='on',screw=f)):
-                for _ in range(120):
-                    if not self.do(dict(do='turn',turns=.02)):break
-                    m=re.findall(r'(\d+(?:\.\d+)?) N·m',self.said)
-                    if m and float(m[-1])>=.92*M:self.short.append(f);self.do(dict(do='off'));self.tools['='+f]='feel';return self.got('~',f,t)
+                if self.by_feel(M):self.short.append(f);self.do(dict(do='off'));self.tools['='+f]='feel';return self.got('~',f,t)
             self.free()
         self.blame=blame or self.blame;return False
     # ---------- one part ----------

@@ -63,14 +63,20 @@ class Jobs(Case):
             if s['do']=='order':shop.deliver(s['id'],None,car);return dict(ok=True)
             try:r=shop.perform(s,car);shop.write(car)
             except ValueError as e:return dict(ok=False,said=str(e),note='refused')
+            if shop.fell is not None:self.fell.append((shop.part_of(shop.fell),s));shop.fell=None
             return r
-        return run(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience())),said
+        self.fell=[];return run(jobs.Planner(shop,lambda:car,do,said.append,jobs.experience())),said
     def test_a_repair_renews_what_is_cracked(self):
         """A whole repair leaves no crack in a part that he is known to renew; what is too heavy for one person stays, and he names it."""
         car=Assembly();easy=('canard_upper.l','mirror.l')
         for i in easy:car.harm[i]=dict(kind='cracked',amount=.05)
         car.harm['door.r']=dict(kind='cracked',amount=.05);ok,said=self.whole(car,lambda p:p.repair());self.assertTrue(ok,said)
         self.assertEqual(list(car.harm),['door.r'],said);self.assertTrue(any('I left it' in t and 'door, right' in t for t in said),said);self.assertTrue(car.inspect()['ready']);self.assertTrue(set(easy)<=set(jobs.experience()['renews'])<=set(PARTS))
+    def test_nothing_falls_and_no_screw_is_forced(self):
+        """A big curved panel is let down until it lies, not dropped; and no screw gets more than its torque, a thin one or one that no torque wrench reaches."""
+        big=max((i for i in PARTS if PARTS[i]['group']=='body' and PARTS[i]['fasteners'] and i in jobs.experience()['renews']),key=lambda i:PARTS[i]['mass']);thin=min((f for f in SCREWS if PARTS[SCREWS[f]['part']]['group'] in('body','aero')),key=lambda f:SCREWS[f]['torque'])
+        car=Assembly();ok,said=self.whole(car,lambda p:p.change([big,SCREWS[thin]['part']],False));self.assertTrue(ok,said);self.assertEqual(self.fell,[],said)
+        self.assertEqual([p['text'] for p in car.inspect()['problems'] if 'torque' in p['text']],[],said)
     def test_what_was_broken_loose_is_tight_again(self):
         """The wheel nuts are broken loose before the car goes up. Also when the wheel then stays on, they get their torque at the end."""
         car=Assembly();ok,said=self.whole(car,lambda p:p.change(['canard_lower.l'],False));self.assertTrue(ok,said)

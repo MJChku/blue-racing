@@ -21,7 +21,7 @@ from parts.handtools import TOOLS,PLACES
 D,I,P,V=C.c_double,C.c_int,C.POINTER(C.c_double),C.c_void_p
 _lib=engine._lib
 for _n,_r,_a in [('unseen',D,[V,I]),('unseen_from',D,[V,P]),('before',I,[V,P]),('sleeve',None,[V,I,P]),('bent',None,[V,I,P]),('barred',I,[V,I]),('stance',None,[V,P,P,I,P]),('new',V,[P]),('free',None,[V]),('part',I,[V,P,P,I,P,I]),('need',None,[V,I,I]),('screw',I,[V,I,I,P]),('tool',I,[V,P,P,I]),('box',None,[V,P]),('set_part',None,[V,I,I,P]),
-                 ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),
+                 ('lay_screw',None,[V,I,I]),('bind',I,[V,V,I]),('lift',None,[V,D]),('body',None,[V,D,D]),('busy',I,[V]),('stop',None,[V]),('do',I,[V,I,I,I,I,P]),('lead',None,[V,P,D,D]),('step',None,[V,D]),('read',I,[V,P]),
                  ('changed',I,[V,I,C.POINTER(I),P,I]),('way',I,[V,I,P]),('room',I,[V,I,I,D,P]),('gap',D,[V,I,P]),('metal',D,[V,P,I]),('spot',I,[V,I,P,P]),('twin',None,[V,I,I]),('swapped',I,[V]),
                  ('yard',None,[V,P]),('order',None,[V,I,D]),('store',I,[V,P,I]),('shown',D,[V,I]),('shows',I,[V,I,D]),('show',None,[V,C.POINTER(I),I,D]),('touches',None,[V,I,P]),('takes',D,[V,I,I]),('low',D,[V,I])]:
     _f=getattr(_lib,'work_'+_n);_f.restype,_f.argtypes=_r,_a
@@ -152,12 +152,15 @@ class Shop:
             **({'car':round(self.van[-1],1)} if -1 in self.van else {}))
     def changed(self,since):
         mark=I(0);n=_lib.work_changed(self.w,int(since),C.byref(mark),_p(self.rows),len(self.rows));return mark.value,self.rows[:n].copy()
+    def works(self,tall,kilos=None):
+        """How tall (m) and heavy (kg) the mechanic is: arms, shoulders and legs go with the height, strength with the weight."""
+        _lib.work_body(self.w,tall,kilos or 24.5*tall*tall)
     def frame(self):
         """The pose as race/pose.js has it."""
         n=_lib.work_read(self.w,_p(self.buf));b=self.buf[:n].tolist();hands=[];self.line=b
         if b[73] and b[73]>(self.landed or (0,0))[1]:self.landed=(int(b[74]),b[73]);self.fell=self.landed[0] if b[73]>1.6 else self.fell
         for h in range(2):x=b[11+26*h:37+26*h];hands.append(dict(at=x[:7],bend=x[7:24],kind=int(x[24]),i=int(x[25])))
-        j=b[63:];return dict(body=b[:6],lift=b[6],spin=b[7:11],hands=hands,job=dict(on=j[0]>0,tool=int(j[1]),screw=int(j[2]),torque=j[3],angle=j[4],went=b[87],easy=b[88]),note=NOTES[int(j[5])],who=[int(j[6]),int(j[7])],value=j[8],time=j[9])
+        j=b[63:];return dict(body=b[:6],tall=b[95],lift=b[6],spin=b[7:11],hands=hands,job=dict(on=j[0]>0,tool=int(j[1]),screw=int(j[2]),torque=j[3],angle=j[4],went=b[87],easy=b[88]),note=NOTES[int(j[5])],who=[int(j[6]),int(j[7])],value=j[8],time=j[9])
     def step(self,dt):
         _lib.work_step(self.w,dt)
         if self.van:self.store()
@@ -510,9 +513,10 @@ def amount(turns):
     return next((w for x,w in ((.06,'a little'),(.18,'about an eighth of a turn'),(.37,'about a quarter of a turn'),(.62,'about half a turn'),(.88,'almost a whole turn'),(1.25,'about a turn'),(1.75,'about one and a half turns')) if turns<x),f'about {turns:.0f} turns')
 AT_ONCE=.012                              # turns, about 4 degrees: less is the give of wrench and arm
 SEEN=.15                                # share of the looks at it that have to meet it before a part shows how it is (estimate)
+MARKS=(1,1.5,2,3,4,5,7,10,15,20,30,40,50,70,100,150,200,300,400,500)
 def pulled(f):
     """What an arm says of its own pull: no scale, so only to about a fifth (estimate)."""
-    v=f['job']['torque'];return f"I pull with about {min((1,1.5,2,3,4,5,7,10,15,20,30,40,50,70,100,150,200,300,400,500),key=lambda x:abs(math.log(x/v)))} N·m" if v>.8 else ''
+    v=f['job']['torque'];return f"I pull with about {min(MARKS,key=lambda x:abs(math.log(x/v)))} N·m" if v>.8 else ''
 def before_click(f):
     """What the arm felt before the wrench clicked, from the turns that the screw really made."""
     w,e=f['job']['went']/math.tau,f['job']['easy']/math.tau

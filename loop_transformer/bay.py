@@ -80,7 +80,7 @@ def told(shop,f,tell):
         try:said='. '.join(x for x in (said,tell(f)) if x)
         except ValueError as e:said,note=str(e),'blocked'
     return said,note
-def line(shop):return [round(x,4) for x in shop.line[:73]+shop.line[75:87]+shop.line[89:95]]
+def line(shop):return [round(x,4) for x in shop.line[:73]+shop.line[75:87]+shop.line[89:96]]
 def shown(rows):
     """Rows for the page, with nothing that eyes do not see: how tight a screw is stays between the screw and the hand."""
     out=[]
