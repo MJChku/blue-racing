@@ -11,7 +11,7 @@ void flat(std::vector<double>& out, const V& v) { if (v.row()) { for (const V& x
 Tables build() {
     const Book& b = book::book(); Tables t;
     for (const auto& [name, r] : b.parts.f().fields) {
-        Part p; p.id = name.s(); p.name = r["name"].s(); const size_t dot = p.id.find('.'); p.kind = p.id.substr(0, dot); p.place = dot == std::string::npos ? "" : p.id.substr(dot+1);
+        Part p; p.id = name.s(); p.name = r["name"].s(); p.group = r["group"].s(); const size_t dot = p.id.find('.'); p.kind = p.id.substr(0, dot); p.place = dot == std::string::npos ? "" : p.id.substr(dot+1);
         p.mass = r["mass"].d(); p.pos = vec(r["pos"]); p.rot = vec(r["rot"]); p.explode = vec(r["explode"]); const V& box = b.box[name]; p.size = vec(box[0]); p.centre = vec(box[1]); p.drawn = r["mesh"].get("glb") ? true : false;
         const std::string body = r["body"].s(); p.body = body.compare(0, 4, "link") == 0 ? -1 : body.compare(0, 8, "upright.") == 0 ? 1+body[8]-'0' : body.compare(0, 6, "wheel.") == 0 ? 5+body[6]-'0' : 0;
         for (const V& v : r["variants"].r()) {
@@ -61,6 +61,7 @@ Tables build() {
         t.knobs.push_back(std::move(k)); t.knob.add(t.knobs.back().id, me);
     }
     for (Part& p : t.parts) for (const int f : p.fasteners) if (!locks[size_t(f)]) p.mounts.push_back(f);
+    for (const V& r : b.groups.r()) t.groups.push_back(r["id"].s());
     for (const V& r : b.tools.r()) { Tool q{r["id"].s(), r["name"].s(), {}, {}, Num(r["maxTorque"]), bool(r["reads"])}; for (const V& h : r["heads"].r()) q.heads.push_back(h.s()); for (const V& s : r["sizes"].r()) q.sizes.push_back(int(s.d())); t.tools.push_back(std::move(q)); }
     t.gauges.reserve(b.gauges.f().fields.size());
     for (const auto& [name, r] : b.gauges.f().fields) {

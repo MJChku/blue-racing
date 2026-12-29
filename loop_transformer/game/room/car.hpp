@@ -21,13 +21,12 @@ struct Hit {                                                           // one co
 struct Blow { Place point; double energy; bool under; };               // the energy that one zone of the body has taken up at one place
 struct Stop {                                                          // a pit stop
     enum At { Called, In, Work } at = Called; Json order; std::vector<std::string> jobs; double left = 0., total = 0.; std::optional<double> station;
-    std::optional<double> fuel; Json failed;                           // litres added, and what the crew could not do
 };
 extern const char* const STOPS[3];
 struct Back { double s, y, t; enum At { Pull, Wait, Reverse, Go } at; };        // backing out: where and when this part of it began
 struct Preview { double s, clock; };                                   // where and when the camera's look ahead was taken
 
-struct Room; struct Car; struct Diary;
+struct Room; struct Car; struct Diary; struct Bay;
 struct Pilot {                                                         // a person at the wheel. Holds the last word from the page or the phone; the engine has the hands
     bool on = false; std::string why = "start"; double push = 0., gas = 0., brake = 0.; int gear = 0; double clutch = 0.; bool starter = false; double at = -HUGE_VAL; std::string wish;       // wish: take, give, hidden, or none
     bool tc = true, abs = true, firm = false; std::optional<double> angle; int64_t seq = 0; bool holding = false, logged = false;       // angle: where the steering wheel should stand, rad; logged: the drive is written down
@@ -67,7 +66,7 @@ struct Car : Sensors {
     double box_s = 0., last_wear = 0., still = 0., impact = 0., knock = 0., clock = 0.;      // knock: m/s that the body has changed its speed within a fifth of a second
     std::deque<Hit> hits, bumps; std::vector<Blow> impacts; int impacts_told = 0;            // recent contacts; for the garage: every hit, and the energy by place
     struct Cell { int zone; bool under; int at; }; std::vector<Cell> cells; struct Scrape { double t = -9., energy = 0.; }; std::array<Scrape, 8> scraped; std::array<double, 8> crush{};
-    std::optional<Stop> stop; int stops = 0; double use = 17., loss = 31.; std::optional<Back> back; double jam = 0.;
+    std::optional<Stop> stop; std::shared_ptr<Bay> bay; Json stored_tyres = Json::object(); int stops = 0; double use = 17., loss = 31.; std::optional<Back> back; double jam = 0.;
     double switched = -99., easy = 1., coast = HUGE_VAL;               // when a rival last changed its mode; pace as driven, and the speed limit of a car without commands
     double sway = 0., pull = 0., swing = 0.;                           // sideways speed of a move across, how it grows, and metres off the usual line, for traffic
     bool free = false, bare = false;                                   // traction and stability control switched off; ABS switched off

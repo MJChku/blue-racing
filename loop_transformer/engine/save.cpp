@@ -10,7 +10,8 @@ template<class T> constexpr bool plain=std::is_trivially_copyable<T>::value;
 static_assert(plain<Corner> && plain<Joint> && plain<Body> && plain<Rotor> && plain<Channel> && plain<Road> && plain<Sky> &&
  plain<RailPost> && plain<CollisionPatch> && plain<TreadContact> && plain<Event> && plain<Clock> && plain<Spec> && plain<Hands> && plain<Feel>);
 // A new field of the world changes its size: then add it to `loose_fields` or to the vectors below, and here.
-struct Known {Clock a;double b;std::shared_ptr<const Track> f;Sky g;std::vector<Car> h;std::vector<RailPost> i;std::vector<CollisionPatch> j;
+// `refits` stays out: it only saves time, and starts empty.
+struct Known {Refits o;Clock a;double b;std::shared_ptr<const Track> f;Sky g;std::vector<Car> h;std::vector<RailPost> i;std::vector<CollisionPatch> j;
  std::array<Event,512> k;int l,m;std::vector<TreadContact> n;};
 static_assert(sizeof(Known)==sizeof(World));
 template<class B,class F> bool beside_fields(B& q,F&& f){return f(q.p) && f(q.m) && f(q.couple) && f(q.zero) && f(q.due) && f(q.looked) && f(q.ringed) && f(q.spared) && f(q.dent) && f(q.felt_at) && f(q.away) && f(q.bunch) && f(q.pairs) && f(q.patches) && f(q.hits) && f(q.dues) && f(q.felt);}

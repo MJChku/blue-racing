@@ -65,6 +65,7 @@ void Assembly::smooth(const std::vector<int>& ids) {                   // these 
     for (const int i : shows()) if (on[size_t(i)]) { const auto m = mended.find(i); if (m == mended.end() || m->second < n) return; }
     dents.clear(); mended.clear();
 }
+bool laminate(const std::string& kind) { const auto e = exposed().find(kind); return kind == "tub" || kind == "roof" || kind == "door" || (e != exposed().end() && e->second.mode == Panel && kind != "mirror" && kind != "headlight" && kind != "rear_lights"); }
 // ---------- records ----------
 Harm& Assembly::harmed(int i) { auto& x = harm[size_t(i)]; if (!x) { long last = -1; for (const auto& y : harm) if (y) last = std::max(last, y->nth); x.emplace(); x->nth = last+1; } return *x; }
 Harm& Assembly::mark(int i, Harm::Kind kind, double amount) { Harm& x = harmed(i); x.kind = kind; x.amount = round(clip(amount, 0., 1.), 4); if (x.weak && *x.weak >= 1) x.weak.reset(); return x; }

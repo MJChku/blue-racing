@@ -51,7 +51,7 @@ struct Variant { std::string id, name; double mass; Data data; };
 enum Corner { FL, FR, RL, RR };
 inline constexpr const char* CORNERS[4] = {"fl", "fr", "rl", "rr"};
 struct Part {
-    std::string id, name, kind, place;                                 // "valve.3i1": kind valve, place 3i1
+    std::string id, name, group, kind, place;                          // "valve.3i1": kind valve, place 3i1
     double mass = 0.; Vec pos{}, rot{}, explode{}, size{}, centre{};   // size and centre of the box round it
     std::vector<int> needs, users, fasteners, mounts, rides;           // mounts: fasteners that lock nothing; rides: what stays mounted on it when it comes off
     int carrier = -1, corner = -1, usual = 0, body = -1; bool drawn = false;       // body: 0 chassis, 1 to 4 uprights, 5 to 8 wheels, -1 a link; drawn: the model of the car shows it
@@ -76,6 +76,7 @@ struct Tables {
     Index part, screw, knob, gauge, joint, system; std::vector<int> order;          // order: one in which every part can be fitted
     std::vector<std::string> joints, systems;                          // names of the joints of the engine and of the local systems
     std::vector<Cluster> clusters; std::array<std::vector<int>, JOINTS> joined; std::vector<std::vector<int>> of_system;       // clusters of each joint, screws of each system
+    std::vector<std::string> groups, corners{"fl", "fr", "rl", "rr"};  // of the catalogue, "engine"; of the car
     std::vector<int> joint_order;                                      // the joints that are made of parts, in the order of the screws
     std::unordered_map<std::string, std::vector<int>> kinds;           // all parts of a kind
 };

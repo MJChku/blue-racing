@@ -112,7 +112,6 @@ class Car(Look):
         self.slot=slot
         self._assembly=assembly or Assembly()
         self.box_s=pit.station(slot);self.recent=[];self.saved=self.version=None      # its place in the pits; what its garage held at the start
-        self.stored_tyres={}            # dry parts set aside when the crew fits loan wets
         self.report=None                        # what the garage keeps of a drive by a person
         self.build()
     # ---------- what lies in C++ ----------
@@ -120,7 +119,7 @@ class Car(Look):
     def __copy__(self):
         """The same car with a driver of its own, to look ahead with."""
         self.assembly;new=object.__new__(Car);new.__dict__=vars(self).copy();new._hold(Handle(lib.car_twin(self._c),lib.car_free));return new
-    events,lost,laps_done,visible_joints,bill,impacts,hits,preview,stop,back,mode=map(listed,('events','lost','laps_done','visible_joints','bill','impacts','hits','preview','stop','back','mode'))
+    events,lost,laps_done,visible_joints,bill,impacts,hits,preview,stop,back,mode=map(listed,('events','lost','laps_done','visible_joints','bill','impacts','hits','preview','stop','back','mode'));stored_tyres=listed('stored_tyres',dict);bay=listed('bay')            # stored_tyres: dry parts set aside when the crew fits loan wets
     caution=listed('caution',set,sorted);bumps=listed('bumps',lambda l:{h['id']:h for h in l},lambda d:list(d.values()));direct=listed('direct',lambda x:x and tuple(x));air=listed('air',tuple)
     pit_advice=property(lambda self:self._advice or None,lambda self,v:setattr(self,'_advice',v or ''))
     car=property(lambda self:None if self._car<0 else self._car,lambda self,v:setattr(self,'_car',-1 if v is None else v))      # index in the world
@@ -179,8 +178,8 @@ class Car(Look):
         """Tell the parts what the drive did to them: wear, heat, hits and broken joints. Once per stint. Returns the damage in words."""
         return load(lib.car_settle(self._c,room and room._r,fuel))
     def faults(self):
-        report=self.assembly.inspect()
-        return [dict(part=p.get('part'),text=p['text']) for p in report['problems'] if p['level']=='stop'] if not report['ready'] else []
+        a=self.assembly;twin=native.Parts(a);s=twin.ask('spec')
+        return [dict(part=p.get('part'),text=p['text']) for p in a.inspect(spec={k:s[v] for k,v in SPEC.items()},joints=twin.ask('joints'),brief=True)['problems']]
     def refresh(self,world):ok(lib.car_refresh(self._c,world._w))
     def many(self,n):
         return tuple(self.raw[n])
@@ -271,11 +270,12 @@ class Room:
             if a.pilot and a.pilot.log and kind=='incident':a.pilot.log.note(text)
             self.journal.add(a.owner,self.race,kind,section(a.s),text)
             if self.live:a.recent=self.journal.read(a.owner,12);self.live.inform(a)
+    def grid(self,a):return LENGTH-OUT if self.alone else 170.-(a.slot-2)*self.space
     def place(self,a):
         """Put a car on its grid slot, or put it back there after garage work."""
         a.box_s=pit.station(a.slot)
         if a.car is not None:self.world.car_remove(a.car)
-        s=LENGTH-OUT if self.alone else 170.-(a.slot-2)*self.space;a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,1.5-HALF[index(s)],HALF[index(s)]-1.5),ROLLING)      # rolling start
+        s=self.grid(a);a.car=self.world.car_add(a.spec,s,clip(LINE[index(s)]+1.2*(-1)**a.slot,1.5-HALF[index(s)],HALF[index(s)]-1.5),ROLLING)      # rolling start
         for j,x in a.joints.items():self.world.car_joint(a.car,j,x)
         self.board(a)
         a.refresh(self.world);a.slope=0.;a.swing=a.y-LINE[index(a.s)];a.aligned=sum(map(float,a.many('toe_deg')[:2]))/2;a.askew=0.
@@ -300,6 +300,7 @@ class Room:
             car.breathe(self.air);car.talent=car.driver.talent=clip(car.talent+seeds.gauss(0,.02),.82,1.);self.cars.append(car)
         self.space=min(12.,110./max(1,len(self.cars)-1))
         if self.weather:self.weather.shoe(self.cars)
+        self.world.cars_ahead([a.spec for a in self.cars],[self.grid(a) for a in self.cars])
         for a in self.cars:
             a.luck=a.driver.seed=seeds.random()*1000;self.place(a)
             if a.pilot:a.pilot.begin(self,a)
@@ -328,81 +329,6 @@ class Room:
         if a.pilot:a.report=a.pilot.report(a,self,fuel)
         if a.bill:self.log(a,'driver',f'Damaged parts ({len(a.bill)}) · '+', '.join(x['text'] for x in a.bill[:3]))
         self.ended.append(a)
-    # ---------- pit stops ----------
-    def crew(self,a,begin):
-        """The car stands in its box: work out the stop, or do the work."""
-        stop=a.stop
-        if begin:
-            self.wear(a);a.settle(room=self)
-            _,jobs,_,seconds,_=pit.work(a.assembly,stop['order'],a.fuel,a.use*(self.laps-a.s/LENGTH)*1.06+1)
-            a.stop=dict(stop,jobs=jobs,left=seconds,total=seconds,state='work')
-            a.events.append(f"In the box · {', '.join(jobs) or 'no work'} · about {seconds:.0f} s")
-        else:
-            # Loads, heat and fuel keep changing while the native car sits
-            # here. Apply the ordered work to its current assembly.
-            self.wear(a);a.settle(room=self)
-            serviced,stop['jobs'],stop['fuel'],seconds,stop['failed']=pit.work(a.assembly,stop['order'],a.fuel,a.use*(self.laps-a.s/LENGTH)*1.06+1)
-            if seconds>stop['total']+.1:
-                stop['left']=seconds-stop['total'];stop['total']=seconds
-                return
-            if stop['failed']:a.events.append('Pit crew · not done: '+', '.join(pit.plain(x) for x in stop['failed'][:3]))
-            old=a.assembly;new=native.Parts(serviced);was,had,spec=a.spec,native.Parts(old).joints(),new.spec()
-            def renewed(part):
-                return (old.on[part]!=serviced.on[part] or old.variant[part]!=serviced.variant[part]
-                        or serviced.worn[part]<old.worn[part] or part in old.harm and part not in serviced.harm)
-            tyres=[];discs=[];pads=[];links=[];rims=[]
-            for i,c in enumerate(CORNERS):
-                if renewed('tyre.'+c) or any(job.endswith(' tyres') for job in stop['jobs']):
-                    tyres.append(i)
-                if renewed('rim.'+c):rims.append(i)
-                if renewed('disc.'+c):discs.append(i)
-                links+=[5*i+j for j,l in enumerate(LINK) if renewed(f'{l}.{c}')]
-                if any(renewed('pad_'+side+'.'+c) for side in ('inner','outer')):pads.append(i)
-                # Native counters already represent this material lost in service.
-                # Keep their original reference dimensions on all retained parts.
-                for key,changed in [('tyre_tread',tyres),('disc_mass',discs),('pad_depth',pads)]:
-                    k=SPEC[key].start+i
-                    if i not in changed:spec[k]=was[k]
-            spec[SPEC['fuel']]=a.raw['fuel']+stop['fuel']*pit.DENSITY
-            # A spec identical to the installed fill means retain current fuel in the C ABI.
-            k=SPEC['fuel'].start
-            if stop['fuel'] and spec[k]==a.installed_fuel and spec[k]!=a.raw['fuel']:
-                spec[k]=math.nextafter(spec[k],math.inf)
-            active=spec.copy()
-            if a.free:active[SPEC['tc_on']]=0.;active[SPEC['esc_gain']]=0.
-            if a.bare:active[SPEC['abs_on']]=0.
-            fresh,held=new.joints(),a.joints;ends=[f'link_{e}.{n}' for n in links for e in ('in','out')]
-            for j in ends:self.world.car_joint(a.car,spot(j),fresh[j])          # a new link needs its ends before the wheel is set up
-            try:self.world.car_respec(a.car,active,tyres=tyres,discs=discs,pads=pads,rims=rims,links=links)
-            except ValueError as exc:
-                # Native respec is transactional. The old car can leave the box.
-                for j in ends:self.world.car_joint(a.car,spot(j),held[spot(j)])
-                a.stop=None;a.still=0.;lib.car_shoes(a._c)
-                a.events.append(f'Pit crew · work refused: {exc}')
-                self.log(a,'driver',a.events[-1])
-                return
-            joints={}
-            for joint_id,x in fresh.items():
-                j=spot(joint_id);joints[j]=x
-                repaired=j in a.lost and x[0] and x[3] and x!=had[joint_id]
-                if repaired or x!=held.get(j):
-                    self.world.car_joint(a.car,j,x)
-                    if repaired:a.lost.remove(j)
-            if tyres:
-                parts=old.save()['parts']
-                for i in tyres:
-                    p='tyre.'+CORNERS[i]
-                    if old.variant[p]!='wet' and serviced.variant[p]=='wet':
-                        a.stored_tyres[p]=parts.get(p,{})
-            a._assembly=serviced;ok(lib.car_parts_put(a._c,new.p));self.board(a);a.spec=spec;a.joints=joints;a.installed_fuel=float(spec[SPEC['fuel'].start])
-            a.exit_station=stop.get('station',a.s);a.still=0.;a.stops+=1;a.stop=None
-            for key,changed in ((a.worn_before,tyres),(a.discs_before,discs),(a.pads_before,pads)):
-                for i in changed:key[i]=0.
-            ok(lib.car_shoes(a._c));a.refresh(self.world)
-            if tyres:a.driver.feel=.9
-            if stop['order'].get('work') or tyres or discs or pads or links:self._part(6,a)      # its driver learns the car anew, and drives on with what he knew meanwhile
-            a.events.append('Pit stop done · go')
-            self.log(a,'driver','Pit stop · '+', '.join(stop['jobs']))
     # ---------- clock ----------
     def tick(self,now):
         elapsed=clip(now-self.last,0,.75)
@@ -436,7 +362,7 @@ def fill(entries):
         return Car(name,slot,assembly=Assembly(_rivals[name]))
     return list(_pool.map(one,entries))
 
-native.WORK[:]=[None,lambda room,a,*_:a.view(),lambda room,a,kind,text,_:room.log(a,kind,text),lambda room,a,_,__,begin:room.crew(a,bool(begin)),lambda room,a,*_:room.closed(a),lambda room,a,_,__,begin:a.pilot.log.notes.moment(a,room,bool(begin))]
+native.WORK[:]=[None,lambda room,a,*_:a.view(),lambda room,a,kind,text,_:room.log(a,kind,text),None,lambda room,a,*_:room.closed(a),lambda room,a,_,__,begin:a.pilot.log.notes.moment(a,room,bool(begin))]
 def learnt(car):learn(pack(car.spec()),{spot(k):v for k,v in car.installed_joints().items()},felt(STANDARD))
 
 def wire(value):

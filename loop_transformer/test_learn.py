@@ -1,5 +1,5 @@
 """What the game explains: every text can be filled from the car, every experiment comes from the engine, and the look back says only what was recorded."""
-import json,math,re,unittest
+import json,math,random,re,unittest
 from pathlib import Path
 from unittest import mock
 import numpy as np
@@ -134,12 +134,16 @@ class Drive(unittest.TestCase):
 
 class Again(unittest.TestCase):
     """A moment of a real drive in the engine, looked at again."""
-    @classmethod
-    def setUpClass(cls):
-        cls.s=s=Seat();begin=s.a.s
+    @staticmethod
+    def straight_on(seed):
+        """Full throttle and no hand on the wheel, until the car is a wreck. The seed gives the air of the day and where the driver misjudges."""
+        random.seed(seed);s=Seat()
         for _ in range(4000):
             s.tick(steer=0.,throttle=1.,brake=0.,do='take' if not s.a.pilot.on else None)
-            if s.a.settled:break
+            if s.a.settled:return s
+    @classmethod
+    def setUpClass(cls):
+        cls.s=s=cls.straight_on(0)
         cls.story=json.loads(json.dumps(s.a.report['story']));cls.kept=s.a.pilot.log.notes.kept
     @classmethod
     def tearDownClass(cls):cls.s.close()
@@ -153,6 +157,12 @@ class Again(unittest.TestCase):
         # Neither what broke in the crash nor the care of a driver who has just crashed goes with them.
         self.assertGreater(min(r[3] for r in hands['rows']if r[0]>0),.95*hands['kmh']);self.assertEqual(self.kept[0].car.driver.hurt,0.)
         with self.assertRaises(ValueError):self.kept[0].what_if('magic')
+    def test_the_crash_does_not_go_with_the_hands(self):
+        """Lot 0: the floor touches the road where the blow of the crash was still remembered. Lot 8: the wing that the crash tore off was missing on the car that did not crash."""
+        s=self.straight_on(8);self.addCleanup(s.close)
+        for k in (self.kept[0],s.a.pilot.log.notes.kept[0]):
+            first,again_=k.run('hands'),k.run('hands');self.assertEqual(first,again_);self.assertIsNone(first[1]);self.assertLess(max(r[5] for r in first[0]),5)
+            self.assertEqual([k.what_if(c)[2]['result'] for c in ('slower','earlier')],['held','held'])
     def test_nothing_is_kept_for_ever(self):self.assertIsNone(again.again('nobody','x',0,'hands'))
     def test_the_moment(self):
         m=self.story['moments'][0];q=m['look'];n=len(q['t']);self.assertTrue(all(len(q[k])==n for k in ('s','y','v','limit','gas','brake','wheel','grip','slide','at','marks')))

@@ -496,14 +496,17 @@ bool Car::fit(){
  }
  return true;
 }
-void Car::settle(){
- double start_fuel=fuel;auto water=coolant,lube=oil,metal=block;
- aligning=true;for(int k=0;k<7999;k++)tick(.0005,true);
- for(auto& j:joints)j.clear_loads();
- tick(.0005,true);aligning=false;
+void Car::settle(){Rest r;settle(r,Rest::all);}
+// The next n steps of it. True when the car stands still.
+bool Car::settle(Rest& r,int n){
+ if(!r.done){r.fuel=fuel;r.water=coolant;r.lube=oil;r.metal=block;aligning=true;}
+ for(;n>0 && r.done<Rest::all;n--,r.done++){if(r.done==Rest::all-1)for(auto& j:joints)j.clear_loads();tick(.0005,true);}
+ if(r.done<Rest::all)return false;
+ aligning=false;
  for(auto& t:c){t.lagx=0;t.lagy=0;t.stop_load=t.kerb_load=0;}
- fuel=start_fuel;coolant=water;oil=lube;block=metal;thermal_tick=0;burn=0;heat=0;
+ fuel=r.fuel;coolant=r.water;oil=r.lube;block=r.metal;thermal_tick=0;burn=0;heat=0;
  for(auto& j:joints){j.peak=0;j.slip=0;}
+ return true;
 }
 void Car::place(Road r,double offset,double speed){
  calm=0;
@@ -525,9 +528,10 @@ void Car::place(Road r,double offset,double speed){
  output.speed=c[2].spin.speed;if(setup->start.starts)crank.speed=std::max(s.idle[0]*rpm_unit,output.speed*s.ratio[gear]*s.final[0]);
  acceleration={};pushed={};pushed_v=body.v;change={};change.seen=std::abs(dot(body.v,body.R.z));
 }
-bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links){
- calm=0;
- Car fresh(b);fresh.sea=sea;fresh.sky=sky;fresh.rack=rack;fresh.individual_mounts=individual_mounts &&
+// The car as `b` says, on the joints and with the bent links of this one, before it stands on its wheels. Nothing when its links do not fit.
+// `height`: worked out ahead, in the air of that height above the sea. It then takes nothing that changes with every tremble.
+std::unique_ptr<Car> Car::renewed(std::shared_ptr<const Build> b,unsigned links,const double* height)const{
+ auto whole=std::make_unique<Car>(b);Car& fresh=*whole;fresh.sea=sea;fresh.sky=height?sea.above(*height):sky;fresh.rack=rack;fresh.individual_mounts=individual_mounts &&
      std::equal(b->s.mount_rate,b->s.mount_rate+4,setup->s.mount_rate);
  if(fresh.individual_mounts)std::copy(mount_k,mount_k+4,fresh.mount_k);
  for(int i=0;i<4;i++)for(int j=0;j<5;j++){
@@ -539,13 +543,28 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
    t.fractured[j]=c[i].fractured[j];t.folded|=t.shortening[j]>0;t.rate[j]=t.shortening[j]?tube.rate(t.shortening[j]):b->c[i].k[j];t.capacity[j]=tube.resistance(t.shortening[j]);
    double f=t.rate[j]/b->c[i].k[j];t.damping[j]=1800*f*f;}
  }
- for(int j=0;j<nj;j++)fresh.joints[j]=joints[j];
+ for(int j=0;j<nj;j++){fresh.joints[j]=joints[j];if(height)fresh.joints[j].side=1;}      // side: which way it is pulled turns with every tremble of the engine, and comes back at once
  for(int l=0;l<20;l++)if(c[l/5].fractured[l%5] && !fresh.c[l/5].fractured[l%5]){
   auto& j=fresh.joints[J_link_out+l];j.broken=j.strength<=0 || j.factor<=0;
  }
  for(int i=0;i<4;i++)if(setup->s.wheel_mass[i]!=b->s.wheel_mass[i])fresh.joints[J_wheel+i].broken=b->s.wheel_mass[i]<=0;
  fresh.input[0]=std::abs(b->s.rack_per_rad[0])>1e-12?(rack-b->s.rack_offset[0])/b->s.rack_per_rad[0]:0;
- fresh.prepare_links();if(!fresh.fit())return false;fresh.settle();
+ fresh.prepare_links();if(!fresh.fit())return nullptr;
+ return whole;
+}
+// All that renewed() takes from this car.
+std::vector<double> Car::handed_on()const{
+ std::vector<double> l{sea.temperature,sea.pressure,sea.humidity,sea.density,rack,double(individual_mounts)};
+ const auto add=[&](const double* x,int n){l.insert(l.end(),x,x+n);};
+ add(mount_k,4);add(setup->s.mount_rate,4);add(setup->s.wheel_mass,4);add(setup->s.link_set,20);
+ for(const auto& t:c)for(int j=0;j<5;j++){add(t.pin_set[j],2);add(t.pin_gain[j],2);l.insert(l.end(),{t.rods[j].offset,t.shortening[j],double(t.fractured[j])});}
+ for(const auto& j:joints)l.insert(l.end(),{j.factor,j.play,j.limit,j.strength,j.offset,double(j.broken),j.preload,j.breakaway,j.room,j.seat,j.tears});
+ return l;
+}
+// `rested`: what renewed() has given, settled already.
+bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links,const Car* rested){
+ calm=0;std::unique_ptr<Car> own;if(rested)own=std::make_unique<Car>(*rested);else{own=renewed(b,links);if(!own)return false;own->settle();}
+ Car& fresh=*own;if(rested)fresh.sky=sky;
  Q dq=body.q*conj(fresh.body.q);M R=basis(dq);V base=fresh.origin(),target=origin();
  auto move=[&](Body& part){part.p=target+R*(part.p-base);part.q=dq*part.q;part.sync();
   part.v=body.velocity(part.p-body.p);if(part.im){part.L=inverse(part.inv_world)*body.w;part.sync();}};
@@ -573,7 +592,7 @@ bool Car::respec(std::shared_ptr<const Build> b,unsigned replaced,unsigned links
  }
  // The new specification knows nothing of what lies on the road.
  fresh.debris=debris;for(auto& piece:fresh.debris)piece.counted=false;
- fresh.held=held;fresh.held.started=false;fresh.air_pushes();
+ fresh.held=std::move(held);fresh.held.started=false;fresh.air_pushes();
  if(!fresh.motor_supported() && fresh.motor.mass==motor.mass){fresh.motor=motor;fresh.motor_path=motor_path;std::copy_n(motor_touch,3,fresh.motor_touch);std::copy_n(motor_set,3,fresh.motor_set);}
  if(b->s.fuel[0]==setup->s.fuel[0]){fresh.fuel=fuel;fresh.mass_update();}
  if(b->s.engine_health[0]==setup->s.engine_health[0])fresh.health=health;

@@ -1,4 +1,5 @@
 #include <iterator>
+#include <mutex>
 #include <utility>
 #include "internal.hpp"
 #include <limits>
@@ -562,6 +563,21 @@ void World::step(double h,int party){
  if(!tread_contacts.empty())release_treads();
  patches.erase(std::remove_if(patches.begin(),patches.end(),[](const CollisionPatch& p){return !p.live;}),patches.end());
 }
+// A new car in the air of its place, let down on its wheels. That takes thousands of steps, and the next race begins with the same cars: the last of them are kept.
+struct Stood {Spec spec;Sky sea,sky;std::shared_ptr<const Car> car;};
+static std::shared_ptr<const Car> standing(const World& w,const double* p,double pos){
+ static std::mutex door;static std::vector<Stood> all;
+ Stood s;std::memcpy(&s.spec,p,sizeof s.spec);s.sea=w.sky;s.sky=w.sky.above(w.track->at(pos).p.y);
+ auto known=[&]()->std::shared_ptr<const Car>{for(auto i=all.begin();i!=all.end();++i)if(!std::memcmp(&i->sky,&s.sky,sizeof s.sky) && !std::memcmp(&i->sea,&s.sea,sizeof s.sea) && !std::memcmp(&i->spec,&s.spec,sizeof s.spec)){std::rotate(i,i+1,all.end());return all.back().car;}return {};};
+ {std::lock_guard<std::mutex> lock(door);if(auto c=known())return c;}
+ auto made=std::make_shared<Car>(build(w,p));Car& a=*made;a.sea=s.sea;a.sky=s.sky;a.induction.core=a.induction.charge_temperature=w.sky.temperature;
+ for(auto& t:a.c)t.disc.temperature=t.pads.temperature=t.carrier.temperature=t.caliper.temperature=t.fluid.temperature=w.sky.temperature;
+ if(!a.fit())return {};
+ a.settle();s.car=made;
+ std::lock_guard<std::mutex> lock(door);if(auto c=known())return c;
+ if(all.size()>=24)all.erase(all.begin());
+ all.push_back(std::move(s));return made;
+}
 extern "C" {
 World* world_new(const double* data,int n,double h){
  return world_new_course(data,n,h,nullptr);
@@ -583,10 +599,15 @@ World* world_copy(const World* w){try{return w?new World(*w):nullptr;}catch(...)
 void world_assign(World* dst,const World* src){if(dst&&src&&dst->cars.size()==src->cars.size())*dst=*src;}
 int car_add(World* w,const double* p,double pos,double off,double speed){
  if(!w||!std::isfinite(pos)||!std::isfinite(off)||!std::isfinite(speed)||!valid_spec(p))return -1;
- try{Car a(build(*w,p));a.sea=w->sky;a.sky=w->sky.above(w->track->at(pos).p.y);a.induction.core=a.induction.charge_temperature=w->sky.temperature;for(auto& t:a.c){t.disc.temperature=t.pads.temperature=t.carrier.temperature=t.caliper.temperature=t.fluid.temperature=w->sky.temperature;}if(!a.fit())return -2;a.settle();a.place(w->track->at(pos),off,speed);
+ try{const auto stood=standing(*w,p,pos);if(!stood)return -2;Car a=*stood;a.place(w->track->at(pos),off,speed);
   for(std::size_t i=0;i<w->cars.size();i++)if(!w->cars[i].active){a.id=int(i);w->cars[i]=std::move(a);return int(i);}
   a.id=int(w->cars.size());w->cars.push_back(std::move(a));return w->cars.back().id;
  }catch(...){return -1;}
+}
+int cars_ahead(const World* w,int n,const double* specs,const double* pos){
+ if(!w || n<0 || n>64 || (n && (!specs || !pos)))return -1;
+ const int size=int(sizeof(Spec)/sizeof(double));for(int i=0;i<n;i++)if(!std::isfinite(pos[i]) || !valid_spec(specs+i*size))return -1;
+ try{phys::crew().run(n,1,[&](int i){try{standing(*w,specs+i*size,pos[i]);}catch(...){}});return 0;}catch(...){return -1;}      // whoever fails here fails again in car_add, which says so
 }
 void car_respec(World* w,int i,const double* p){if(auto c=get(w,i);c&&valid_spec(p))try{c->respec(build(*w,p));}catch(...){}}
 int car_adjust(World* w,int i,const double* p){
@@ -600,20 +621,24 @@ int car_refit(World* w,int i,const double* p,unsigned replaced,unsigned links){
  if(links>=(1u<<20) || replaced>=65536 || !get(w,i) || !valid_spec(p))return -1;
  try{return get(w,i)->respec(build(*w,p),replaced,links)?0:-2;}catch(...){return -1;}
 }
+// The old car with the joints of the new one. False when a row makes no sense.
+static bool stage(Car& staged,const double* rows,int stride,int count){
+  for(int j=0;j<count;j++){
+   auto row=rows+j*stride;if(!std::all_of(row,row+stride,[](double v){return std::isfinite(v);}) ||
+     row[0]<0 || row[0]>=nj || std::floor(row[0])!=row[0])return false;
+   int key=int(row[0]);staged.joint(key,row+1);
+   if(stride==7){
+    if((row[5]<0 || row[6]<0) && !(row[5]==-1 && row[6]==-1))return false;
+    staged.joints[key].preload=row[5];staged.joints[key].breakaway=row[6];
+   }
+  }
+ return true;
+}
 static int refit_staged(World* w,int i,const double* p,unsigned parts,unsigned links,const double* rows,int stride,int count){
  Car* c=get(w,i);
  if(!c || !valid_spec(p) || parts>=65536 || links>=(1u<<20) || count<0 || count>nj || (count && !rows))return -1;
  try{
-  Car staged=*c;
-  for(int j=0;j<count;j++){
-   auto row=rows+j*stride;if(!std::all_of(row,row+stride,[](double v){return std::isfinite(v);}) ||
-     row[0]<0 || row[0]>=nj || std::floor(row[0])!=row[0])return -1;
-   int key=int(row[0]);staged.joint(key,row+1);
-   if(stride==7){
-    if((row[5]<0 || row[6]<0) && !(row[5]==-1 && row[6]==-1))return -1;
-    staged.joints[key].preload=row[5];staged.joints[key].breakaway=row[6];
-   }
-  }
+  Car staged=*c;if(!stage(staged,rows,stride,count))return -1;
   if(!staged.respec(build(*w,p),parts,links))return -2;
   *c=std::move(staged);return 0;
  }catch(...){return -1;}
@@ -624,7 +649,40 @@ int car_refit_joints(World* w,int i,const double* p,unsigned parts,unsigned link
 int car_refit_installed(World* w,int i,const double* p,unsigned parts,unsigned links,const double rows[][7],int count){
  return refit_staged(w,i,p,parts,links,rows?rows[0]:nullptr,7,count);
 }
+// A refit in one row: replaced, links, kg of fuel burnt since the specification was made, height above the sea, how many joints, the specification, the joints as in car_refit_installed().
+constexpr int refit_head=5,spec_size=sizeof(Spec)/sizeof(double);
+static bool refit_row(const double* v,int n){
+ return v && n>=refit_head+spec_size && v[0]>=0 && v[0]<65536 && v[1]>=0 && v[1]<(1u<<20) && v[2]>=0 && std::isfinite(v[2]) && std::abs(v[3])<9000 && v[4]>=0 && v[4]<=nj && n==refit_head+spec_size+7*int(v[4]) && valid_spec(v+refit_head);
+}
+// The parts of a car and what their solver knows are most of its memory, and a refit does not look at them. So they wait beside it while the car is copied.
+struct Aside {Car& c;Holdings held;explicit Aside(Car& car):c(car),held(std::move(car.held)){}~Aside(){c.held=std::move(held);}Aside(const Aside&)=delete;};
+// What a refit is made from, but for the fuel that burns meanwhile.
+static std::vector<double> refit_asked(const double* v,int n){std::vector<double> l(v,v+n);l[0]=l[2]=0;return l;}
+int car_refit_ahead(World* w,int i,const double* v,int n,int steps){
+ Car* c=get(w,i);if(!c || !refit_row(v,n) || steps<0)return -1;
+ try{
+  Aside parts(*c);Car staged=*c;if(!stage(staged,v+refit_head+spec_size,7,int(v[4])))return -1;
+  Refit& r=w->refits[i];auto asked=refit_asked(v,n),from=staged.handed_on();
+  if(!r.car || r.asked!=asked || r.from!=from){
+   r=Refit{};r.build=build(*w,v+refit_head);r.car=staged.renewed(r.build,unsigned(v[1]),v+3);if(!r.car){w->refits.erase(i);return -2;}
+   r.asked=std::move(asked);r.from=std::move(from);}
+  if(r.rest.done<Car::Rest::all)r.car->settle(r.rest,steps);
+  return Car::Rest::all-r.rest.done;
+ }catch(...){w->refits.erase(i);return -1;}
+}
+int car_refit_whole(World* w,int i,const double* v,int n){
+ Car* c=get(w,i);if(!c || !refit_row(v,n))return -1;
+ try{
+  const int left=car_refit_ahead(w,i,v,n,Car::Rest::all);if(left)return left;          // all that has not been done yet
+  {Aside parts(*c);Car staged=*c;if(!stage(staged,v+refit_head+spec_size,7,int(v[4])))return -1;
+  const Refit& r=w->refits[i];if(!staged.respec(r.build,unsigned(v[0]),unsigned(v[1]),r.car.get()))return -2;
+  if(v[2]>0){staged.fuel=std::max(0.,staged.fuel-v[2]);staged.mass_update();}
+  *c=std::move(staged);}
+  c->held.started=false;c->air_pushes();w->refits.erase(i);return 0;
+ }catch(...){return -1;}
+}
 void car_remove(World* w,int i){
+ if(w)w->refits.erase(i);
  if(auto c=get(w,i)){
   w->release_treads(i);c->active=false;
   w->patches.erase(std::remove_if(w->patches.begin(),w->patches.end(),

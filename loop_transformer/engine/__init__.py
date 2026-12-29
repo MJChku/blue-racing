@@ -204,7 +204,8 @@ for _name, _result, _args in [
     ('world_new',V,[P,I,D]), ('world_new_course',V,[P,I,D,P]), ('world_new_road',V,[P,I,D,P,P]), ('world_land',I,[V,C.c_char_p,C.c_long,C.c_char_p,I,I,D,D]), ('world_copy',V,[V]), ('world_free',None,[V]),
     ('world_assign',None,[V,V]), ('world_step',None,[V,D]), ('world_air',I,[V,D,D,D]), ('world_ground',D,[V,D,D]),
     ('world_scrapes',I,[V,P,I]), ('world_save',C.c_long,[V,C.c_char_p,C.c_long]), ('world_load',I,[V,C.c_char_p,C.c_long]), ('car_grip',I,[V,I,P]),
-    ('car_mount_rates',I,[V,I,P]), ('world_events',I,[V,P,I]), ('world_loose',I,[V,P,I]), ('car_add',I,[V,P,D,D,D]), ('car_remove',None,[V,I]),
+    ('car_mount_rates',I,[V,I,P]), ('world_events',I,[V,P,I]), ('world_loose',I,[V,P,I]), ('car_add',I,[V,P,D,D,D]), ('cars_ahead',I,[V,I,P,P]), ('car_remove',None,[V,I]),
+    ('car_refit_ahead',I,[V,I,P,I,I]), ('car_refit_whole',I,[V,I,P,I]),
     ('car_refit_installed',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit_joints',I,[V,I,P,C.c_uint,C.c_uint,P,I]), ('car_refit',I,[V,I,P,C.c_uint,C.c_uint]), ('car_respec',None,[V,I,P]), ('car_adjust',I,[V,I,P]), ('car_respec_parts',I,[V,I,P,C.c_uint]), ('car_input',None,[V,I,P]), ('car_state',I,[V,I,P]),
     ('car_ageing',I,[V,I,P]), ('age_filter',D,[D]), ('age_blend',D,[D,D,D]), ('age_boil',D,[D,D,D]),
     ('car_uprights',I,[V,I,P]), ('car_tread_bands',I,[V,I,P]), ('car_tread_marks',I,[V,I,P]),
@@ -620,6 +621,11 @@ class World:
             raise ValueError('invalid specification')
         return i
 
+    def cars_ahead(self,specs,places):
+        """Works out new cars side by side, so that car_add() has them at once. `places`: their s."""
+        a = _array(np.concatenate([pack(s) for s in specs]) if len(specs) else [],size(SPEC)*len(specs));b = _array(places,len(specs))
+        if _lib.cars_ahead(self._w,len(specs),_ptr(a),_ptr(b)):raise ValueError('invalid specification')
+
     def car_mount_rates(self,i,rates):
         """Set each bracket stiffness in N/m (FL, FR, RL, RR). Zero removes that support."""
         if _lib.car_mount_rates(self._w,i,_ptr(_array(rates,4))):
@@ -652,6 +658,15 @@ class World:
             result=_lib.car_refit(self._w,i,_ptr(pack(spec)),mask,link_mask)
         if result:raise ValueError('incompatible link lengths' if result==-2 else 'invalid pit specification or car')
 
+    def car_refit_whole(self,i,row):
+        """A refit as one row, see engine.h."""
+        row=_array(row);r=_lib.car_refit_whole(self._w,i,_ptr(row),len(row))
+        if r:raise ValueError('incompatible link lengths' if r==-2 else 'invalid pit specification or car')
+    def car_refit_ahead(self,i,row,steps):
+        """Works at that refit for so many of its 8000 steps. Returns how many are left."""
+        row=_array(row);r=_lib.car_refit_ahead(self._w,i,_ptr(row),len(row),steps)
+        if r<0:raise ValueError('incompatible link lengths' if r==-2 else 'invalid pit specification or car')
+        return r
     def car_input(self,i,controls):
         controls = _array(controls)
         if not 3 <= len(controls) <= 8:

@@ -782,8 +782,9 @@ def in_the_wind(s,stands=True):
         if len(AIR)>60:AIR.clear()
         AIR[key]=engine.air_areas(s,250/3.6,springs=stands)
     return AIR[key]
-def inspect(self,*,spec=None,joints=None):
-    """What a mechanic would find: faults, and the measured set-up sheet. `ready` is false when the car cannot roll, steer or run."""
+def inspect(self,*,spec=None,joints=None,brief=False):
+    """What a mechanic would find: faults, and the measured set-up sheet. `ready` is false when the car cannot roll, steer or run.
+    `brief`: only what keeps it from racing, without the sheet."""
     stop,warn=[],[];name=lambda i:PARTS[i]['name']
     for i in VITAL+[p for p in FIRING if p not in VITAL]:
         if not self.on[i]:stop.append(dict(level='stop',part=i,text=self.fault(i) if i in self.harm else name(i)+' is missing'))
@@ -791,7 +792,7 @@ def inspect(self,*,spec=None,joints=None):
         if not self.on[i] and i not in VITAL and i not in FIRING:warn.append(dict(level='warn',part=i,text=self.fault(i) if i in self.harm else name(i)+' is not fitted'))
     for i,h in self.harm.items():
         if self.on[i]:bad=h['kind'] in('burst','broken') and kind_of(i) not in GLASS and kind_of(i) not in LIMPS;(stop if bad else warn).append(dict(level='stop' if bad else 'warn',part=i,text=self.fault(i)))
-    for i,p in PARTS.items():
+    for i,p in () if brief else PARTS.items():
         if not self.on[i]:continue
         n=dict(lost=[],broken=[],out=[],loose=[],stretched=[],tired=[],tight=[])
         for f in p['fasteners']:
@@ -811,7 +812,7 @@ def inspect(self,*,spec=None,joints=None):
                 c=len(ids);label+=('s' if c>1 else '')
                 said=self.effect(k,ids);warn.append(dict(level='warn',part=i,screws=ids,text=f"{p['name']}: {c} {label} {text}",**(dict(effect=said) if said else {})))
         if self.worn[i]>.7 and not self.booked(i):warn.append(dict(level='warn',part=i,text=f"{p['name']} is {self.worn[i]:.0%} worn"))
-    warn+=self.wear_found()
+    if not brief:warn+=self.wear_found()
     if self.flat():stop.append(dict(level='stop',part='battery',text='The battery is flat'))
     s=self.spec() if spec is None else spec
     j=self.installed_joints() if joints is None else joints
@@ -822,8 +823,8 @@ def inspect(self,*,spec=None,joints=None):
     try:sheet=statics.measure(s,j)
     except (ValueError,np.linalg.LinAlgError) as e:
         if not weak:stop.append(dict(level='stop',part=None,text=str(e)))
-    warn+=self.leaks()
-    need,give,minutes=self.current()
+    need,give,minutes=(0,0,0) if brief else self.current()
+    if not brief:warn+=self.leaks()
     if give<need:warn.append(dict(level='warn',part='alternator',text=f'The alternator gives {give:.0f} A and the car uses {need:.0f} A. The battery lasts {minutes:.0f} minutes'))
     for k,c in enumerate(CORNERS):
         # The outer face of the tyre against the edge of the arch, both measured from the middle of the car.
@@ -837,7 +838,7 @@ def inspect(self,*,spec=None,joints=None):
         if x!=1:continue
         q=next((f'{n}{v}' for v in VALVES if self.on[f'valve.{n}{v}'] and self.held(f'{n}{v}')<0),None)
         warn.append(dict(level='warn',part=f'valve.{q}' if q else f'piston.{n}',text=f"{PARTS['valve.'+q]['name']} hangs loose in its guide. It will drop on the piston" if q else f'Cylinder {n}: the engine binds when it is turned by hand, because a valve touches the piston'))
-    if self.gallery:
+    if self.gallery and not brief:
         oil=self.gallery;sheet['oil_pressure']=[x*1e-5 for x in oil['pressure']]
         if min(oil['supply_main']+oil['supply_rod'])<.8:warn.append(dict(level='warn',part='oil_pump',text='The crankshaft bearings do not get enough oil and will seize'))
     if s['fuel'][0]<=0:stop.append(dict(level='stop',part='fuel_tank',text='There is no fuel'))
@@ -847,6 +848,7 @@ def inspect(self,*,spec=None,joints=None):
         if not turn['starts']:
             part=next((i for i in ('battery','starter') if not self.on[i]),'starter' if s['starter'][3]==0 else 'battery')
             stop.append(dict(level='stop',part=part,text=f"The starter turns the engine at {turn['rpm']:.0f} rpm with {turn['volts']:.1f} V. That is too weak to start it" if turn['rpm']>5 else 'The starter does not turn the engine'))
+    if brief:return dict(ready=not stop,problems=stop)
     for k,c in enumerate(CORNERS):
         if s['brake_air'][k]>.05:warn.append(dict(level='warn',part='caliper.'+c,text=f"Air in the {geo_place(c)} brake"))
     made=engine.rated(s);q=.5*1.1989*(250/3.6)**2

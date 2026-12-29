@@ -24,13 +24,15 @@ Json get(Car& c, const std::string& n) {
     if (n == "bumps") return hits(c.bumps);
     if (n == "bill") return c.bill;
     if (n == "impacts") { Json l = Json::list(); for (const Blow& b : c.impacts) { Json j = Json::object({{"point", triple(b.point)}, {"energy", b.energy}}); if (b.under) j["under"] = true; l.push(j); } return l; }
+    if (n == "stored_tyres") return c.stored_tyres;
+    if (n == "bay") return c.bay ? Json::object({{"told", c.bay->told}, {"solved", bool(c.bay->spec)}, {"ready", c.bay->ready}, {"parts", int64_t(c.bay->parts)}, {"links", int64_t(c.bay->links)}, {"tries", c.bay->tries}}) : Json();       // how far the crew is, for tests
     if (n == "mode") return of(c.mode).name;
     if (n == "preview") return c.preview ? Json(Json::Items{c.preview->s, c.preview->clock}) : Json();
     if (n == "direct") return c.direct ? Json(Json::Items{c.direct->wheel, c.direct->gas, c.direct->brake}) : Json();
     if (n == "back") return c.back ? Json::object({{"s", c.back->s}, {"y", c.back->y}, {"t", c.back->t}, {"state", std::vector<const char*>{"pull", "wait", "back", "go"}[size_t(c.back->at)]}}) : Json();
     if (n == "stop") {
         if (!c.stop) return {};
-        const Stop& s = *c.stop; Json j = Json::object({{"order", s.order}, {"state", STOPS[s.at]}, {"jobs", Json(s.jobs)}, {"left", s.left}, {"total", s.total}}); if (s.station) j["station"] = *s.station; if (s.fuel) j["fuel"] = *s.fuel; if (!s.failed.null()) j["failed"] = s.failed; return j;
+        const Stop& s = *c.stop; Json j = Json::object({{"order", s.order}, {"state", STOPS[s.at]}, {"jobs", Json(s.jobs)}, {"left", s.left}, {"total", s.total}}); if (s.station) j["station"] = *s.station; return j;
     }
     if (n == "felt") { if (!c.felt) return {}; const double* p = reinterpret_cast<const double*>(&*c.felt); return Json(std::vector<double>(p, p+sizeof(Feel)/sizeof(double))); }
     if (n == "joints") { Json l = Json::list(); for (const auto& [j, v] : c.joints) l.push(Json::Items{j, Json(v)}); return l; }
@@ -44,6 +46,7 @@ void set(Car& c, const std::string& n, const Json& v) {
     else if (n == "laps_done") c.laps_done = v.numbers();
     else if (n == "caution") { c.caution.clear(); for (const Json& x : v.list_()) c.caution.insert(x.str()); }
     else if (n == "bill") c.bill = v;
+    else if (n == "stored_tyres") c.stored_tyres = v;
     else if (n == "impacts") { c.impacts.clear(); c.cells.clear(); for (const Json& x : v.list_()) c.impacts.push_back({triple(x.at("point")), x.at("energy").number(), x.get("under").truth()}); }
     else if (n == "hits" || n == "bumps") {
         auto& l = n == "hits" ? c.hits : c.bumps; l.clear();
@@ -57,7 +60,7 @@ void set(Car& c, const std::string& n, const Json& v) {
         c.stop.reset(); if (v.null()) return;
         Stop s; s.order = v.get("order"); for (int i = 0; i < 3; i++) if (v.at("state").str() == STOPS[i]) s.at = Stop::At(i);
         if (const Json* l = v.find("jobs")) for (const Json& x : l->list_()) s.jobs.push_back(x.str());
-        s.left = v.get("left").null() ? 0. : v.at("left").number(); s.total = v.get("total").null() ? 0. : v.at("total").number(); s.station = maybe(v.get("station")); s.fuel = maybe(v.get("fuel")); s.failed = v.get("failed"); c.stop = s;
+        s.left = v.get("left").null() ? 0. : v.at("left").number(); s.total = v.get("total").null() ? 0. : v.at("total").number(); s.station = maybe(v.get("station")); c.stop = s;
     }
     else if (n == "joints") { c.joints.clear(); for (const Json& x : v.list_()) c.joints.emplace_back(int(x[0].integer()), x[1].numbers()); c.version++; }
     else if (n == "air") c.air = {v[0].number(), v[1].number(), v[2].number()};
@@ -110,7 +113,6 @@ struct Python : Host {                                                 // everyt
     void say(int what, Car& c, const char* a = "", const char* b = "", double x = 0.) { if (call) call(what, race, &c, a, b, x); }
     void look(Car& c) override { say(1, c); }
     void log(Car& c, const char* kind, const std::string& text) override { say(2, c, kind, text.c_str()); }
-    void crew(Car& c, bool begin) override { say(3, c, "", "", begin); }
     void close(Car& c) override { say(4, c); }
     void moment(Car& c, bool open) override { say(5, c, "", "", open); }
 };
@@ -293,7 +295,7 @@ OUT int room_part(void* r, int what, void* c, double dt, double* out) {        /
         if (what == 9) { std::vector<Car*> on; for (const auto& p : x.cars) if (!p->gone) on.push_back(p.get()); x.rain(on, dt); return; }
         if (!c) throw std::invalid_argument("no car");
         Car& a = *held(x, c); if (what == 11) { look_ahead(a, x.t, dt); return; } if (what == 12) { out[0] = seen_speed(a, out[0], out[1]); return; }
-        if (what == 1) x.follow(a, dt); else if (what == 2) x.service(a, dt); else if (what == 3) x.attend(a, dt); else if (what == 4) x.slide(a); else if (what == 5) x.close(a); else if (what == 6) x.study_again(a); else if (what == 13) x.wear(a);
+        if (what == 1) x.follow(a, dt); else if (what == 2) { x.crews = 0; x.service(a, dt); } else if (what == 3) x.attend(a, dt); else if (what == 4) x.slide(a); else if (what == 5) x.close(a); else if (what == 6) x.study_again(a); else if (what == 13) x.wear(a);
         else if (what == 7) { const Feet f = x.decide(a); out[0] = f.wheel; out[1] = f.gas; out[2] = f.brake; }
         else if (what == 8) { const auto f = x.back_out(a, dt); out[3] = bool(f); if (f) { out[0] = f->wheel; out[1] = f->gas; out[2] = f->brake; } }
     });

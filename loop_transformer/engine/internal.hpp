@@ -20,6 +20,7 @@ constexpr phys::LidCylinder bank_chamber{.086,9.2,.004/8/8.2};      // one of th
 #include "../physics/circuit.hpp"
 #include "../physics/ageing.hpp"
 #include <array>
+#include <map>
 #include <memory>
 #include <limits>
 #include <vector>
@@ -219,9 +220,9 @@ struct Car {
  }
  V hub(int i)const;
  Q orient(int i)const;
- bool fit();void settle();void place(Road,double offset,double speed);
+ struct Rest{static constexpr int all=8000;int done=0;double fuel=0;HeatNode water,lube,metal;};bool fit();void settle();bool settle(Rest&,int n);void place(Road,double offset,double speed);
  double bar_extension(int i,double travel)const{return deadband(travel,joints[J_arb_link+i].play+joints[J_arb_link+i+1].play+joints[J_arb_mount+i/2].play);}
- void joint(int,const double*,double room=0);bool respec(std::shared_ptr<const Build>,unsigned replaced=0,unsigned links=0);
+ void joint(int,const double*,double room=0);bool respec(std::shared_ptr<const Build>,unsigned replaced=0,unsigned links=0,const Car* rested=nullptr);std::unique_ptr<Car> renewed(std::shared_ptr<const Build>,unsigned links,const double* height=nullptr)const;std::vector<double> handed_on()const;
  void tick(double h,bool plate,const Track* track=nullptr);void arch_support(int,double);void prepare_links();void springs(double);void links(int,double);
  // Body-axis aerodynamic wrench, held briefly between smooth-flow samples.
  int aero_age=0;double aero_rest=0,sample_wake=0,sample_height=0;
@@ -324,7 +325,11 @@ struct RailPost {
  }
 };
 struct Event {double data[7];};
+// A car that the crew is about to let down on its wheels: worked out ahead of the refit that will ask for it, a little in every step of the race.
+struct Refit {std::vector<double> asked,from;std::shared_ptr<const Build> build;std::unique_ptr<Car> car;Car::Rest rest;};
+struct Refits:std::map<int,Refit> {Refits()=default;Refits(const Refits&):std::map<int,Refit>(){}Refits& operator=(const Refits&){clear();return *this;}};      // only a help, so a copy of the world goes without
 struct World {
+ Refits refits;
  Clock clock;double flow_time=0;void air_field();static constexpr double contact_step=.000125;std::shared_ptr<const Track> track;Sky sky;std::vector<Car> cars;std::vector<RailPost> posts;std::vector<CollisionPatch> patches;
  std::array<Event,512> events{};int first=0,count=0;
  void start_seats(Car&);void finish_seats(Car&,double);static unsigned seats(Car&,int,V,V,const M&,V,double torque=0);

@@ -345,6 +345,8 @@ bool Assembly::spent(std::string_view i) const {                       // whethe
     const std::string& k = part(p).kind; if (measured(k)) return w > .05 || (k == "tyre" && aged.get(i, 0.) > .5);
     return ((lifes().life.count(k) || k == "valve") && w > .8*lifes().renew(k)) || (lifes().reuse[size_t(p)] > 0 && w > .5);
 }
+bool Assembly::hot_gasket(int i) const { return lifes().reuse[size_t(i)] > 0 && ran(part(i).id)[0] > HOT; }
+bool Assembly::half_used(int i) const { const std::string& k = part(i).kind; return (lifes().life.count(k) || k == "valve") && worn[size_t(i)] > .5*lifes().renew(k); }          // of what the service book follows
 Json Assembly::wear_found() const {                                    // warnings for the parts that are worn past what the manual allows, one for each kind, and for old fluids
     std::vector<std::pair<std::string, std::vector<int>>> out; Json said = Json::list(); const Lifes& l = lifes();
     for (size_t i = 0; i < worn.size(); i++) {

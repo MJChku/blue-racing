@@ -172,9 +172,9 @@ Json Assembly::state() const {
 }
 // ---------- workshop ----------
 Json Assembly::act(const Json& op) {
-    const std::string kind = word(op, "op"); using Do = Json (Assembly::*)(const Json&);
-    static const std::map<std::string, Do> all{{"turn", &Assembly::do_turn}, {"torque", &Assembly::do_torque}, {"remove", &Assembly::do_remove}, {"fit", &Assembly::do_fit}, {"adjust", &Assembly::do_adjust}, {"paint", &Assembly::do_paint}, {"reset", &Assembly::do_reset}, {"unpack", &Assembly::do_unpack},
-        {"flush", &Assembly::do_flush}, {"measure", &Assembly::do_measure}};
+    const std::string kind = word(op, "op"); using Job = Json (Assembly::*)(const Json&);
+    static const std::map<std::string, Job> all{{"turn", &Assembly::do_turn}, {"torque", &Assembly::do_torque}, {"remove", &Assembly::do_remove}, {"fit", &Assembly::do_fit}, {"adjust", &Assembly::do_adjust}, {"paint", &Assembly::do_paint}, {"reset", &Assembly::do_reset}, {"unpack", &Assembly::do_unpack},
+        {"flush", &Assembly::do_flush}, {"measure", &Assembly::do_measure}, {"repair", &Assembly::do_repair}, {"service", &Assembly::do_service}};
     const auto f = all.find(kind); if (f == all.end()) refuse("Unknown workshop operation");
     watched.reset(); running = false; Json out = (this->*f->second)(op); note(op, out); return out;
 }

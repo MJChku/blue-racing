@@ -22,7 +22,7 @@ SLOWER=10/3.6;EARLIER=.5
 CHANGES=('hands','slower','earlier','tyres','dry')      # what one can ask; `hands` changes nothing but who steers
 TOLD={'car_add','car_remove','car_respec','car_input','car_joint','car_joint_clamp','car_adjust','car_hands','car_clutch','car_starter','car_mount_rates','car_seat','car_hold','world_air','world_step','car_feel','car_joint_feedback'}      # the last two empty a register in the engine
 
-BROKEN={'car_joint','car_joint_clamp','car_mount_rates','car_respec'}      # how the game tells the engine what came loose or bent
+BROKEN={'car_joint','car_joint_clamp','car_mount_rates','car_respec','car_adjust','car_seat','car_hold','car_refit_whole'}      # how the game tells the engine what came loose or bent
 
 class Tape:
     """Stands in front of the engine's world and passes everything on. The tape itself is in C++ (game/room/tape.hpp) and hears the race there; of the calls from here it only counts the numbers."""
@@ -61,7 +61,7 @@ class Kept:
             def said(c):
                 if type(c) is int:return self.calls[c]
                 name,car,v=c
-                return (name,(v[0],) if name=='world_step' else (car,) if name in('car_remove','car_feel','car_joint_feedback') else (car,np.array(v)) if name in('car_respec','car_adjust') else (car,int(v[0]),v[1:]) if name=='car_seat' else (car,_tables(v)) if name=='car_hold' else (car,v[0]) if name in('car_clutch','car_starter') else (car,tuple(v) or None),{})
+                return (name,(v[0],) if name=='world_step' else (car,) if name in('car_remove','car_feel','car_joint_feedback') else (car,np.array(v)) if name in('car_respec','car_adjust','car_refit_whole') else (car,int(v[0]),v[1:]) if name=='car_seat' else (car,_tables(v)) if name=='car_hold' else (car,v[0]) if name in('car_clutch','car_starter') else (car,tuple(v) or None),{})
             self.said=[[said(c) for c in l] for l in load(lib.kept_told(self._k,1))['steps']]
         return self.said
     def run(self,change=None):
@@ -77,7 +77,8 @@ class Kept:
             for calls in steps:say(calls);hit=self.note(w,me,rows,hit)
             return rows,hit
         # What the person did at each place, so that a car with another speed does it at the same place and not at the same time.
-        was,_=self.run();s0=was[0][1];mark=next((r[1] for r in was if r[0]>=0),was[-1][1]);own=[next(c[1][1] for c in calls if c[0]=='car_input' and ours(c)) for calls in steps];feet=[]
+        was,_=self.run();self.blow={};s0=was[0][1];          # the blows of that run stay with it: a touch of the road would count as the crash
+        mark=next((r[1] for r in was if r[0]>=0),was[-1][1]);own=[next(c[1][1] for c in calls if c[0]=='car_input' and ours(c)) for calls in steps];feet=[]
         hands=(0.,0.,0.)
         for calls,u in zip(steps,own):
             for name,x,_ in calls:

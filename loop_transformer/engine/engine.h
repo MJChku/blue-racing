@@ -18,6 +18,7 @@ int world_load(World*,const unsigned char *data,long size);   // 0, -1 not such 
 void world_assign(World *to,const World *from);
 /* car_add returns a stable id, -1 invalid spec, -2 incompatible link lengths. */
 int car_add(World*,const double *spec,double s,double y,double speed);
+int cars_ahead(const World*,int n,const double *specs,const double *s);          /* works out n new cars side by side, so that car_add() finds them ready. It gives the same without */
 void car_respec(World*,int car,const double *spec);
 int car_adjust(World*,int car,const double *spec); /* what loose screws change on the move: same motion, 0 when taken */
 /* Replacement bits: tyres 0..3, discs 4..7, pads 8..11, rims 12..15. FL FR RL RR within each group.
@@ -31,6 +32,11 @@ int car_refit_joints(World*,int car,const double *spec,unsigned replaced,unsigne
                      const double rows[][5],int count);
 /* Two additional columns carry clamp and breakaway (N), or -1 for legacy values. */
 int car_refit_installed(World*,int,const double*,unsigned,unsigned,const double rows[][7],int);
+/* The same in one row of n numbers: replaced, links, kg of fuel burnt since the specification was made, height above the sea in m, count, the specification, the rows.
+   car_refit_ahead() works at it for so many of its 8000 steps, while the old car goes on, and returns how many are left. car_refit_whole() does the refit;
+   when it was worked out ahead from the same car it takes next to no time, and the result is the same either way. */
+int car_refit_ahead(World*,int car,const double *row,int n,int steps);
+int car_refit_whole(World*,int car,const double *row,int n);
 void car_remove(World*,int car);
 /* Optional installed bracket rates in N/m, FL FR RL RR. */
 int car_mount_rates(World*,int car,const double rates[4]);

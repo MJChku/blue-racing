@@ -20,6 +20,9 @@ struct Wire {
     void starter(int car, bool held) { if (car_starter(world.get(), car, held) < 0) throw std::invalid_argument("no such car"); const double v = held; tell("car_starter", car, &v, 1); }
     void hands(int car, const double* in) { if (car_hands(world.get(), car, in) < 0) throw std::invalid_argument("no such car, or one without a steering wheel"); tell("car_hands", car, in, in ? 4 : 0); }
     void respec(int car, const Spec& s) { if (const int r = car_refit(world.get(), car, row(s), 0, 0)) throw std::invalid_argument(r == -2 ? "incompatible link lengths" : "invalid pit specification or car"); tell("car_respec", car, row(s), SPEC_SIZE); }
+    // A refit as one row (engine.h). `ahead` works at it for so many steps and says how many are left, or what is wrong below zero; the refit itself answers with 0 when it is done.
+    int refit_ahead(int car, const std::vector<double>& v, int steps) { return car_refit_ahead(world.get(), car, v.data(), int(v.size()), steps); }
+    int refit(int car, const std::vector<double>& v) { const int r = car_refit_whole(world.get(), car, v.data(), int(v.size())); if (!r) tell("car_refit_whole", car, v.data(), int(v.size())); return r; }
     void remove(int car) { car_remove(world.get(), car); tell("car_remove", car, nullptr, 0); }
     Feel feel(int car) { Feel f; if (car_feel(world.get(), car, reinterpret_cast<double*>(&f)) < 0) throw std::out_of_range("no such car"); tell("car_feel", car, nullptr, 0); return f; }
     void loads(int car, double* out) { if (car_joint_feedback(world.get(), car, out) < 0) throw std::out_of_range("no such car"); tell("car_joint_feedback", car, nullptr, 0); }       // the largest loads of its joints since the last time

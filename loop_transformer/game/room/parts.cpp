@@ -71,7 +71,8 @@ void Room::wear(Car& c) {
           a.heard(all, seconds); lose(c, off, tell);
           if (c.owned) {
               const double now[6] = {c.raw.coolant_temp[0], c.raw.oil_temp[0], c.raw.disc_temp[0], c.raw.disc_temp[1], c.raw.disc_temp[2], c.raw.disc_temp[3]}; if (!p.hot) p.hot.emplace(); for (size_t i = 0; i < 6; i++) (*p.hot)[i] = std::max((*p.hot)[i], now[i]);
-              if (t-p.aged_at >= AGE) { p.aged_at = t; grow(c, tell); }
+              if (c.bay && c.stop && c.stop->at == Stop::Work) {}    // the crew works out its engine from the parts as they came in. The engine goes on adding up, and they hear of it all afterwards
+              else if (t-p.aged_at >= AGE) { p.aged_at = t; grow(c, tell); }
               else if (p.solving && !p.solving->step(a)) { p.solving.reset(); hear(c, wire, *a.spec_aged()); }
           }
           show(c);

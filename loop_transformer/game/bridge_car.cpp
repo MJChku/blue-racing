@@ -1,6 +1,7 @@
 // The door through which the comparisons with Python reach the car as an assembly of parts (car/assembly.hpp), and through which the pit crew uses it until the garage is C++ too.
 #include "car/assembly.hpp"
 #include "car/book/book.hpp"
+#include "room/crew.hpp"
 #include <cstring>
 #define OUT extern "C" __attribute__((visibility("default")))
 
@@ -52,6 +53,9 @@ Json answer(Assembly& a, const Json& q) {
     if (k == "supply") { const auto s = a.supply(), c = a.current(); return Json::Items{s[0], s[1], s[2], c[0], c[1], c[2]}; }
     if (k == "health") return a.engine_health();
     if (k == "spec") { const auto s = a.spec(); return one(*s); }
+    if (k == "pit") {                                                  // the work of the pit crew: order, litres in the tank, litres needed
+        PitWork w(a, x[0], x[1].number(), x[2].number()); while (!w.step()) {} return Json::Items{w.car->save(), words(w.jobs), w.add, w.seconds, words(w.left)};
+    }
     if (k == "seed") { a.seed = x.integer(); return {}; }
     throw std::invalid_argument("no such question: "+k);
 }

@@ -718,9 +718,12 @@ def contracts(root,api):
     check('refused pit and control update is atomic', status==400 and car.direct==prior,
           f'HTTP {status}, steering and pedals {prior} -> {car.direct}')
     tank,addition=car.fuel,1.
-    for _ in range(math.ceil(car.stop['left']/api.TICK)+1):
-        if car.stop is None:break
-        room.service(car,api.TICK)
+    def crew(most):
+        """The crew at work while the world stands still. It needs ticks to work out the engine and to let the car down."""
+        for n in range(most):
+            if car.stop is None:return n
+            room.service(car,api.TICK)
+    crew(400)
     check('fuel dispensed by pit crew',abs(car.fuel-tank-addition)<.001,
           f'tank {tank:.3f} -> {car.fuel:.3f} L, crew dispensed {addition:.3f} L')
     after=car.raw['disc_temp'][0]
@@ -734,12 +737,10 @@ def contracts(root,api):
                                      work=[dict(op='swap',id='tyre.fl',variant='soft')])))
     car.stop['state']='in';car.speed=0.;car.s=car.box_s;car.y=api.pit.SIDE
     room.service(car,api.TICK)
-    with mock.patch.object(room.world,'car_respec',wraps=room.world.car_respec) as refit:
-        room.service(car,car.stop['left'])
-    masks=refit.call_args.kwargs
+    crew(4000)
     keep=all(raw[k][1:]==car.raw[k][1:] for k in ('wear','tread_temp','carcass_temp','disc_temp','disc_wear','pad_wear'))
-    check('single-corner service',masks==dict(tyres=[0],discs=[],pads=[],rims=[],links=[]) and keep and car.car==slot
-          and car.raw['fuel']==raw['fuel'],f'renewed {masks}, other temperatures and wear retained {keep}, native slot {slot}')
+    check('single-corner service',car.stop is None and car.raw['wear'][0]==0<raw['wear'][0] and car.raw['disc_temp'][0]==raw['disc_temp'][0] and keep and car.car==slot
+          and abs(car.raw['fuel']-raw['fuel'])<1e-12,f'wear of the new tyre {car.raw["wear"][0]}, all other temperatures and wear retained {keep}, native slot {slot}')
     used=car.assembly.worn.copy()
     car.settle()
     check('wear settled once',all(used[k]==car.assembly.worn[k] for k in used),'second settlement with zero distance')

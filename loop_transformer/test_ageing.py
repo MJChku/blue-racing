@@ -40,6 +40,8 @@ class Oil(unittest.TestCase):
         *_,room,c=drive(11.,.6,twin=False);before=c.assembly.aged['metal'];room.call(c,pit.check(dict(tyres=True,repair=False,fuel=1)));room.world.car_remove(c.car);c.car=room.world.car_add(c.spec,c.box_s,pit.SIDE,0.)
         for j,x in c.joints.items():room.world.car_joint(c.car,j,x)
         room.board(c);c.refresh(room.world);c.stop['state']='in'
-        room.service(c,arena.TICK);self.assertEqual(c.stop['state'],'work');room.service(c,c.stop['left']);a=c.assembly
+        room.service(c,arena.TICK);self.assertEqual(c.stop['state'],'work')
+        while c.stop:room.service(c,arena.TICK)
+        a=c.assembly
         self.assertNotIn('tyre.fl',a.aged);self.assertGreaterEqual(a.aged['metal'],before)
 if __name__=='__main__':unittest.main()

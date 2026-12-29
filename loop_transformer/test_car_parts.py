@@ -1,7 +1,7 @@
 """The car as an assembly of parts, in C++ (game/car) against Python (assembly.py), which the garage still uses. Both get the same work and have to say the same, to the last digit where both use plain arithmetic."""
 import copy,json,os,random,unittest
 import numpy as np
-import engine,native
+import arena,engine,native,pit
 from assembly import Assembly
 from parts.tables import *
 import internals,slack,ctypes as C
@@ -57,7 +57,10 @@ class Pair:
     """The same car twice."""
     def __init__(self,test,saved=None,seed=0):self.test,self.a,self.b=test,Assembly(copy.deepcopy(saved),seed),Twin(saved,seed)
     def act(self,**op):
-        want,got=tried(lambda:self.a.act(dict(op))),tried(lambda:self.b.ask('act',op));same(self.test,want,got,op);return want
+        want,got=tried(lambda:self.a.act(dict(op))),tried(lambda:self.b.ask('act',op))
+        # Which of several missing parts Python names first is chance: it goes through a set.
+        if not(op['op']=='service' and all(x.get('error','').startswith('Fit ') for x in (want,got))):same(self.test,want,got,op)
+        return want
     def check(self,what=''):
         a,b,t=self.a,self.b,self.test;same(t,a.save(),b.ask('save'),f'{what} save');same(t,a.state(),b.ask('state'),f'{what} state');same(t,a.installed_joints(),b.ask('joints'),f'{what} joints')
         same(t,dict(slack=a.slack(),seals=[[float(x) for x in r] for r in a.seals()],cams=[a.cam_share(s) for s in 'lr'],charged=a.charged(),state=[float(x) for x in a.state_of_slack()],gripped=a.gripped()),b.ask('slack'),f'{what} slack')
@@ -141,6 +144,26 @@ class Work(unittest.TestCase):
                 for op in jobs:done+='answer' in p.act(**op)
                 if n%100==99:p.check(f'seed {seed} job {n}')
             self.assertGreater(done,300);saved=p.a.save();q=Pair(self,saved,seed+5);q.check('from a save');tables(self,q.a.tables(),q.b.ask('tables'),f'seed {seed}')
+    def test_whole_jobs(self):
+        """The crew works on used, hurt and half stripped cars: the same steps in the same order, the same time, the same words and the same car afterwards."""
+        r=random.Random(12);groups=[g['id'] for g in BOOK.groups];lowest={}
+        for n in range(int(os.environ.get('SEEDS',6))*10):
+            p=Pair(self,used(r,r.choice((.1,.5,1.))) if n%8 else None,r.randrange(5))
+            if n%3==0:
+                for x in off(p.a,r.choice(list(PARTS))):p.act(**x)
+            if r.random()<.4:p.act(**bench(r,p.a))
+            for _ in range(2):
+                op=dict(op='service',record=True)
+                if r.random()<.8:op['scope']=r.choice(('all',r.choice(groups),r.choice(list(PARTS)),r.sample([*PARTS],6),['tyre.'+c for c in CORNERS],[],'nothing' if r.random()<.1 else 'tub'))
+                if r.random()<.5:op['limit']=r.choice((0.,.05,.5))
+                if r.random()<.5:op['wheels']=True
+                if r.random()<.5:op['crew']=r.choice((1,2,8,30))
+                if r.random()<.4:op['variants']={i:r.choice([v['id'] for v in PARTS[i]['variants']]+['gold']*(r.random()<.05)) for i in r.sample([*PARTS],3)}
+                if r.random()<.4:op['adjusters']={a:r.choice((ADJUST[a]['min'],ADJUST[a]['max'],r.uniform(ADJUST[a]['min'],ADJUST[a]['max']))) for a in r.sample([*ADJUST],3)}
+                got=p.act(**op);k='ops' if 'answer' in got and got['answer']['ops'] else 'nothing' if 'answer' in got else got['error'].split()[0];lowest[k]=lowest.get(k,0)+1
+            same(self,p.a.save(),p.b.ask('save'),f'{n} {op}')
+            hurt=[i for i in p.a.harm] or [r.choice(list(PARTS))];p.act(op='repair',id=r.choice(hurt))
+        self.assertGreater(lowest['ops'],20,lowest)
 SPEC=[f'{k}/{n}' for k,x in engine.SPEC.items() for n in range(x.stop-x.start)]
 # Numpy also adds up the bodies of the car from their parts. These too may differ in a last digit; all else in a specification may not.
 WEIGHED=np.zeros(engine.size(engine.SPEC))
@@ -258,4 +281,83 @@ class Road(unittest.TestCase):
                 off=[i for i in want if i in PARTS];same(self,[off,sorted(want[len(off):])],[got[0],sorted(got[1])],f'seed {seed}, {n}');lost+=len(want);heard=p.b.ask('heard',[[[j,*map(float,v[:3])] for j,v in p.a.by_joint(loads).items()],.5]);same(self,[[j,*map(float,v)] for j,v in p.a.loads.items()],heard,f'seed {seed}, {n} loads');p.check(f'seed {seed}, {n}')
             same(self,p.a.damage({}),p.b.ask('damage',{}),f'seed {seed} damage');p.check(f'seed {seed} after');Spec.alike(self,p,f'seed {seed}')
         self.assertGreater(lost,0)
+class Fit(unittest.TestCase):
+    def test_what_keeps_a_car_from_racing(self):
+        """Car.faults() leaves out all that only warns; the rest is what the whole inspection says, in the same words and order."""
+        r=random.Random(11);n=0
+        for k in range(int(os.environ.get('SEEDS',6))*5):
+            a=Assembly(used(r,r.choice((0.,.02,.1,.3))))
+            if r.random()<.3:a.set['fuel']=0.
+            if r.random()<.4:a.mark(r.choice([i for i in PARTS if a.on[i]]),r.choice(('bent','broken')),.9)
+            want=[dict(part=p.get('part'),text=p['text']) for p in a.inspect()['problems'] if p['level']=='stop'];n+=bool(want);c=arena.Car('x',2,owner='l');c.assembly=a;self.assertEqual(c.faults(),want)
+        self.assertGreater(n,3)
+class Pits(unittest.TestCase):
+    """The crew of the race, which works while the others go on. pit.py says what it has to do."""
+    def test_orders(self):
+        """The same order carried out by pit.work() and by the crew of the race."""
+        r=random.Random(3);kinds={}
+        for n in range(int(os.environ.get('SEEDS',6))*6):
+            saved=used(r,r.choice((.02,.1,.3)));a=Assembly(copy.deepcopy(saved));b=Twin(saved)
+            order=dict(tyres=r.random()<.6,repair=r.random()<.6,fuel=r.choice((None,0.,3.4,200.)))
+            if r.random()<.6:order['compound']=r.choice(('Hard','Soft','Wet'))
+            if r.random()<.6:order['work']=[r.choice((dict(op='adjust',id=(i:=r.choice([*ADJUST])),value=ADJUST[i]['max']),dict(op='swap',id=r.choice(('rim.fl','tyre.rr','wing','disc.fr','nothing'))),dict(op='swap',id='tyre.fl',variant='soft'),work(r,a),dict(op='measure',id='lash.1i1'))) for _ in range(r.randrange(1,4))]
+            fuel,need=r.uniform(0,90),r.uniform(0,90);car,jobs,add,seconds,left=pit.work(a,copy.deepcopy(order),fuel,need);got=b.ask('pit',[order,fuel,need])
+            # Which of several missing parts Python names first is chance.
+            first=lambda l:['Fit something first' if x.startswith('Fit ') and x.endswith(' first') else x for x in l]
+            same(self,[car.save(),jobs,add,seconds,first(left)],[*got[:4],first(got[4])],f'{n} {order}');kinds['left' if left else 'done']=kinds.get('left' if left else 'done',0)+1
+        self.assertGreater(min(kinds.get(k,0) for k in('left','done')),3,kinds)
+    def test_a_refit_worked_out_ahead(self):
+        """In slices while the old car goes on or at once: the same world, bit for bit."""
+        a=Assembly();spec=engine.pack(a.spec());w=engine.World();i=w.car_add(spec)
+        for j,x in a.installed_joints().items():w.car_joint(i,arena.spot(j),x)
+        w.car_input(i,(0,0,.65));w.world_step(.5);new=Assembly();new.act(dict(op='service',scope=[],variants={'tyre.fl':'soft'},adjusters={'pressure.rr':1.9}));spec=engine.pack(new.spec());spec[engine.SPEC['fuel']]=30.
+        def row(burnt,height=3.):return np.concatenate([[1,0,burnt,height,0],spec])
+        for ahead in (0,1):
+            c=w.world_copy();left=8000
+            for n in range(20):
+                if ahead and left:left=c.car_refit_ahead(i,row(0.),900)
+                c.world_step(.025)
+            if ahead:self.assertEqual(left,0);self.assertEqual(c.car_refit_ahead(i,row(.01),0),0);self.assertEqual(c.car_refit_ahead(i,row(.01,4.),0),8000);self.assertEqual(c.car_refit_ahead(i,row(0.),8000),0)
+            c.car_refit_whole(i,row(.01));said=[]
+            for _ in range(20):said.append(np.concatenate([engine.pack(c.car_state(i),engine.STATE),np.ravel(c.car_joints(i))]).tolist());c.world_step(.025)
+            self.assertAlmostEqual(said[0][engine.STATE['fuel'].start],29.99,places=9);states=(states if ahead else [])+[said]
+        self.assertEqual(*states)
+        for bad in (row(-1.),row(0.)[:-1],np.concatenate([[1<<16],row(0.)[1:]])):
+            with self.assertRaises(ValueError):w.car_refit_whole(i,bad)
+    def drive(self,**order):
+        random.seed(5);r=arena.Room(True,None);r.log=lambda *_:None;c=arena.Car('me',2,owner='local');r.cars.append(c);other=arena.Car('other',3,owner='else');r.cars.append(other)
+        for x in r.cars:x.study();r.place(x)
+        r.world.car_remove(c.car);c.car=r.world.car_add(c.spec,c.box_s,pit.SIDE,0.)
+        for j,x in c.joints.items():r.world.car_joint(c.car,j,x)
+        r.board(c);c.refresh(r.world);r.run='racing';r.step();r.call(c,pit.check(order));c.stop={**c.stop,'state':'in','station':c.box_s};return r,c,other
+    def test_the_race_goes_on(self):
+        """While the engine of the serviced car is worked out nobody waits, and it leaves with exactly what its parts give."""
+        r,c,other=self.drive(tyres=True,compound='Soft',repair=True,fuel=8.);c.assembly.worn['main_shell.3l']=.3;c.hand_over();states=[];s=[]
+        for n in range(4000):
+            r.step();s.append(other.s);b=c.bay
+            if not c.stop:break
+            states.append((b['told'],b['solved'],b['ready']))
+        self.assertEqual(states[0],(True,False,False));solving,resting=states.count((True,False,False)),states.count((True,True,False));self.assertGreater(solving,1);self.assertEqual(resting,8)
+        self.assertAlmostEqual(n*arena.TICK,c.stops*52.5,delta=.1);self.assertTrue(all(b>a+.1 for a,b in zip(s,s[1:]) if a<arena.LENGTH*arena.LAPS-300 and other.finish is None))
+        done=c.assembly;self.assertEqual({done.variant['tyre.'+x] for x in CORNERS},{'soft'});want=engine.pack(done.spec());got=np.array(c.spec);keep=[*range(*engine.SPEC['fuel'].indices(9999)),*range(*engine.SPEC['disc_mass'].indices(9999)),*range(*engine.SPEC['pad_depth'].indices(9999))];want[keep]=got[keep]
+        self.assertLess(np.max(abs(want-got)/np.maximum(1,abs(want))),1e-3)
+    def test_the_tape_knows_a_stop(self):
+        """The seconds round the moment in which the car leaves, driven once more from a copy of the world: the refit is done at once there, and the same comes out."""
+        import again
+        r,c,_=self.drive(tyres=False,repair=False,fuel=5.);t=again.tape(r)
+        for n in range(1200):
+            left=c.stops;t.keep(c);r.step()
+            if c.stops>left:at=r.t
+            if c.stops and r.t>at+2:break
+        k=again.Kept(t,c,at,r.t);self.assertTrue(k.whole);w=k.world_copy();names=[]
+        for tick in k.steps:
+            for name,given,more in tick:names.append(name);getattr(w,name)(*given,**more)
+        self.assertEqual(names.count('car_refit_whole'),1);self.assertEqual(engine.pack(w.car_state(c.car),engine.STATE).tolist(),engine.pack(r.world.car_state(c.car),engine.STATE).tolist())
+    def test_run_into_in_the_box(self):
+        """What breaks while the crew works is new work: it looks again, and the car waits for it."""
+        r,c,_=self.drive(tyres=True,repair=True,fuel=0.);[r.step() for _ in range(2000)];self.assertTrue(c.bay['ready']);c.assembly.mark('rim.fl','bent',.5);c.hand_over()
+        while c.stop and c.stop['left']>arena.TICK/2:r.step()
+        n=0
+        while c.stop and n<400:r.step();n+=1
+        self.assertGreater(n,8);self.assertEqual(c.stops,1);self.assertNotIn('rim.fl',c.assembly.harm)
 if __name__=='__main__':unittest.main()

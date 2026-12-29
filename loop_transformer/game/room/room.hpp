@@ -2,6 +2,7 @@
 #pragma once
 #include "../base/pool.hpp"
 #include "car.hpp"
+#include "crew.hpp"
 #include "tape.hpp"
 
 namespace game {
@@ -13,7 +14,6 @@ struct Host {                                                          // what t
     virtual ~Host() = default;
     virtual void look(Car&) = 0;                                       // what the damaged car looks like
     virtual void log(Car&, const char* kind, const std::string& text) = 0;
-    virtual void crew(Car&, bool begin) = 0;                           // work out the stop, or do the work
     virtual void close(Car&) = 0;                                      // the drive is over: what it did to the parts
     virtual void moment(Car&, bool open) = 0;                          // something happened to a person's car, or the seconds after it are over
 };
@@ -27,6 +27,7 @@ struct Room {
     std::string code, race, state = "waiting"; double t = 0., last = 0.; std::optional<double> wall; int laps = LAPS, count = 0, phase = 0;          // wall: clock time of the latest tick, none where a race runs faster than the clock
     std::string loose = "[]"; bool littered = false;                   // what lies on the road, as the page gets it
     struct Fresh { Car* car; Hit hit; std::string what; double least; }; std::vector<Fresh> fresh;       // hits still under way
+    static constexpr int CREWS = 2; int crews = 0;                     // so many cars in the pits are worked out in one tick, the others in the next; how many it were in this one
     Host* host = nullptr; std::shared_ptr<Tape> tape;                  // tape: only while a person drives
     struct Cost { double engine = 0., all = 0., longest = 0.; } cost;  // CPU seconds of this thread since the start: in the engine, in whole ticks, and of the longest tick
 
@@ -41,7 +42,8 @@ struct Room {
     void contacts();                                                   // the engine's contacts become hits for the view, and incidents
     void contacts(const double* rows, int n);
     void follow(Car&, double dt);                                      // bookkeeping for one car after the step
-    void service(Car&, double dt);
+    void service(Car&, double dt);                                     // a pit stop
+    void enter(Car&), toil(Car&), hand_back(Car&, Bay&, Spec&), refit_row(Car&, Bay&), refuse(Car&, int why), leave(Car&);          // and its parts (crew.cpp)
     void wear(Car&);                                                   // the parts of a car hear what the engine has done to them (parts.cpp)
     void board(Car&);                                                  // and the engine gets them
     void slide(Car&);

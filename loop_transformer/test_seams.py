@@ -124,7 +124,7 @@ class Seams(unittest.TestCase):
         a.assembly.mark('wing','bent',.33);a.hand_over()
         room.follow(a,arena.TICK)
         self.assertIsNone(a.finish)
-        room.service(a,a.stop['left'])
+        while a.stop:room.service(a,arena.TICK)
         self.assertEqual(a.stops,1)
         self.assertAlmostEqual(a.fuel,5.,places=2)
         self.assertEqual(a.assembly.harm['wing']['kind'],'bent')
@@ -164,10 +164,11 @@ class Seams(unittest.TestCase):
         room.call(a,arena.pit.check(dict(tyres=False,repair=False,fuel=0,
                     work=[dict(op='swap',id='rim.rr',variant='cast')])))
         a.stop['state']='in';room.service(a,arena.TICK)
-        with patch.object(room.world,'car_respec',wraps=room.world.car_respec) as refit:
-            room.service(a,a.stop['left'])
+        while a.stop:
+            if a.bay['solved']:new=a.bay['parts'],a.bay['links']
+            room.service(a,arena.TICK)
         self.assertEqual(a.assembly.variant['rim.rr'],'cast')
-        self.assertEqual(refit.call_args.kwargs,dict(rims=[3],tyres=[],discs=[],pads=[],links=[]))
+        self.assertEqual(new,(1<<15,0))         # nothing but the rim is new to the engine
 
     def test_seven_departures_one_finish_and_rematch(self):
         host=self.send('host',external=True)
@@ -194,7 +195,8 @@ class Seams(unittest.TestCase):
             a=room.cars[0];a.before=arena.LAPS*arena.LENGTH-.3;a.s=a.before+.6
             room.follow(a,arena.TICK)
         live.submit(finish)
-        end=time.monotonic()+4
+        # The crew gets one tick instead of its 5 seconds. Seven cars at once need about 4 s until their engines are worked out, and wait for that in their boxes.
+        end=time.monotonic()+30
         while room.run!='finished' and time.monotonic()<end:time.sleep(.01)
         self.assertEqual(room.run,'finished')
         self.assertTrue(all(c.settled and c.stops==1 for c in room.cars[1:8]))

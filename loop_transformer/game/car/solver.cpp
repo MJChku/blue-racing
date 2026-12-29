@@ -10,6 +10,7 @@
 extern "C" { int engine_cylinder(const double*, double*); int engine_bearing(const double*, double*); int engine_oil(const double*, double*); int engine_breath(const double*, double*); int engine_motor(const double*, double*); }          // engine/internals.cpp and power.cpp
 
 namespace game::car {
+thread_local Ration* Ration::now = nullptr;
 namespace {
 constexpr size_t KEPT = 512;                                           // answers of each law; the one that was asked for the longest time ago goes
 template<class In, class Out> Out solved(int (*law)(const double*, double*), In& in) {
@@ -18,7 +19,7 @@ template<class In, class Out> Out solved(int (*law)(const double*, double*), In&
     for (size_t i = 0; i < N; i++) { if (!std::isfinite(x[i])) throw std::invalid_argument("non-finite input"); x[i] = round(x[i], 12)+0.; }          // so that a last digit does not ask twice
     std::string key(reinterpret_cast<const char*>(x), sizeof(In));
     { std::lock_guard g(lock); if (const auto f = at.find(key); f != at.end()) { l.splice(l.begin(), l, f->second); return f->second->second; } }
-    Out out; if (law(x, reinterpret_cast<double*>(&out))) throw std::invalid_argument("non-finite input");
+    Ration::spend(); Out out; if (law(x, reinterpret_cast<double*>(&out))) throw std::invalid_argument("non-finite input");
     std::lock_guard g(lock); if (at.count(key)) return out;
     l.emplace_front(std::move(key), out); at[l.front().first] = l.begin(); if (l.size() > KEPT) { at.erase(l.back().first); l.pop_back(); }
     return out;

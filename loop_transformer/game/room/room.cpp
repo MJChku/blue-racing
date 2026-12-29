@@ -139,7 +139,7 @@ void Room::controls(const std::vector<Car*>& on, double dt) {
     }
 }
 void Room::readout(const std::vector<Car*>& on, double dt) {
-    t += dt;
+    t += dt; crews = 0;
     for (Car* a : on) { a->before = a->s; a->refresh(wire); a->clock = t; if (a->owned) a->sense(wire); }
     contacts();
     for (Car* a : on) if (a->leaving) wear(*a);     // what falls is on the road in the same picture in which it is gone from the car
@@ -200,7 +200,7 @@ void Room::follow(Car& a, double dt) {
         a.note = a.crossed ? "Chequered flag" : a.wrecked ? "Retired · "+a.end : "Retired"; close(a); log(a, "result", a.note+form(" · %.1f s · Incidents: %d · ", t, a.incidents)+of(a.mode).name);
     }
 }
-void Room::close(Car& a) { a.stop.reset(); a.exit_station.reset(); if (a.owned && !a.settled && host) host->close(a); }
+void Room::close(Car& a) { a.stop.reset(); a.bay.reset(); a.exit_station.reset(); if (a.owned && !a.settled && host) host->close(a); }
 bool Room::finish_if_done() {
     if (state != "racing") return false;
     for (const auto& c : cars) if (c->owned && !c->finish) return false;
@@ -274,8 +274,11 @@ void Room::service(Car& a, double dt) {
         const double over = a.s-*stop.station;
         if (over > 2. || (over >= -.15 && a.speed < .4 && aside_ >= 1.1)) { a.say("Missed the pit box · request another stop"); a.exit_station = stop.station; a.stop.reset(); return; }
     }
-    if (stop.at == Stop::In && a.speed < .5 && std::fabs(mod(a.s-a.box_s+LENGTH/2., LENGTH)-LENGTH/2.) < 2 && aside_ < 1.1) { if (host) host->crew(a, true); }
-    else if (stop.at == Stop::Work) { stop.left = std::max(0., stop.left-dt); if (stop.left <= 0 && host) host->crew(a, false); }
+    if (stop.at == Stop::In && a.speed < .5 && std::fabs(mod(a.s-a.box_s+LENGTH/2., LENGTH)-LENGTH/2.) < 2 && aside_ < 1.1) { stop.at = Stop::Work; enter(a); toil(a); return; }
+    if (stop.at != Stop::Work) return;
+    if (!a.bay) enter(a);
+    stop.left = std::max(0., stop.left-dt); if ((a.bay->ready && stop.left > 0) || crews >= (a.bay->ready ? 1 : CREWS)) return;
+    if (a.bay->ready) { crews = CREWS; leave(a); } else { crews++; toil(a); }
 }
 void Room::study_again(Car& a) {
     const Car* p = &a; std::shared_ptr<Car> who; for (const auto& c : cars) if (c.get() == p) who = c;

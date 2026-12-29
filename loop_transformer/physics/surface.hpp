@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "crew.hpp"
 #include "motion.hpp"
 // The surface of a piece as it is drawn: triangles, and a grid that finds the nearest of them. Sheets have two sides and an end. Nothing here is rounded off
 // to a box, so a point that comes near meets the real face, with its real slope, and beyond its edge it meets nothing. SI units.
@@ -112,6 +113,14 @@ struct Surfaces {
   std::lock_guard<std::mutex> lock(guard);if(k<0 || k>=int(raw.size()))return nullptr;
   if(!all[k]){auto s=std::make_unique<Surface>();s->build(raw[k].data(),int(raw[k].size()/9));all[k]=std::move(s);}
   return all[k].get();}
+ // Many of them at once, side by side. The first who needs these surfaces has a few hundred to work out.
+ void ready(std::vector<int> ks){
+  std::sort(ks.begin(),ks.end());ks.erase(std::unique(ks.begin(),ks.end()),ks.end());
+  {std::lock_guard<std::mutex> lock(guard);ks.erase(std::remove_if(ks.begin(),ks.end(),[&](int k){return k<0 || k>=int(raw.size()) || all[k];}),ks.end());}
+  if(ks.empty())return;
+  std::vector<std::unique_ptr<const Surface>> made(ks.size());
+  crew().run(int(ks.size()),1,[&](int i){auto s=std::make_unique<Surface>();s->build(raw[ks[i]].data(),int(raw[ks[i]].size()/9));made[i]=std::move(s);});
+  std::lock_guard<std::mutex> lock(guard);for(std::size_t i=0;i<ks.size();i++)if(!all[ks[i]])all[ks[i]]=std::move(made[i]);}
 };
 inline Surfaces& surfaces(){static Surfaces s;return s;}
 } // namespace phys

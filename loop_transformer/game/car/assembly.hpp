@@ -3,11 +3,13 @@
 //   assembly.cpp   saving, and the operations of the workshop on one part, screw or adjuster
 //   slack.cpp      the parts and screws given to the engine and taken back from it, and what slack ones mean for the running engine
 //   damage.cpp     what crashes do to the parts
+//   workshop.cpp   whole jobs, planned as the same steps an owner takes in the garage
 //   wear.cpp       how fast each part ages, what that does to the car, and the service book
 //   internals.cpp  sizes of the parts inside the engine, what gauges read on them, and what that does
 #pragma once
 #include "holding.hpp"
 #include "solver.hpp"
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -56,6 +58,7 @@ struct Refilm {                                                        // the tw
     FilmRun run[2]; int n = 0;
     bool step(Assembly&);                                              // false when the car has its new films
 };
+bool laminate(const std::string& kind);                                // of carbon, which cracks
 struct Books {                                                         // the same for every car, so a copy keeps its own
     const Tables& t = tables(); const Holding& h = holding();
     Books() = default; Books(const Books&) {} Books& operator=(const Books&) { return *this; }
@@ -112,9 +115,12 @@ public:
     // ---------- the workshop, one step at a time: each answers with what has changed, or throws std::invalid_argument with a sentence for the person ----------
     Json act(const Json& op);
     Json changed(const std::vector<int>& parts = {}, const std::vector<int>& screws = {}, const std::vector<int>& knobs = {}, bool fresh = false);
-    Json do_turn(const Json&), do_torque(const Json&), do_remove(const Json&), do_fit(const Json&), do_adjust(const Json&), do_paint(const Json&), do_reset(const Json&), do_flush(const Json&), do_measure(const Json&), do_unpack(const Json&);
+    Json do_turn(const Json&), do_torque(const Json&), do_remove(const Json&), do_fit(const Json&), do_adjust(const Json&), do_paint(const Json&), do_reset(const Json&), do_flush(const Json&), do_measure(const Json&), do_unpack(const Json&), do_repair(const Json&), do_service(const Json&);
     bool stays_behind(int part, const std::vector<int>& gone) const; std::vector<int> riding(int root) const, along(const Json& op) const; void anew(int part, int version);
     void unstray(int knob) { for (size_t i = 0; i < strayed.size(); i++) if (strayed[i].first == knob) { strayed.erase(strayed.begin()+long(i)); return; } }
+    // ---------- whole jobs (workshop.cpp) ----------
+    using Do = std::function<void(const Json& op, std::optional<double> seconds)>;          // does one step and writes down how long it took
+    bool at_torque(int screw) const, sound(int screw) const, fasten(int screw, const Do&), hot_gasket(int part) const, half_used(int part) const; void clear(int screw, const Do&); int fasten_all(const std::vector<int>& screws, const Do&);
     // ---------- screws ----------
     bool loose(int i) const { const Turned& v = screws[size_t(i)]; return v[1] < LOOSE*screw(i).clamp || v[3] <= 0; }          // enough to move what it locks
     bool holds(int i) const { const Turned& v = screws[size_t(i)]; return v[0] > 0 && v[3] > 0 && on[size_t(screw(i).part)]; }
