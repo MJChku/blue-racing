@@ -89,10 +89,9 @@ const char* effect(const Assembly& a, std::string_view kind, const std::vector<i
     return nullptr;
 }
 struct Air { double drag, down, front, wing; };
-// The air at 250 km/h on the springs, as areas in m2, measured in the engine and kept for the same shape and stance. A car that cannot stand on its wheels is held at its design height.
+// The air at 250 km/h on the springs, as areas in m2, measured in the engine and kept for the same car: it stands on its springs, so a bent link, a flat tyre or a tired damper moves it too. A car that cannot stand on its wheels is held at its design height.
 Air in_the_wind(const Spec& s, bool stands) {
-    std::string key(1, stands ? '1' : '0'); const auto add = [&](const auto& x) { key.append(reinterpret_cast<const char*>(x), sizeof x); };
-    add(s.air_n); add(s.air); add(s.com); add(s.mass); add(s.fuel); add(s.hull); add(s.wheel_pos); add(s.link_len); add(s.spring_rate); add(s.spring_rise); add(s.spring_free); add(s.spring_seat); add(s.tyre_radius); add(s.tyre_pressure);
+    std::string key(reinterpret_cast<const char*>(&s), sizeof s); key.push_back(stands ? '1' : '0');
     static std::mutex door; static std::map<std::string, Air> known; { const std::lock_guard<std::mutex> hold(door); if (const auto f = known.find(key); f != known.end()) return f->second; }
     const std::unique_ptr<World, void (*)(World*)> w(world_new_road(nullptr, 0, .0005, nullptr, nullptr), world_free); if (!w) throw std::invalid_argument("invalid track or step");
     const int i = car_add(w.get(), row(s), 0., 0., stands ? WIND : 0.); if (i == -2) throw std::invalid_argument("incompatible link lengths"); if (i < 0) throw std::invalid_argument("invalid specification");

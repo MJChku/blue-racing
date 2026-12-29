@@ -306,6 +306,13 @@ class Fit(unittest.TestCase):
                 for x,y in zip(told(a),got):same(self,page(x),page(y),f'seed {seed}, {n}')
                 ready+=sight.seen(before).inspect()['ready']
         self.assertGreater(ready,2)
+    def test_an_answer_depends_on_the_car_alone(self):
+        """The air at 250 km/h is kept for the next who asks. A car that differs from the last one only in what holds it up gets its own answer, whoever was asked first."""
+        cars=[Assembly() for _ in range(3)];cars[1].harm['damper.rl']=dict(kind='bent',amount=.5);cars[2].set['damper_gas.fl']*=1.4;q=.5*1.1989*(250/3.6)**2;own=[]
+        for a in cars:a.cache=None;b=engine.air_areas(a.spec(),250/3.6,springs=True);own.append([q*b['down']*b['front'],q*b['down']*(1-b['front'])])
+        self.assertEqual(len({round(x[0],1) for x in own}),3,own)
+        for n in (0,1,2,1,0):
+            for c in (cars[n],sight.seen(sight.still(cars[n]))):np.testing.assert_allclose(c.inspect()['sheet']['downforce_250'],own[n],rtol=0,atol=1e-3)
 class Pits(unittest.TestCase):
     """The crew of the race, which works while the others go on. pit.py says what it has to do."""
     def test_orders(self):

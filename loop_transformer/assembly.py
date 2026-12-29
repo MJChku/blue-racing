@@ -773,11 +773,11 @@ def supply(self):
     return use,dict(standard=150.,small=90.)[self.variant['alternator']]*.7*on['alternator']*on['drive_belt'],60*self.now('battery')['hours']/use*on['battery']
 Assembly.unsupported,Assembly.seal,Assembly.leaks,Assembly.effect,Assembly.current,Assembly.supply,Assembly.starting=unsupported,seal,leaks,effect,current,supply,starting
 AIR={}
-SETS_AIR=('air_n','air','com','mass','fuel','hull','wheel_pos','link_len','spring_rate','spring_rise','spring_free','spring_seat','tyre_radius','tyre_pressure','bump_rate')
 def in_the_wind(s,stands=True):
-    """Drag and downforce at 250 km/h on the springs, measured in the engine and kept for the same shape and stance.
+    """Drag and downforce at 250 km/h on the springs, measured in the engine and kept for the same car.
+    It stands on its springs, so a bent link, a flat tyre or a tired damper moves it too: every value of the car belongs to the key.
     A car that cannot stand on its wheels is held at its design height."""
-    key=tuple(tuple(np.ravel(s[k])) for k in SETS_AIR if k in s)+(stands,)
+    key=engine.pack(s).tobytes(),bool(stands)
     out=AIR.get(key)                          # several look at once, so what is kept may go at any moment
     if out is None:
         out=engine.air_areas(s,250/3.6,springs=stands)
